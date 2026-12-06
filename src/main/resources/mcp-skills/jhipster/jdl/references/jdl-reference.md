@@ -58,14 +58,14 @@ entity Product {
 entity Tag                           // an entity with no field is valid
 ```
 
-| Field type                                                                    | Validations besides `required` and `unique`      |
-| :---------------------------------------------------------------------------- | :----------------------------------------------- |
-| `String`                                                                      | `minlength(n)` `maxlength(n)` `pattern(/regex/)` |
-| `Integer` `Long` `BigDecimal` `Float` `Double`                                | `min(n)` `max(n)`                                |
-| `Boolean` `UUID` `LocalDate` `LocalTime` `ZonedDateTime` `Instant` `Duration` | none                                             |
-| `Blob` `AnyBlob` `ImageBlob`                                                  | `minbytes(n)` `maxbytes(n)`                      |
-| `TextBlob`                                                                    | none                                             |
-| an enum declared in the file                                                  | none                                             |
+| Field type | Validations besides `required` and `unique` |
+| :- | :- |
+| `String` | `minlength(n)` `maxlength(n)` `pattern(/regex/)` |
+| `Integer` `Long` `BigDecimal` `Float` `Double` | `min(n)` `max(n)` |
+| `Boolean` `UUID` `LocalDate` `LocalTime` `ZonedDateTime` `Instant` `Duration` | none |
+| `Blob` `AnyBlob` `ImageBlob` | `minbytes(n)` `maxbytes(n)` |
+| `TextBlob` | none |
+| an enum declared in the file | none |
 
 `byte[]` and `ByteBuffer` exist for MongoDB and Cassandra only.
 
@@ -112,19 +112,19 @@ relationship ManyToMany {
 
 Each option takes `*`, a list (`A, B`), and optionally `except C`.
 
-| Option                          | Values                             | Effect                                                                |
-| :------------------------------ | :--------------------------------- | :-------------------------------------------------------------------- |
-| `dto * with mapstruct`          | `mapstruct`                        | DTOs and MapStruct mappers                                            |
-| `service * with serviceClass`   | `serviceClass`, `serviceImpl`      | a service layer (an interface plus implementation with `serviceImpl`) |
-| `pagination A with pagination`  | `pagination`, `infinite-scroll`    | paginated lists (`paginate` is the deprecated spelling)               |
-| `search A with elasticsearch`   | `elasticsearch`, `couchbase`, `no` | search engine integration                                             |
-| `filter A`                      |                                    | JPA metamodel filtering on list endpoints                             |
-| `readOnly A`                    |                                    | no create, update or delete in API and UI                             |
-| `skipClient A` / `skipServer A` |                                    | generate one side only                                                |
-| `microservice A with billing`   | an application `baseName`          | which microservice owns the entity                                    |
-| `clientRootFolder A with shop`  | a folder name                      | client code subfolder                                                 |
-| `angularSuffix A with mgmt`     | a suffix                           | Angular route and component suffix                                    |
-| `noFluentMethod A`              |                                    | no fluent setters in the Java domain class                            |
+| Option | Values | Effect |
+| :- | :- | :- |
+| `dto * with mapstruct` | `mapstruct` | DTOs and MapStruct mappers |
+| `service * with serviceClass` | `serviceClass`, `serviceImpl` | a service layer (an interface plus implementation with `serviceImpl`) |
+| `pagination A with pagination` | `pagination`, `infinite-scroll` | paginated lists (`paginate` is the deprecated spelling) |
+| `search A with elasticsearch` | `elasticsearch`, `couchbase`, `no` | search engine integration |
+| `filter A` | | JPA metamodel filtering on list endpoints |
+| `readOnly A` | | no create, update or delete in API and UI |
+| `skipClient A` / `skipServer A` | | generate one side only |
+| `microservice A with billing` | an application `baseName` | which microservice owns the entity |
+| `clientRootFolder A with shop` | a folder name | client code subfolder |
+| `angularSuffix A with mgmt` | a suffix | Angular route and component suffix |
+| `noFluentMethod A` | | no fluent setters in the Java domain class |
 
 `dto` and `filter` imply `service ... with serviceClass` when no service is set.
 

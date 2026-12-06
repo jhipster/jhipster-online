@@ -10,12 +10,12 @@ Checked with generator-jhipster 9.5.0.
 
 **`incrementalChangelog` on.** JHipster leaves the existing changelogs alone and adds new ones for the difference:
 
-| Change in JDL                        | New changelog(s)                                                                                                                              |
-| :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| add a field                          | `<date>_updated_entity_<Name>.xml` with `addColumn`, plus `<date>_updated_entity_migrate_<Name>.xml` loading fake data in the `faker` context |
-| make a field `required` (or add one) | also `<date>_updated_entity_constraints_<Name>.xml` with `addNotNullConstraint`                                                               |
-| remove a field                       | `<date>_updated_entity_<Name>.xml` with `dropColumn`                                                                                          |
-| add or remove a relationship         | the same files, with the foreign key column and constraint                                                                                    |
+| Change in JDL | New changelog(s) |
+| :- | :- |
+| add a field | `<date>_updated_entity_<Name>.xml` with `addColumn`, plus `<date>_updated_entity_migrate_<Name>.xml` loading fake data in the `faker` context |
+| make a field `required` (or add one) | also `<date>_updated_entity_constraints_<Name>.xml` with `addNotNullConstraint` |
+| remove a field | `<date>_updated_entity_<Name>.xml` with `dropColumn` |
+| add or remove a relationship | the same files, with the foreign key column and constraint |
 
 New changelogs are added to `master.xml`. The plugin's `apply` command runs one full `jhipster jdl` when the project sets this option, so that JHipster can compute the difference.
 
