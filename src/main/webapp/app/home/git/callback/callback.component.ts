@@ -25,7 +25,7 @@ import { GithubCallbackService } from './callback.service';
 
 @Component({
   selector: 'jhi-github-callback',
-  templateUrl: './callback.component.html'
+  templateUrl: './callback.component.html',
 })
 export class CallbackComponent implements OnInit {
   token: string | undefined;
@@ -43,7 +43,7 @@ export class CallbackComponent implements OnInit {
   constructor(
     private route: ActivatedRoute,
     private callbackService: GithubCallbackService,
-    private gitConfigurationService: GitConfigurationService
+    private gitConfigurationService: GitConfigurationService,
   ) {
     this.gitConfig = this.gitConfigurationService.gitConfig;
   }
@@ -73,7 +73,7 @@ export class CallbackComponent implements OnInit {
             this.message = `JHipster has failed to reach your ${capitalizedProvider} repositories.`;
             this.isLoading = false;
             this.alertType = 'danger';
-          }
+          },
         );
       }
     });

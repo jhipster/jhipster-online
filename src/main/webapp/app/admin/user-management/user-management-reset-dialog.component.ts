@@ -24,7 +24,7 @@ import { PasswordResetService } from 'app/core/auth/password-reset.service';
 
 @Component({
   selector: 'jhi-user-mgmt-reset-dialog',
-  templateUrl: './user-management-reset-dialog.component.html'
+  templateUrl: './user-management-reset-dialog.component.html',
 })
 export class UserMgmtResetDialogComponent {
   user?: User;
@@ -33,7 +33,10 @@ export class UserMgmtResetDialogComponent {
   showClipboardError: boolean;
   isGeneratingLink: boolean;
 
-  constructor(private passwordResetService: PasswordResetService, public activeModal: NgbActiveModal) {
+  constructor(
+    private passwordResetService: PasswordResetService,
+    public activeModal: NgbActiveModal,
+  ) {
     this.resetLink = '';
     this.showClipboardSuccess = false;
     this.showClipboardError = false;
@@ -49,7 +52,7 @@ export class UserMgmtResetDialogComponent {
       },
       () => {
         this.isGeneratingLink = false;
-      }
+      },
     );
   }
 

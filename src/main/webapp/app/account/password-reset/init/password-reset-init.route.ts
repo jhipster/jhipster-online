@@ -25,6 +25,6 @@ export const passwordResetInitRoute: Route = {
   component: PasswordResetInitComponent,
   data: {
     authorities: [],
-    pageTitle: 'Password'
-  }
+    pageTitle: 'Password',
+  },
 };

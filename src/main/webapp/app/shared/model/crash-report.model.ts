@@ -36,6 +36,6 @@ export class CrashReport implements ICrashReport {
     public env?: string,
     public stack?: string,
     public yorc?: string,
-    public jdl?: string
+    public jdl?: string,
   ) {}
 }

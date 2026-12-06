@@ -26,7 +26,7 @@ import { AccountService } from 'app/core/auth/account.service';
 @Component({
   selector: 'jhi-welcome',
   templateUrl: './welcome.component.html',
-  styleUrls: ['welcome.scss']
+  styleUrls: ['welcome.scss'],
 })
 export class WelcomeComponent {
   gitConfig: GitConfigurationModel;
@@ -34,7 +34,7 @@ export class WelcomeComponent {
   constructor(
     private accountService: AccountService,
     private gitConfigurationService: GitConfigurationService,
-    private loginModalService: LoginModalService
+    private loginModalService: LoginModalService,
   ) {
     this.gitConfig = this.gitConfigurationService.gitConfig;
   }

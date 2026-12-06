@@ -27,21 +27,12 @@ export const AllProdDatabaseTypes: ProdDatabaseType[] = [
   'cassandra',
   'couchbase',
   'neo4j',
-  'no'
+  'no',
 ];
 export const AllDevDatabaseTypes: DevDatabaseType[] = ['h2Disk', 'h2Memory', ...AllProdDatabaseTypes];
 
 export type ProdDatabaseType =
-  | 'postgresql'
-  | 'mysql'
-  | 'mariadb'
-  | 'oracle'
-  | 'mssql'
-  | 'mongodb'
-  | 'cassandra'
-  | 'couchbase'
-  | 'neo4j'
-  | 'no';
+  'postgresql' | 'mysql' | 'mariadb' | 'oracle' | 'mssql' | 'mongodb' | 'cassandra' | 'couchbase' | 'neo4j' | 'no';
 export type DevDatabaseType = 'h2Disk' | 'h2Memory' | ProdDatabaseType;
 
 export type DatabaseType = 'sql' | 'mongodb' | 'cassandra' | 'couchbase' | 'neo4j' | 'no';

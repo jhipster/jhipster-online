@@ -31,7 +31,11 @@ export class AccountService {
   private authenticationState = new ReplaySubject<Account | null>(1);
   private accountCache$?: Observable<Account | null>;
 
-  constructor(private http: HttpClient, private stateStorageService: StateStorageService, private router: Router) {}
+  constructor(
+    private http: HttpClient,
+    private stateStorageService: StateStorageService,
+    private router: Router,
+  ) {}
 
   save(account: Account): Observable<{}> {
     return this.http.post(SERVER_API_URL + 'api/account', account);
@@ -69,7 +73,7 @@ export class AccountService {
             this.navigateToStoredUrl();
           }
         }),
-        shareReplay()
+        shareReplay(),
       );
     }
     return this.accountCache$;

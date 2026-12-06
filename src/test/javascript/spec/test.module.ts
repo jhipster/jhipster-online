@@ -39,37 +39,37 @@ import { MockEventManager } from './helpers/mock-event-manager.service';
     JhiParseLinks,
     {
       provide: JhiEventManager,
-      useClass: MockEventManager
+      useClass: MockEventManager,
     },
     {
       provide: NgbActiveModal,
-      useClass: MockActiveModal
+      useClass: MockActiveModal,
     },
     {
       provide: ActivatedRoute,
-      useValue: new MockActivatedRoute({ id: 123 })
+      useValue: new MockActivatedRoute({ id: 123 }),
     },
     {
       provide: Router,
-      useClass: MockRouter
+      useClass: MockRouter,
     },
     {
       provide: AccountService,
-      useClass: MockAccountService
+      useClass: MockAccountService,
     },
     {
       provide: LoginModalService,
-      useValue: null
+      useValue: null,
     },
     {
       provide: JhiAlertService,
-      useValue: null
+      useValue: null,
     },
     {
       provide: NgbModal,
-      useValue: null
-    }
+      useValue: null,
+    },
   ],
-  imports: [HttpClientTestingModule, ReactiveFormsModule]
+  imports: [HttpClientTestingModule, ReactiveFormsModule],
 })
 export class JhonlineTestModule {}

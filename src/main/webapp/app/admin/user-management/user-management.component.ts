@@ -34,7 +34,7 @@ import { UserMgmtResetDialogComponent } from 'app/admin/user-management/user-man
 
 @Component({
   selector: 'jhi-user-mgmt',
-  templateUrl: './user-management.component.html'
+  templateUrl: './user-management.component.html',
 })
 export class UserManagementComponent implements OnInit, OnDestroy {
   currentAccount: Account | null = null;
@@ -53,7 +53,7 @@ export class UserManagementComponent implements OnInit, OnDestroy {
     private activatedRoute: ActivatedRoute,
     private router: Router,
     private eventManager: JhiEventManager,
-    private modalService: NgbModal
+    private modalService: NgbModal,
   ) {}
 
   ngOnInit(): void {
@@ -69,9 +69,9 @@ export class UserManagementComponent implements OnInit, OnDestroy {
               this.currentAccount = account;
               this.loadAll();
               this.userListSubscription = this.eventManager.subscribe('userListModification', () => this.loadAll());
-            })
-          )
-        )
+            }),
+          ),
+        ),
       )
       .subscribe();
   }
@@ -102,8 +102,8 @@ export class UserManagementComponent implements OnInit, OnDestroy {
       relativeTo: this.activatedRoute.parent,
       queryParams: {
         page: this.page,
-        sort: this.predicate + ',' + (this.ascending ? 'asc' : 'desc')
-      }
+        sort: this.predicate + ',' + (this.ascending ? 'asc' : 'desc'),
+      },
     });
     this.loadAll();
   }
@@ -123,7 +123,7 @@ export class UserManagementComponent implements OnInit, OnDestroy {
       .query({
         page: this.page - 1,
         size: this.itemsPerPage,
-        sort: this.sort()
+        sort: this.sort(),
       })
       .subscribe((res: HttpResponse<User[]>) => this.onSuccess(res.body, res.headers));
   }

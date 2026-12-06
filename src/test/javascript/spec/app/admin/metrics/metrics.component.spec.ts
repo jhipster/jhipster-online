@@ -29,16 +29,14 @@ describe('Component Tests', () => {
     let fixture: ComponentFixture<MetricsComponent>;
     let service: MetricsService;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [MetricsComponent]
-        })
-          .overrideTemplate(MetricsComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [MetricsComponent],
       })
-    );
+        .overrideTemplate(MetricsComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(MetricsComponent);
@@ -52,14 +50,14 @@ describe('Component Tests', () => {
         const response = {
           timers: {
             service: 'test',
-            unrelatedKey: 'test'
+            unrelatedKey: 'test',
           },
           gauges: {
             'jcache.statistics': {
-              value: 2
+              value: 2,
             },
-            unrelatedKey: 'test'
-          }
+            unrelatedKey: 'test',
+          },
         };
         spyOn(service, 'getMetrics').and.returnValue(of(response));
 

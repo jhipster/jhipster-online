@@ -33,7 +33,7 @@ export const HOME_ROUTE: Route = {
   component: HomeComponent,
   data: {
     authorities: [],
-    pageTitle: 'JHipster Online'
+    pageTitle: 'JHipster Online',
   },
   canActivate: [UserRouteAccessService],
   children: [
@@ -45,6 +45,6 @@ export const HOME_ROUTE: Route = {
     YourGeneratorsRoute,
     ...YourGeneratorsDialogueRoutes,
     CI_CD_OUTPUT_ROUTE,
-    ...jdlMetadataRoute
-  ]
+    ...jdlMetadataRoute,
+  ],
 };

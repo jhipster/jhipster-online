@@ -25,5 +25,9 @@ export interface ITestFramework {
 }
 
 export class TestFramework implements ITestFramework {
-  constructor(public id?: number, public testFramework?: string, public yorcs?: IYoRC[]) {}
+  constructor(
+    public id?: number,
+    public testFramework?: string,
+    public yorcs?: IYoRC[],
+  ) {}
 }

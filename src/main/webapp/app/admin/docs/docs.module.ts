@@ -26,6 +26,6 @@ import { docsRoute } from './docs.route';
 
 @NgModule({
   imports: [JhonlineSharedModule, RouterModule.forChild([docsRoute])],
-  declarations: [DocsComponent]
+  declarations: [DocsComponent],
 })
 export class DocsModule {}

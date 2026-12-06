@@ -26,7 +26,7 @@ export const GIT_ROUTE: Route = {
   component: GitComponent,
   data: {
     authorities: ['ROLE_USER'],
-    pageTitle: 'Git configuration'
+    pageTitle: 'Git configuration',
   },
-  canActivate: [UserRouteAccessService]
+  canActivate: [UserRouteAccessService],
 };

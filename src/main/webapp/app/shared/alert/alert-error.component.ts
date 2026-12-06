@@ -33,7 +33,7 @@ import { AlertError } from './alert-error.model';
         </ngb-alert>
       </div>
     </div>
-  `
+  `,
 })
 export class AlertErrorComponent implements OnDestroy {
   alerts: JhiAlert[] = [];
@@ -41,7 +41,10 @@ export class AlertErrorComponent implements OnDestroy {
   httpErrorListener: Subscription;
   caseMap: Map<number, Function>;
 
-  constructor(private alertService: JhiAlertService, private eventManager: JhiEventManager) {
+  constructor(
+    private alertService: JhiAlertService,
+    private eventManager: JhiEventManager,
+  ) {
     this.caseMap = new Map<number, Function>();
     /* eslint-disable */
     this.caseMap.set(0, (context: AlertErrorComponent, httpErrorResponse: HttpErrorResponse) => {
@@ -120,7 +123,7 @@ export class AlertErrorComponent implements OnDestroy {
       msg: message,
       timeout: 5000,
       toast: this.alertService.isToast(),
-      scoped: true
+      scoped: true,
     };
 
     this.alerts.push(this.alertService.addAlert(newAlert, this.alerts));

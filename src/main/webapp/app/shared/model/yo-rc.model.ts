@@ -105,7 +105,7 @@ export class YoRC implements IYoRC {
     public hasProtractor?: boolean,
     public hasGatling?: boolean,
     public hasCucumber?: boolean,
-    public owner?: IGeneratorIdentity
+    public owner?: IGeneratorIdentity,
   ) {
     this.enableHibernateCache = this.enableHibernateCache ?? false;
     this.websocket = this.websocket ?? false;

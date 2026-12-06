@@ -173,13 +173,13 @@ public class JdlResource {
             this.logsService.addLog(applyJdlId, "JDL Model is going to be applied to " + organizationName + "/" + projectName);
 
             this.jdlService.applyJdl(
-                    user,
-                    organizationName,
-                    projectName,
-                    jdlMetadata.get(),
-                    applyJdlId,
-                    GitProvider.getGitProviderByValue(gitProvider).orElseThrow(null)
-                );
+                user,
+                organizationName,
+                projectName,
+                jdlMetadata.get(),
+                applyJdlId,
+                GitProvider.getGitProviderByValue(gitProvider).orElseThrow(null)
+            );
         } catch (Exception e) {
             log.error("Error generating application", e);
             this.logsService.addLog(jdlId, "An error has occurred: " + e.getMessage());

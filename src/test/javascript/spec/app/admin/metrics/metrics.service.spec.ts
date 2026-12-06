@@ -28,7 +28,7 @@ describe('Service Tests', () => {
 
     beforeEach(() => {
       TestBed.configureTestingModule({
-        imports: [HttpClientTestingModule]
+        imports: [HttpClientTestingModule],
       });
       service = TestBed.inject(MetricsService);
       httpMock = TestBed.inject(HttpTestingController);
@@ -56,7 +56,7 @@ describe('Service Tests', () => {
           services: {},
           databases: {},
           garbageCollector: {},
-          processMetrics: {}
+          processMetrics: {},
         };
 
         service.getMetrics().subscribe(received => {

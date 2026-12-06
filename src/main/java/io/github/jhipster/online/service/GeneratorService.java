@@ -86,8 +86,7 @@ public class GeneratorService {
         String githubOrganization,
         String repositoryName,
         GitProvider gitProvider
-    )
-        throws IOException, GitAPIException, URISyntaxException {
+    ) throws IOException, GitAPIException, URISyntaxException {
         File workingDir = generateApplication(applicationId, applicationConfiguration);
         this.logsService.addLog(applicationId, "Pushing the application to the Git remote repository");
         this.gitService.pushNewApplicationToGit(user, workingDir, githubOrganization, repositoryName, gitProvider);

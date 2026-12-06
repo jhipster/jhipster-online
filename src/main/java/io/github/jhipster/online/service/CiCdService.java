@@ -80,9 +80,9 @@ public class CiCdService {
             log.info("Beginning to configure CI with {} to {} / {}", ciCdTool, organizationName, projectName);
             boolean isGitHub = gitProvider.equals(GitProvider.GITHUB);
             this.logsService.addLog(
-                    ciCdId,
-                    "Cloning " + (isGitHub ? "GitHub" : "GitLab") + " repository `" + organizationName + "/" + projectName + "`"
-                );
+                ciCdId,
+                "Cloning " + (isGitHub ? "GitHub" : "GitLab") + " repository `" + organizationName + "/" + projectName + "`"
+            );
 
             File workingDir = new File(applicationProperties.getTmpFolder() + "/jhipster/applications/" + ciCdId);
             FileUtils.forceMkdir(workingDir);
@@ -99,9 +99,9 @@ public class CiCdService {
             this.gitService.commit(git, workingDir, "Configure " + ciCdTool.getCiCdToolName() + " Continuous Integration");
 
             this.logsService.addLog(
-                    ciCdId,
-                    "Pushing the application to the " + (isGitHub ? "GitHub" : "GitLab") + " " + "remote repository"
-                );
+                ciCdId,
+                "Pushing the application to the " + (isGitHub ? "GitHub" : "GitLab") + " " + "remote repository"
+            );
             this.gitService.push(git, workingDir, user, organizationName, projectName, gitProvider);
             this.logsService.addLog(ciCdId, "Application successfully pushed!");
             this.logsService.addLog(ciCdId, "Creating " + (isGitHub ? "Pull" : "Merge") + " Request");
@@ -110,18 +110,17 @@ public class CiCdService {
             String pullRequestBody = "Continuous Integration configured by JHipster";
 
             if (isGitHub) {
-                int pullRequestNumber =
-                    this.githubService.createPullRequest(
-                            user,
-                            organizationName,
-                            projectName,
-                            pullRequestTitle,
-                            branchName,
-                            pullRequestBody
-                        );
+                int pullRequestNumber = this.githubService.createPullRequest(
+                    user,
+                    organizationName,
+                    projectName,
+                    pullRequestTitle,
+                    branchName,
+                    pullRequestBody
+                );
                 this.logsService.addLog(
-                        ciCdId,
-                        "Pull Request created at " +
+                    ciCdId,
+                    "Pull Request created at " +
                         applicationProperties.getGitlab().getHost() +
                         "/" +
                         organizationName +
@@ -129,20 +128,19 @@ public class CiCdService {
                         projectName +
                         "/pull/" +
                         pullRequestNumber
-                    );
+                );
             } else if (gitProvider.equals(GitProvider.GITLAB)) {
-                int pullRequestNumber =
-                    this.gitlabService.createPullRequest(
-                            user,
-                            organizationName,
-                            projectName,
-                            pullRequestTitle,
-                            branchName,
-                            pullRequestBody
-                        );
+                int pullRequestNumber = this.gitlabService.createPullRequest(
+                    user,
+                    organizationName,
+                    projectName,
+                    pullRequestTitle,
+                    branchName,
+                    pullRequestBody
+                );
                 this.logsService.addLog(
-                        ciCdId,
-                        "Pull Request created at " +
+                    ciCdId,
+                    "Pull Request created at " +
                         gitlabService.getHost() +
                         "/" +
                         organizationName +
@@ -150,7 +148,7 @@ public class CiCdService {
                         projectName +
                         "/merge_requests/" +
                         pullRequestNumber
-                    );
+                );
             }
 
             this.gitService.cleanUpDirectory(workingDir);

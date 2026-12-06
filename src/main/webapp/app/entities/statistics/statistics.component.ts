@@ -26,7 +26,7 @@ import { computeAngularKey, displayNames } from 'app/entities/statistics/statist
 @Component({
   selector: 'jhi-statistics',
   templateUrl: './statistics.component.html',
-  styleUrls: ['statistics.scss']
+  styleUrls: ['statistics.scss'],
 })
 export class StatisticsComponent implements AfterViewInit {
   @ViewChild('chartTrend1') chartTrend1: ElementRef | undefined;

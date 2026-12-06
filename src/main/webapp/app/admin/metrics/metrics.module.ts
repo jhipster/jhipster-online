@@ -26,6 +26,6 @@ import { metricsRoute } from './metrics.route';
 
 @NgModule({
   imports: [JhonlineSharedModule, RouterModule.forChild([metricsRoute])],
-  declarations: [MetricsComponent]
+  declarations: [MetricsComponent],
 })
 export class MetricsModule {}

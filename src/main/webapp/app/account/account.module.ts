@@ -41,7 +41,7 @@ import { accountState } from './account.route';
     PasswordResetInitComponent,
     PasswordResetFinishComponent,
     SettingsComponent,
-    DeleteAccountDialogComponent
-  ]
+    DeleteAccountDialogComponent,
+  ],
 })
 export class AccountModule {}

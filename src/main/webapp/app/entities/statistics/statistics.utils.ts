@@ -51,7 +51,7 @@ export const displayNames = {
   gateway: 'Gateway',
   microservice: 'Microservice',
 
-  default: 'None/Other'
+  default: 'None/Other',
 };
 
 export const computeAngularKey = (lowercaseKey: string) => {

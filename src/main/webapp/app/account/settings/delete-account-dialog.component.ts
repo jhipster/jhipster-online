@@ -25,12 +25,16 @@ import { timer } from 'rxjs';
 
 @Component({
   selector: 'jhi-account-delete-dialog',
-  templateUrl: './delete-account-dialog.component.html'
+  templateUrl: './delete-account-dialog.component.html',
 })
 export class DeleteAccountDialogComponent {
   showAlert: boolean;
 
-  constructor(public account: AccountService, public activeModal: NgbActiveModal, private router: Router) {
+  constructor(
+    public account: AccountService,
+    public activeModal: NgbActiveModal,
+    private router: Router,
+  ) {
     this.showAlert = false;
   }
 

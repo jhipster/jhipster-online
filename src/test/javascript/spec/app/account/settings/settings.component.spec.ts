@@ -39,20 +39,18 @@ describe('Component Tests', () => {
       langKey: 'en',
       login: 'john',
       authorities: [],
-      imageUrl: ''
+      imageUrl: '',
     };
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [SettingsComponent],
-          providers: [FormBuilder]
-        })
-          .overrideTemplate(SettingsComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [SettingsComponent],
+        providers: [FormBuilder],
       })
-    );
+        .overrideTemplate(SettingsComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(SettingsComponent);
@@ -67,7 +65,7 @@ describe('Component Tests', () => {
       const settingsFormValues = {
         firstName: 'John',
         lastName: 'Doe',
-        email: 'john.doe@mail.com'
+        email: 'john.doe@mail.com',
       };
 
       // WHEN

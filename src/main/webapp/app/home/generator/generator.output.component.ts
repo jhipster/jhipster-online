@@ -23,7 +23,7 @@ import { GeneratorService } from './generator.service';
 
 @Component({
   selector: 'jhi-generator-output-dialog',
-  templateUrl: './generator.output.component.html'
+  templateUrl: './generator.output.component.html',
 })
 export class GeneratorOutputDialogComponent implements OnInit {
   logs = '';
@@ -43,7 +43,10 @@ export class GeneratorOutputDialogComponent implements OnInit {
   gitlabHost: string | undefined;
   githubHost: string | undefined;
 
-  constructor(private activeModal: NgbActiveModal, private generatorService: GeneratorService) {}
+  constructor(
+    private activeModal: NgbActiveModal,
+    private generatorService: GeneratorService,
+  ) {}
 
   ngOnInit(): void {
     this.updateLogsData();
@@ -72,7 +75,7 @@ export class GeneratorOutputDialogComponent implements OnInit {
         },
         () => {
           this.logs += 'Server disconnected...';
-        }
+        },
       );
     }
   }

@@ -29,26 +29,26 @@ export const jdlMetadataRoute: Routes = [
     component: JdlMetadataComponent,
     data: {
       authorities: ['ROLE_USER'],
-      pageTitle: 'Design Entities'
+      pageTitle: 'Design Entities',
     },
-    canActivate: [UserRouteAccessService]
+    canActivate: [UserRouteAccessService],
   },
   {
     path: 'design-entities-delete/:jdlId',
     component: DeleteJdlStudioComponent,
     data: {
       authorities: ['ROLE_USER'],
-      pageTitle: 'Delete JDL Model'
+      pageTitle: 'Delete JDL Model',
     },
-    canActivate: [UserRouteAccessService]
+    canActivate: [UserRouteAccessService],
   },
   {
     path: 'design-entities-apply/:jdlId',
     component: ApplyJdlStudioComponent,
     data: {
       authorities: ['ROLE_USER'],
-      pageTitle: 'Apply JDL Model to a project'
+      pageTitle: 'Apply JDL Model to a project',
     },
-    canActivate: [UserRouteAccessService]
-  }
+    canActivate: [UserRouteAccessService],
+  },
 ];
