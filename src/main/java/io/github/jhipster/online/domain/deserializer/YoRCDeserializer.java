@@ -67,7 +67,7 @@ public class YoRCDeserializer extends StdDeserializer<YoRC> {
         if (node.get("testFrameworks") != null) {
             ArrayNode testFrameworks = (ArrayNode) node.get("testFrameworks");
             for (JsonNode testFramework : testFrameworks) {
-                switch (testFramework.asText().toLowerCase()) {
+                switch (testFramework.asString("").toLowerCase()) {
                     case "protractor":
                         hasProtractor = true;
                         break;
@@ -117,21 +117,21 @@ public class YoRCDeserializer extends StdDeserializer<YoRC> {
             return Instant.now();
         }
 
-        return Instant.ofEpochMilli(node.asLong());
+        return Instant.ofEpochMilli(node.asLong(0L));
     }
 
     private String getDefaultIfNull(JsonNode node, String defaultValue) {
-        return node == null ? defaultValue : node.asText();
+        return node == null ? defaultValue : node.asString("");
     }
 
     private boolean getDefaultIfNull(JsonNode node, boolean defaultValue) {
-        return node == null ? defaultValue : node.asBoolean();
+        return node == null ? defaultValue : node.asBoolean(false);
     }
 
     private Set<String> getLanguagesFromArrayNode(ArrayNode languagesNode) {
         Set<String> result = new HashSet<>();
         if (languagesNode != null) {
-            languagesNode.forEach(e -> result.add(e.asText()));
+            languagesNode.forEach(e -> result.add(e.asString("")));
         }
         return result;
     }

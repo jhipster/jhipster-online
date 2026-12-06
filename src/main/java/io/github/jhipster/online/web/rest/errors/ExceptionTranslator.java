@@ -89,6 +89,15 @@ public class ExceptionTranslator extends ResponseEntityExceptionHandler {
         return handleExceptionInternal((Exception) ex, pdCause, buildHeaders(ex), HttpStatusCode.valueOf(pdCause.getStatus()), request);
     }
 
+    /**
+     * {@link BadRequestAlertException} is an {@link ErrorResponseException}, which the base class would handle without the
+     * alert headers: route it through {@link #handleAnyException} instead.
+     */
+    @ExceptionHandler
+    public ResponseEntity<Object> handleBadRequestAlertException(BadRequestAlertException ex, NativeWebRequest request) {
+        return handleAnyException(ex, request);
+    }
+
     @SuppressWarnings("java:S2638")
     @Nullable
     @Override
@@ -265,16 +274,21 @@ public class ExceptionTranslator extends ResponseEntityExceptionHandler {
         return URI.create(extractURI(request));
     }
 
+    /**
+     * Alert headers read by the Angular client to show a readable error message, as before the Spring Boot 4 upgrade.
+     */
     private HttpHeaders buildHeaders(Throwable err) {
-        return err instanceof BadRequestAlertException badRequestAlertException
-            ? HeaderUtil.createFailureAlert(
-                  applicationName,
-                  true,
-                  badRequestAlertException.getEntityName(),
-                  badRequestAlertException.getErrorKey(),
-                  badRequestAlertException.getMessage()
-              )
-            : null;
+        BadRequestAlertException alert = null;
+        if (err instanceof BadRequestAlertException badRequestAlertException) {
+            alert = badRequestAlertException;
+        } else if (err instanceof io.github.jhipster.online.service.EmailAlreadyUsedException) {
+            alert = new EmailAlreadyUsedException();
+        } else if (err instanceof io.github.jhipster.online.service.UsernameAlreadyUsedException) {
+            alert = new LoginAlreadyUsedException();
+        }
+        return alert == null
+            ? null
+            : HeaderUtil.createFailureAlert(applicationName, false, alert.getEntityName(), alert.getErrorKey(), alert.getDefaultMessage());
     }
 
     public Optional<ProblemDetailWithCause> buildCause(final Throwable throwable, NativeWebRequest request) {

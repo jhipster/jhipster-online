@@ -174,4 +174,31 @@ class AuthenticateControllerIT {
     void testInvalidTokenIsRejected() throws Exception {
         mockMvc.perform(get("/api/account").header("Authorization", "Bearer not-a-token")).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    @Transactional
+    void testInvalidOrExpiredTokenIsIgnoredOnPublicEndpoints() throws Exception {
+        User user = new User();
+        user.setLogin("user-jwt-stale-token");
+        user.setEmail("user-jwt-stale-token@example.com");
+        user.setActivated(true);
+        user.setPassword(passwordEncoder.encode("test"));
+        userRepository.saveAndFlush(user);
+
+        LoginVM login = new LoginVM();
+        login.setUsername("user-jwt-stale-token");
+        login.setPassword("test");
+        // A client that still sends a stale token must be able to sign in again
+        String staleToken = "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiJhZG1pbiIsImF1dGgiOiJST0xFX0FETUlOIiwiZXhwIjoxfQ.c2lnbmF0dXJl";
+        mockMvc
+            .perform(
+                post("/api/authenticate")
+                    .header("Authorization", "Bearer " + staleToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(om.writeValueAsBytes(login))
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id_token").isNotEmpty());
+        mockMvc.perform(get("/api/account").header("Authorization", "Bearer " + staleToken)).andExpect(status().isUnauthorized());
+    }
 }

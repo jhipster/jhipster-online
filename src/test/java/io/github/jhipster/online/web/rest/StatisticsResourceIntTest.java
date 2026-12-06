@@ -228,6 +228,24 @@ class StatisticsResourceIntTest {
 
     @Test
     @Transactional
+    void addEntryWithStringValuesForBooleanOptions() throws Exception {
+        // Recent generators send strings ("no", "elasticsearch", "kafka", "eureka") where older ones sent booleans
+        int databaseSizeBeforeAdd = yoRCRepository.findAll().size();
+        final String content = dummyYo(
+            generatorJhipsterWithoutCreationTimestamp
+                .replace("\"searchEngine\": false", "\"searchEngine\": \"elasticsearch\"")
+                .replace("\"messageBroker\": false", "\"messageBroker\": \"kafka\"")
+                .replace("\"serviceDiscoveryType\": false", "\"serviceDiscoveryType\": \"no\"")
+                .replace("\"testFrameworks\": []", "\"testFrameworks\": [\"cypress\", {\"unexpected\": \"object\"}]")
+        );
+
+        restStatisticsMockMvc.perform(post("/api/s/entry").content(content)).andExpect(status().isCreated());
+
+        assertThat(yoRCRepository.findAll()).hasSize(databaseSizeBeforeAdd + 1);
+    }
+
+    @Test
+    @Transactional
     void addEntryWithCreationTimestamp() throws Exception {
         int databaseSizeBeforeAdd = yoRCRepository.findAll().size();
 

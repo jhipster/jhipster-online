@@ -62,7 +62,8 @@ public class SpaWebFilter extends OncePerRequestFilter {
         return (
             path.startsWith("/") &&
             path.length() > 1 &&
-            !path.contains(".") &&
+            // Only the last segment decides whether a file is asked for, as with the former /**/{path:[^\\.]*} mapping
+            !path.substring(path.lastIndexOf('/') + 1).contains(".") &&
             SERVER_PREFIXES.stream().noneMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"))
         );
     }

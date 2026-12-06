@@ -82,16 +82,16 @@ public class StatisticsService {
         ObjectMapper mapper = new ObjectMapper();
         JsonNode jsonNodeRoot = mapper.readTree(entry);
         JsonNode jsonNodeGeneratorJHipster = jsonNodeRoot.get("generator-jhipster");
-        String generatorGuid = jsonNodeRoot.get("generator-id").asText();
-        String generatorVersion = jsonNodeRoot.get("generator-version").asText();
-        String gitProvider = jsonNodeRoot.get("git-provider").asText();
-        String nodeVersion = jsonNodeRoot.get("node-version").asText();
-        String os = jsonNodeRoot.get("os").asText();
-        String arch = jsonNodeRoot.get("arch").asText();
-        String cpu = jsonNodeRoot.get("cpu").asText();
-        String cores = jsonNodeRoot.get("cores").asText();
-        String memory = jsonNodeRoot.get("memory").asText();
-        String userLanguage = jsonNodeRoot.get("user-language").asText();
+        String generatorGuid = jsonNodeRoot.get("generator-id").asString("");
+        String generatorVersion = jsonNodeRoot.get("generator-version").asString("");
+        String gitProvider = jsonNodeRoot.get("git-provider").asString("");
+        String nodeVersion = jsonNodeRoot.get("node-version").asString("");
+        String os = jsonNodeRoot.get("os").asString("");
+        String arch = jsonNodeRoot.get("arch").asString("");
+        String cpu = jsonNodeRoot.get("cpu").asString("");
+        String cores = jsonNodeRoot.get("cores").asString("");
+        String memory = jsonNodeRoot.get("memory").asString("");
+        String userLanguage = jsonNodeRoot.get("user-language").asString("");
 
         YoRC yorc = mapper.treeToValue(jsonNodeGeneratorJHipster, YoRC.class);
 
