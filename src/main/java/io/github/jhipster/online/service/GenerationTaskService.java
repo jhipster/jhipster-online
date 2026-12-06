@@ -1,0 +1,260 @@
+/**
+ * Copyright 2017-2024 the original author or authors from the JHipster project.
+ *
+ * This file is part of the JHipster Online project, see https://github.com/jhipster/jhipster-online
+ * for more information.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.jhipster.online.service;
+
+import io.github.jhipster.online.domain.GenerationTask;
+import io.github.jhipster.online.domain.enums.GenerationTaskStatus;
+import io.github.jhipster.online.repository.GenerationTaskRepository;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Persisted long-running tasks.
+ *
+ * <p>Generator output arrives line by line; lines are buffered in memory and written to the task row at most once a
+ * second (and whenever the task changes status or is read), so a generation does not cost one database write per line.
+ */
+@Service
+public class GenerationTaskService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(GenerationTaskService.class);
+
+    /** Tasks are kept 7 days. */
+    public static final Duration RETENTION = Duration.ofDays(7);
+
+    /** Tool name of the website's flows, whose task rows are created on their first log line. */
+    public static final String WEBSITE_TOOL = "website";
+
+    private static final List<GenerationTaskStatus> ACTIVE = List.of(GenerationTaskStatus.QUEUED, GenerationTaskStatus.RUNNING);
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private final GenerationTaskRepository repository;
+
+    private final TransactionTemplate transactionTemplate;
+
+    private final Map<String, StringBuilder> pendingLogs = new ConcurrentHashMap<>();
+
+    private final Map<String, Object> locks = new ConcurrentHashMap<>();
+
+    public GenerationTaskService(GenerationTaskRepository repository, PlatformTransactionManager transactionManager) {
+        this.repository = repository;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    /**
+     * Creates a queued task owned by {@code userLogin}.
+     */
+    public GenerationTask create(String id, String userLogin, String tool) {
+        return transactionTemplate.execute(status -> {
+            GenerationTask task = new GenerationTask();
+            task.setId(id);
+            task.setUserLogin(userLogin);
+            task.setTool(tool);
+            task.setStatus(GenerationTaskStatus.QUEUED);
+            return repository.saveAndFlush(task);
+        });
+    }
+
+    /**
+     * Appends one line to the task log. The write to the database is deferred.
+     */
+    public void appendLog(String id, String line) {
+        StringBuilder buffer = pendingLogs.computeIfAbsent(id, key -> new StringBuilder());
+        synchronized (buffer) {
+            buffer.append(line).append('\n');
+        }
+    }
+
+    public void markRunning(String id) {
+        update(id, task -> {
+            if (!task.getStatus().isFinished()) {
+                task.setStatus(GenerationTaskStatus.RUNNING);
+            }
+        });
+    }
+
+    public void markSucceeded(String id, Map<String, Object> result) {
+        finish(id, GenerationTaskStatus.SUCCEEDED, result);
+    }
+
+    public void markFailed(String id, Map<String, Object> result) {
+        finish(id, GenerationTaskStatus.FAILED, result);
+    }
+
+    public void markCancelled(String id) {
+        finish(id, GenerationTaskStatus.CANCELLED, null);
+    }
+
+    private void finish(String id, GenerationTaskStatus status, Map<String, Object> result) {
+        update(id, task -> {
+            task.setStatus(status);
+            task.setFinishedDate(Instant.now());
+            if (result != null && !result.isEmpty()) {
+                task.setResult(JSON.writeValueAsString(result));
+            }
+        });
+    }
+
+    /**
+     * Returns the log written since the previous call for this task and moves the read position, or {@code null} when
+     * there is nothing new. This is how the website polls a task, as it did with the former log cache.
+     */
+    public String readNewLogs(String id) {
+        String[] text = new String[1];
+        update(id, task -> {
+            String since = task.logSince(task.getReadOffset());
+            task.setReadOffset(task.getLogLength());
+            text[0] = since.isEmpty() ? null : since;
+        });
+        return text[0];
+    }
+
+    /**
+     * Returns the task if {@code userLogin} owns it. Pending log lines are written first.
+     */
+    public Optional<GenerationTask> findForUser(String id, String userLogin) {
+        if (userLogin == null) {
+            return Optional.empty();
+        }
+        flush(id);
+        return transactionTemplate.execute(status -> repository.findOneByIdAndUserLogin(id, userLogin));
+    }
+
+    public long countActiveTasks(String userLogin) {
+        return repository.countByUserLoginAndStatusIn(userLogin, ACTIVE);
+    }
+
+    public long countTasksSince(String userLogin, Instant after) {
+        return repository.countByUserLoginAndCreatedDateAfter(userLogin, after);
+    }
+
+    /**
+     * Writes buffered log lines. Runs every second.
+     */
+    @Scheduled(fixedDelay = 1000)
+    public void flushAll() {
+        for (String id : List.copyOf(pendingLogs.keySet())) {
+            try {
+                flush(id);
+            } catch (RuntimeException e) {
+                LOG.warn("Unable to write the log of task {}", id, e);
+            }
+        }
+    }
+
+    /**
+     * Deletes tasks older than {@link #RETENTION}. Runs every hour.
+     */
+    @Scheduled(fixedDelay = 3_600_000, initialDelay = 60_000)
+    public void deleteOldTasks() {
+        Integer deleted = transactionTemplate.execute(status -> repository.deleteCreatedBefore(Instant.now().minus(RETENTION)));
+        if (deleted != null && deleted > 0) {
+            LOG.info("Deleted {} generation tasks older than {}", deleted, RETENTION);
+        }
+    }
+
+    void flush(String id) {
+        update(id, task -> {});
+    }
+
+    /**
+     * Applies pending log lines and {@code change} to the task, creating the row for the website's flows when there
+     * are lines to write. Does nothing for an unknown task without pending lines.
+     * Changes to one task are serialized in this JVM; a concurrent write from another instance is retried.
+     */
+    private void update(String id, Consumer<GenerationTask> change) {
+        synchronized (locks.computeIfAbsent(id, key -> new Object())) {
+            for (int attempt = 1; ; attempt++) {
+                String pending = takePending(id);
+                try {
+                    transactionTemplate.executeWithoutResult(status -> {
+                        Optional<GenerationTask> existing = repository.findById(id);
+                        if (existing.isEmpty() && pending.isEmpty()) {
+                            // Unknown task and nothing to write: never create a row from a read
+                            return;
+                        }
+                        GenerationTask task = existing.orElseGet(() -> newWebsiteTask(id));
+                        if (!pending.isEmpty()) {
+                            task.appendLog(pending);
+                        }
+                        change.accept(task);
+                        repository.saveAndFlush(task);
+                    });
+                    return;
+                } catch (OptimisticLockingFailureException e) {
+                    restorePending(id, pending);
+                    if (attempt >= 3) {
+                        throw e;
+                    }
+                } catch (RuntimeException e) {
+                    restorePending(id, pending);
+                    throw e;
+                } finally {
+                    if (!pendingLogs.containsKey(id)) {
+                        locks.remove(id);
+                    }
+                }
+            }
+        }
+    }
+
+    private String takePending(String id) {
+        StringBuilder buffer = pendingLogs.remove(id);
+        if (buffer == null) {
+            return "";
+        }
+        synchronized (buffer) {
+            return buffer.toString();
+        }
+    }
+
+    private void restorePending(String id, String pending) {
+        if (pending.isEmpty()) {
+            return;
+        }
+        StringBuilder buffer = pendingLogs.computeIfAbsent(id, key -> new StringBuilder());
+        synchronized (buffer) {
+            buffer.insert(0, pending);
+        }
+    }
+
+    private static GenerationTask newWebsiteTask(String id) {
+        GenerationTask task = new GenerationTask();
+        task.setId(id);
+        task.setTool(WEBSITE_TOOL);
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        return task;
+    }
+}

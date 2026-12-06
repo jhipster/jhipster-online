@@ -16,37 +16,47 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package io.github.jhipster.online.service;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
-import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+/**
+ * Logs of the long-running flows, read by the website while it polls a flow.
+ *
+ * <p>Backed by {@link GenerationTaskService}: each log id is a persisted task. The flows end their log with
+ * "Generation finished" or "Generation failed", which also set the task status.
+ */
 @Service
 public class LogsService {
 
+    public static final String GENERATION_FINISHED = "Generation finished";
+
+    public static final String GENERATION_FAILED = "Generation failed";
+
     private final Logger log = LoggerFactory.getLogger(LogsService.class);
 
-    private Cache<String, String> logsCache = CacheBuilder.newBuilder().expireAfterWrite(5, TimeUnit.MINUTES).build();
+    private final GenerationTaskService generationTaskService;
 
-    public synchronized void addLog(String logID, String logMessage) {
-        log.info("log `{}` : {}", logID, logMessage);
-        String logMessages = logsCache.getIfPresent(logID);
-        if (logMessages == null) {
-            logMessages = logMessage + "\n";
-        } else {
-            logMessages += logMessage + "\n";
-        }
-        logsCache.put(logID, logMessages);
+    public LogsService(GenerationTaskService generationTaskService) {
+        this.generationTaskService = generationTaskService;
     }
 
-    public synchronized String getLogs(String logId) {
-        String logs = logsCache.getIfPresent(logId);
-        logsCache.invalidate(logId);
-        return logs;
+    public void addLog(String logID, String logMessage) {
+        log.info("log `{}` : {}", logID, logMessage);
+        generationTaskService.appendLog(logID, logMessage);
+        if (GENERATION_FINISHED.equals(logMessage)) {
+            generationTaskService.markSucceeded(logID, null);
+        } else if (GENERATION_FAILED.equals(logMessage)) {
+            generationTaskService.markFailed(logID, null);
+        }
+    }
+
+    /**
+     * Returns the log lines written since the previous call for this id, or {@code null} when there are none.
+     */
+    public String getLogs(String logId) {
+        return generationTaskService.readNewLogs(logId);
     }
 }
