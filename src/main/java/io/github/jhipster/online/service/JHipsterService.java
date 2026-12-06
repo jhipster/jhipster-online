@@ -304,6 +304,8 @@ public class JHipsterService {
             .command(command)
             .redirectError(ProcessBuilder.Redirect.DISCARD);
         processBuilder.environment().putAll(environment);
+        // The heap flag on the command line only covers the main node process; this covers the ones it starts.
+        processBuilder.environment().putIfAbsent("NODE_OPTIONS", NODE_MAX_HEAP + maxHeapMb);
         Process p = processBuilder.start();
 
         taskExecutor.execute(() -> {

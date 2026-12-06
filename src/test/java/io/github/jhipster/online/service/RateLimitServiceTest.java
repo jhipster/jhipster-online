@@ -36,7 +36,7 @@ class RateLimitServiceTest {
     void requestsPerMinute() {
         ApplicationProperties properties = new ApplicationProperties();
         properties.getMcp().getRateLimits().setMcpRequestsPerMinute(3);
-        RateLimitService service = new RateLimitService(properties, mock(GenerationTaskService.class));
+        RateLimitService service = new RateLimitService(properties, mock(GenerationTaskService.class), null, null);
         for (int i = 0; i < 3; i++) {
             service.consumeMcpRequest("alice");
         }
@@ -52,7 +52,7 @@ class RateLimitServiceTest {
         ApplicationProperties properties = new ApplicationProperties();
         properties.getMcp().getRateLimits().setEnabled(false);
         properties.getMcp().getRateLimits().setMcpRequestsPerMinute(1);
-        RateLimitService service = new RateLimitService(properties, mock(GenerationTaskService.class));
+        RateLimitService service = new RateLimitService(properties, mock(GenerationTaskService.class), null, null);
         for (int i = 0; i < 5; i++) {
             service.consumeMcpRequest("alice");
         }
@@ -62,7 +62,7 @@ class RateLimitServiceTest {
     void taskQuotas() {
         ApplicationProperties properties = new ApplicationProperties();
         GenerationTaskService tasks = mock(GenerationTaskService.class);
-        RateLimitService service = new RateLimitService(properties, tasks);
+        RateLimitService service = new RateLimitService(properties, tasks, null, null);
 
         when(tasks.countActiveTasks("alice")).thenReturn(0L);
         when(tasks.countTasksSince(eq("alice"), any())).thenReturn(0L);

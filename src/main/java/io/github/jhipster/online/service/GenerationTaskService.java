@@ -57,6 +57,17 @@ public class GenerationTaskService {
 
     private static final List<GenerationTaskStatus> ACTIVE = List.of(GenerationTaskStatus.QUEUED, GenerationTaskStatus.RUNNING);
 
+    /**
+     * A task still queued or running after this long was left behind by a crash or a restart: it no longer counts
+     * against the user's quota, and it is marked as failed.
+     */
+    static final Duration STALE_AFTER = Duration.ofHours(1);
+
+    /** Writes of one task's log that may fail in a row before its pending lines are dropped. */
+    static final int MAX_FLUSH_FAILURES = 5;
+
+    private final Map<String, Integer> flushFailures = new ConcurrentHashMap<>();
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final GenerationTaskRepository repository;
@@ -153,7 +164,7 @@ public class GenerationTaskService {
     }
 
     public long countActiveTasks(String userLogin) {
-        return repository.countByUserLoginAndStatusIn(userLogin, ACTIVE);
+        return repository.countByUserLoginAndStatusInAndCreatedDateAfter(userLogin, ACTIVE, Instant.now().minus(STALE_AFTER));
     }
 
     public long countTasksSince(String userLogin, Instant after) {
@@ -168,8 +179,17 @@ public class GenerationTaskService {
         for (String id : List.copyOf(pendingLogs.keySet())) {
             try {
                 flush(id);
+                flushFailures.remove(id);
             } catch (RuntimeException e) {
-                LOG.warn("Unable to write the log of task {}", id, e);
+                int failures = flushFailures.merge(id, 1, Integer::sum);
+                if (failures >= MAX_FLUSH_FAILURES) {
+                    LOG.error("Dropping the pending log of task {} after {} failed writes", id, failures, e);
+                    pendingLogs.remove(id);
+                    locks.remove(id);
+                    flushFailures.remove(id);
+                } else {
+                    LOG.warn("Unable to write the log of task {}", id, e);
+                }
             }
         }
     }
@@ -177,6 +197,17 @@ public class GenerationTaskService {
     /**
      * Deletes tasks older than {@link #RETENTION}. Runs every hour.
      */
+    @Scheduled(fixedDelay = 600_000, initialDelay = 60_000)
+    public void failStaleTasks() {
+        Instant now = Instant.now();
+        Integer failed = transactionTemplate.execute(status ->
+            repository.failStale(ACTIVE, GenerationTaskStatus.FAILED, now, now.minus(STALE_AFTER))
+        );
+        if (failed != null && failed > 0) {
+            LOG.warn("Marked {} generation tasks left queued or running for more than {} as failed", failed, STALE_AFTER);
+        }
+    }
+
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 60_000)
     public void deleteOldTasks() {
         Integer deleted = transactionTemplate.execute(status -> repository.deleteCreatedBefore(Instant.now().minus(RETENTION)));

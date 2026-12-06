@@ -49,8 +49,8 @@ public class GenerationTask implements Serializable {
 
     @Id
     @NotNull
-    @Size(max = 36)
-    @Column(name = "id", length = 36)
+    @Size(max = 255)
+    @Column(name = "id", length = 255)
     private String id;
 
     /** Owner of the task; {@code null} for the website's anonymous flows. */

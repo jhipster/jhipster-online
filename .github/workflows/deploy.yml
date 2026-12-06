@@ -53,6 +53,7 @@ jobs:
           env_variables.GITLAB_CLIENT_ID: ${{ secrets.GITLAB_CLIENT_ID }}
           env_variables.GITLAB_CLIENT_SECRET: ${{ secrets.GITLAB_CLIENT_SECRET }}
           env_variables.GITLAB_REDIRECT_URI: ${{ secrets.GITLAB_REDIRECT_URI }}
+          env_variables.MCP_SIGNING_KEY: ${{ secrets.MCP_SIGNING_KEY }}
 
       # Setup Google Cloud
       - name: Authenticate to Google Cloud

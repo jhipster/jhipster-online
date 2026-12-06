@@ -82,7 +82,13 @@ server:
     enabled: true
     mime-types: text/html,text/xml,text/plain,text/css, application/javascript, application/json
     min-response-size: 1024
-  forward-headers-strategy: framework
+  # Tomcat's RemoteIpValve reads X-Forwarded-For from the right and stops at the first address that is not a trusted
+  # proxy, so a client cannot choose its own address (the rate limits are keyed on it). Private addresses are trusted
+  # by default; add the public addresses of your load balancer to TRUSTED_PROXIES (a regular expression).
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      trusted-proxies: ${TRUSTED_PROXIES:}
 
 # ===================================================================
 # JHipster specific properties
@@ -140,7 +146,7 @@ application:
     timeout: 120
   mcp:
     # Public URL of this server: the OAuth issuer, and the MCP resource is <issuer>/mcp
-    issuer: ${MCP_ISSUER:http://localhost:8080}
+    issuer: ${MCP_ISSUER:${jhipster.mail.base-url}}
     # PKCS#8 PEM RSA private key (2048 bits or more) that signs MCP access tokens; the same on every instance.
     # Generate one with: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072
     signing-key: ${MCP_SIGNING_KEY:}

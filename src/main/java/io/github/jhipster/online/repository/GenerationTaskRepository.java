@@ -33,7 +33,19 @@ import org.springframework.stereotype.Repository;
 public interface GenerationTaskRepository extends JpaRepository<GenerationTask, String> {
     Optional<GenerationTask> findOneByIdAndUserLogin(String id, String userLogin);
 
-    long countByUserLoginAndStatusIn(String userLogin, Collection<GenerationTaskStatus> statuses);
+    long countByUserLoginAndStatusInAndCreatedDateAfter(String userLogin, Collection<GenerationTaskStatus> statuses, Instant after);
+
+    @Modifying
+    @Query(
+        "update GenerationTask t set t.status = :failed, t.finishedDate = :now, t.version = t.version + 1 " +
+            "where t.status in :statuses and t.createdDate < :before"
+    )
+    int failStale(
+        @Param("statuses") Collection<GenerationTaskStatus> statuses,
+        @Param("failed") GenerationTaskStatus failed,
+        @Param("now") Instant now,
+        @Param("before") Instant before
+    );
 
     long countByUserLoginAndCreatedDateAfter(String userLogin, Instant after);
 

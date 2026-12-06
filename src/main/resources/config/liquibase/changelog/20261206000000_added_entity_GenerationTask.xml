@@ -10,7 +10,7 @@
     -->
     <changeSet id="20261206000000-1" author="jhipster">
         <createTable tableName="generation_task">
-            <column name="id" type="varchar(36)">
+            <column name="id" type="varchar(255)">
                 <constraints primaryKey="true" nullable="false"/>
             </column>
             <column name="user_login" type="varchar(50)"/>

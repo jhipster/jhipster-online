@@ -128,6 +128,7 @@ public class UserService {
                 user.setPassword(passwordEncoder.encode(newPassword));
                 user.setResetKey(null);
                 user.setResetDate(null);
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 this.clearUserCaches(user);
                 return user;
             });
@@ -343,6 +344,7 @@ public class UserService {
                 }
                 String encryptedPassword = passwordEncoder.encode(newPassword);
                 user.setPassword(encryptedPassword);
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 this.clearUserCaches(user);
                 log.debug("Changed password for User: {}", user);
             });

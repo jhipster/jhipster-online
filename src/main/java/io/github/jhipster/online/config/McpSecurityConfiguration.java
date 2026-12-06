@@ -41,6 +41,9 @@ import io.github.jhipster.online.security.mcp.ResourceIndicatorFilter;
 import io.github.jhipster.online.security.mcp.TransactionalAuthorizationStores;
 import io.github.jhipster.online.service.RateLimitService;
 import io.github.jhipster.online.web.filter.RateLimitFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +64,7 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -105,6 +109,7 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -341,10 +346,10 @@ public class McpSecurityConfiguration {
             )
             .cors(cors -> cors.configurationSource(publicCorsConfigurationSource()))
             .exceptionHandling(exceptions ->
-                exceptions.defaultAuthenticationEntryPointFor(
-                    new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE),
-                    new MediaTypeRequestMatcher(MediaType.TEXT_HTML)
-                )
+                exceptions
+                    // A browser on the authorization endpoint signs in first; every other endpoint answers like OAuth.
+                    .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE), browserAuthorizationRequest())
+                    .defaultAuthenticationEntryPointFor(McpSecurityConfiguration::unauthorizedClient, request -> true)
             )
             .addFilterBefore(RateLimitFilter.perAddress(rateLimitService, RATE_LIMITED_PATHS), SecurityContextHolderFilter.class)
             .addFilterBefore(
@@ -352,6 +357,20 @@ public class McpSecurityConfiguration {
                 SecurityContextHolderFilter.class
             );
         return http.build();
+    }
+
+    private static RequestMatcher browserAuthorizationRequest() {
+        MediaTypeRequestMatcher html = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
+        html.setIgnoredMediaTypes(Set.of(MediaType.ALL));
+        return new AndRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher("/oauth2/authorize"), html);
+    }
+
+    private static void unauthorizedClient(HttpServletRequest request, HttpServletResponse response, AuthenticationException e)
+        throws IOException {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setHeader("Cache-Control", "no-store");
+        response.getWriter().write("{\"error\":\"invalid_client\",\"error_description\":\"Client authentication failed\"}");
     }
 
     /** The login and consent pages: a session-based form login, separate from the website's stateless JWT. */

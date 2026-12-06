@@ -31,6 +31,9 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -49,10 +52,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     /** Limits MCP requests per authenticated user. Place it after bearer token authentication. */
     public static RateLimitFilter perUser(RateLimitService rateLimitService) {
-        return new RateLimitFilter(
-            request -> request.getUserPrincipal() != null ? request.getUserPrincipal().getName() : null,
-            rateLimitService::consumeMcpRequest
-        );
+        return new RateLimitFilter(request -> {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            return authentication != null && authentication.isAuthenticated() && !(authentication instanceof AnonymousAuthenticationToken)
+                ? authentication.getName()
+                : null;
+        }, rateLimitService::consumeMcpRequest);
     }
 
     /** Limits requests to these authorization server paths per client address. */

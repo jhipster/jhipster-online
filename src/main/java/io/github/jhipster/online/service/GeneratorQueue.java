@@ -60,8 +60,14 @@ public class GeneratorQueue {
      * @throws GeneratorBusyException when the queue is full or the wait times out.
      */
     public Permit acquire(java.util.function.IntConsumer onWait) throws GeneratorBusyException {
-        if (slots.tryAcquire()) {
-            return new Permit();
+        try {
+            // The timed form respects fairness: it does not overtake the generations already waiting.
+            if (slots.tryAcquire(0, TimeUnit.SECONDS)) {
+                return new Permit();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new GeneratorBusyException("Interrupted while waiting for a free generator");
         }
         int ahead = waiting.incrementAndGet();
         try {

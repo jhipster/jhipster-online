@@ -31,7 +31,8 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Refuses MCP access tokens whose authorization was revoked. Each token carries the ID of its authorization in the
+ * Refuses MCP access tokens whose authorization was revoked or invalidated (a replayed authorization code
+ * invalidates the tokens it gave), and tokens of a deactivated account. Each token carries the ID of its authorization in the
  * {@value #AUTHORIZATION_ID_CLAIM} claim; revoking deletes the authorization row, and tokens stop working within the
  * cache time to live.
  */
@@ -40,6 +41,9 @@ public class ActiveAuthorizationValidator implements OAuth2TokenValidator<Jwt> {
     public static final String AUTHORIZATION_ID_CLAIM = "aid";
 
     private static final OAuth2Error REVOKED = new OAuth2Error(OAuth2ErrorCodes.INVALID_TOKEN, "The authorization was revoked", null);
+
+    /** How Spring Authorization Server marks an invalidated token in its JSON metadata. */
+    private static final String INVALIDATED_PATTERN = "%\"metadata.token.invalidated\":true%";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -72,9 +76,12 @@ public class ActiveAuthorizationValidator implements OAuth2TokenValidator<Jwt> {
 
     private boolean exists(String authorizationId) {
         Integer count = jdbcTemplate.queryForObject(
-            "select count(*) from oauth2_authorization where id = ? and access_token_value is not null",
+            "select count(*) from oauth2_authorization a join jhi_user u on u.login = a.principal_name " +
+                "where a.id = ? and a.access_token_value is not null and u.activated = true " +
+                "and (a.access_token_metadata is null or a.access_token_metadata not like ?)",
             Integer.class,
-            authorizationId
+            authorizationId,
+            INVALIDATED_PATTERN
         );
         return count != null && count > 0;
     }

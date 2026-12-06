@@ -24,11 +24,15 @@ import com.google.common.cache.CacheBuilder;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
 import io.github.jhipster.online.config.ApplicationProperties;
+import io.github.jhipster.online.domain.GenerationTask;
+import io.github.jhipster.online.repository.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.concurrent.ExecutionException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Rate limits for the MCP endpoint and the authorization server.
@@ -48,9 +52,20 @@ public class RateLimitService {
         .expireAfterAccess(Duration.ofMinutes(10))
         .build();
 
-    public RateLimitService(ApplicationProperties applicationProperties, GenerationTaskService generationTaskService) {
+    private final UserRepository userRepository;
+
+    private final TransactionTemplate transactionTemplate;
+
+    public RateLimitService(
+        ApplicationProperties applicationProperties,
+        GenerationTaskService generationTaskService,
+        UserRepository userRepository,
+        PlatformTransactionManager transactionManager
+    ) {
         this.properties = applicationProperties.getMcp().getRateLimits();
         this.generationTaskService = generationTaskService;
+        this.userRepository = userRepository;
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
 
     public boolean isEnabled() {
@@ -72,7 +87,23 @@ public class RateLimitService {
         consume("gen:" + userLogin, properties.getGeneratorCallsPerMinute(), "Too many generator calls");
     }
 
-    /** Checks that this user may start one more long-running task. */
+    /**
+     * Creates a task for this user if the quotas allow one more. The user's row is locked while counting and
+     * creating, so concurrent requests (from any instance) cannot both pass the check.
+     *
+     * @throws RateLimitExceededException when a quota is reached.
+     */
+    public GenerationTask reserveTask(String userLogin, String id, String tool) {
+        return transactionTemplate.execute(status -> {
+            if (userRepository.findOneForUpdateByLogin(userLogin).isEmpty()) {
+                throw new IllegalArgumentException("Unknown user " + userLogin);
+            }
+            checkNewTask(userLogin);
+            return generationTaskService.create(id, userLogin, tool);
+        });
+    }
+
+    /** Checks that this user may start one more long-running task. Prefer {@link #reserveTask}, which also creates it. */
     public void checkNewTask(String userLogin) {
         if (!properties.isEnabled()) {
             return;

@@ -282,7 +282,11 @@ public class ApplicationProperties {
         }
 
         public void setIssuer(String issuer) {
-            this.issuer = issuer;
+            // An empty variable (MCP_ISSUER set to nothing) keeps the default instead of breaking the startup.
+            if (issuer == null || issuer.isBlank()) {
+                return;
+            }
+            this.issuer = issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer;
         }
 
         public String getPath() {

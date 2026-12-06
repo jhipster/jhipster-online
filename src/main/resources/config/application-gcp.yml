@@ -25,6 +25,12 @@ spring:
     password: ${MAIL_PASSWORD}
 server:
   port: ${PORT}
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      # Google front ends and health checks. Unverified for App Engine flexible: check the X-Forwarded-For header the
+      # app receives, and set TRUSTED_PROXIES to match every address the platform appends after the client's.
+      trusted-proxies: ${TRUSTED_PROXIES:35\.191\.\d{1,3}\.\d{1,3}|130\.211\.[0-3]\.\d{1,3}}
 jhipster:
   mail: # specific JHipster mail property, for standard properties see MailProperties
     enabled: true
@@ -42,5 +48,5 @@ application:
     client-secret: ${GITLAB_CLIENT_SECRET}
     redirect-uri: ${GITLAB_REDIRECT_URI}
   mcp:
-    issuer: ${MCP_ISSUER:https://start.jhipster.tech}
+    issuer: https://start.jhipster.tech
     signing-key: ${MCP_SIGNING_KEY:}
