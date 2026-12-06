@@ -79,6 +79,8 @@ public class UserService {
 
     private final JdlService jdlService;
 
+    private final McpAuthorizationService mcpAuthorizationService;
+
     public UserService(
         UserRepository userRepository,
         PasswordEncoder passwordEncoder,
@@ -89,8 +91,10 @@ public class UserService {
         GitCompanyRepository gitCompanyRepository,
         GitlabService gitlabService,
         JdlMetadataService jdlMetadataService,
-        JdlService jdlService
+        JdlService jdlService,
+        McpAuthorizationService mcpAuthorizationService
     ) {
+        this.mcpAuthorizationService = mcpAuthorizationService;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authorityRepository = authorityRepository;
@@ -305,6 +309,7 @@ public class UserService {
             if (gitlabService.isEnabled()) {
                 gitlabService.deleteAllOrganizationsUser(user);
             }
+            mcpAuthorizationService.revokeAll(user.getLogin());
             userRepository.delete(user);
             this.clearUserCaches(user);
             log.debug("Deleted User: {}", user);

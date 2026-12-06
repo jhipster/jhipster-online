@@ -1,0 +1,147 @@
+/**
+ * Copyright 2017-2024 the original author or authors from the JHipster project.
+ *
+ * This file is part of the JHipster Online project, see https://github.com/jhipster/jhipster-online
+ * for more information.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.github.jhipster.online.service;
+
+import io.github.jhipster.online.security.mcp.ActiveAuthorizationValidator;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The MCP clients a user allowed, for the account page: list them, revoke them, and clean up expired rows.
+ */
+@Service
+public class McpAuthorizationService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(McpAuthorizationService.class);
+
+    /** A client registered but never used, or not used for that long, is removed. */
+    static final long UNUSED_CLIENT_RETENTION_DAYS = 30;
+
+    private final JdbcTemplate jdbcTemplate;
+
+    private final ActiveAuthorizationValidator activeAuthorizationValidator;
+
+    public McpAuthorizationService(JdbcTemplate jdbcTemplate, ActiveAuthorizationValidator activeAuthorizationValidator) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.activeAuthorizationValidator = activeAuthorizationValidator;
+    }
+
+    /** The clients this user allowed, with the scopes they hold and when they last got a token. */
+    @Transactional(readOnly = true)
+    public List<McpClientAuthorization> findForUser(String login) {
+        return jdbcTemplate.query(
+            "select rc.id, rc.client_id, rc.client_name, c.authorities, " +
+                "(select max(a.access_token_issued_at) from oauth2_authorization a " +
+                "where a.registered_client_id = c.registered_client_id and a.principal_name = c.principal_name) as last_used " +
+                "from oauth2_authorization_consent c join oauth2_registered_client rc on rc.id = c.registered_client_id " +
+                "where c.principal_name = ? order by rc.client_name",
+            (rs, rowNum) -> {
+                Timestamp lastUsed = rs.getTimestamp("last_used");
+                return new McpClientAuthorization(
+                    rs.getString("id"),
+                    rs.getString("client_id"),
+                    rs.getString("client_name"),
+                    Arrays.stream(rs.getString("authorities").split(","))
+                        .map(String::trim)
+                        .filter(authority -> authority.startsWith("SCOPE_"))
+                        .map(authority -> authority.substring("SCOPE_".length()))
+                        .sorted()
+                        .toList(),
+                    lastUsed != null ? lastUsed.toInstant() : null
+                );
+            },
+            login
+        );
+    }
+
+    /**
+     * Revokes everything this user gave this client: the consent and every authorization, so its access and refresh
+     * tokens stop working.
+     *
+     * @return whether there was anything to revoke.
+     */
+    @Transactional
+    public boolean revoke(String login, String registeredClientId) {
+        List<String> authorizationIds = jdbcTemplate.queryForList(
+            "select id from oauth2_authorization where principal_name = ? and registered_client_id = ?",
+            String.class,
+            login,
+            registeredClientId
+        );
+        int authorizations = jdbcTemplate.update(
+            "delete from oauth2_authorization where principal_name = ? and registered_client_id = ?",
+            login,
+            registeredClientId
+        );
+        int consents = jdbcTemplate.update(
+            "delete from oauth2_authorization_consent where principal_name = ? and registered_client_id = ?",
+            login,
+            registeredClientId
+        );
+        authorizationIds.forEach(activeAuthorizationValidator::evict);
+        return authorizations + consents > 0;
+    }
+
+    /** Revokes every client of this user, when the account is deleted. */
+    @Transactional
+    public void revokeAll(String login) {
+        jdbcTemplate
+            .queryForList("select id from oauth2_authorization where principal_name = ?", String.class, login)
+            .forEach(activeAuthorizationValidator::evict);
+        jdbcTemplate.update("delete from oauth2_authorization where principal_name = ?", login);
+        jdbcTemplate.update("delete from oauth2_authorization_consent where principal_name = ?", login);
+    }
+
+    /**
+     * Removes authorizations whose tokens all expired more than a day ago, and clients that no user allowed and that
+     * were registered (or last fetched) more than {@value #UNUSED_CLIENT_RETENTION_DAYS} days ago.
+     */
+    @Scheduled(cron = "0 15 * * * ?")
+    @Transactional
+    public void removeExpired() {
+        Instant now = Instant.now();
+        int authorizations = jdbcTemplate.update(
+            "delete from oauth2_authorization where " +
+                "coalesce(refresh_token_expires_at, access_token_expires_at, authorization_code_expires_at) < ?",
+            Timestamp.from(now.minus(1, ChronoUnit.DAYS))
+        );
+        int clients = jdbcTemplate.update(
+            "delete from oauth2_registered_client where client_id_issued_at < ? " +
+                "and id not in (select registered_client_id from oauth2_authorization_consent) " +
+                "and id not in (select registered_client_id from oauth2_authorization)",
+            Timestamp.from(now.minus(UNUSED_CLIENT_RETENTION_DAYS, ChronoUnit.DAYS))
+        );
+        if (authorizations + clients > 0) {
+            LOG.debug("Removed {} expired MCP authorizations and {} unused MCP clients", authorizations, clients);
+        }
+    }
+
+    /** One client a user allowed. */
+    public record McpClientAuthorization(String id, String clientId, String clientName, List<String> scopes, Instant lastUsed) {}
+}

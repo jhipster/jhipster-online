@@ -138,3 +138,9 @@ application:
     cmd: jhipster
     node-cmd: node
     timeout: 120
+  mcp:
+    # Public URL of this server: the OAuth issuer, and the MCP resource is <issuer>/mcp
+    issuer: ${MCP_ISSUER:http://localhost:8080}
+    # PKCS#8 PEM RSA private key (2048 bits or more) that signs MCP access tokens; the same on every instance.
+    # Generate one with: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072
+    signing-key: ${MCP_SIGNING_KEY:}

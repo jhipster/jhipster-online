@@ -41,3 +41,6 @@ application:
     client-id: ${GITLAB_CLIENT_ID}
     client-secret: ${GITLAB_CLIENT_SECRET}
     redirect-uri: ${GITLAB_REDIRECT_URI}
+  mcp:
+    issuer: ${MCP_ISSUER:https://start.jhipster.tech}
+    signing-key: ${MCP_SIGNING_KEY:}
