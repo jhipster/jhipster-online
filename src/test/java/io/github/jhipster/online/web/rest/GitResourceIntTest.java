@@ -36,10 +36,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -49,12 +51,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  *
  * @see GitResource
  */
-@ExtendWith(SpringExtension.class)
+@ExtendWith({ SpringExtension.class, MockitoExtension.class })
+@MockitoSettings(strictness = Strictness.LENIENT)
 @SpringBootTest(classes = JhonlineApp.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GitResourceIntTest {
-
-    @Autowired
-    private HttpMessageConverter<?>[] httpMessageConverters;
 
     @Autowired
     private ExceptionTranslator exceptionTranslator;
@@ -79,12 +79,7 @@ class GitResourceIntTest {
 
         GitResource gitResource = new GitResource(mockApplicationProperties, mockUserService, mockGithubService, mockGitlabService);
 
-        this.restMvc =
-            MockMvcBuilders
-                .standaloneSetup(gitResource)
-                .setMessageConverters(httpMessageConverters)
-                .setControllerAdvice(exceptionTranslator)
-                .build();
+        this.restMvc = MockMvcBuilders.standaloneSetup(gitResource).setControllerAdvice(exceptionTranslator).build();
     }
 
     @Test

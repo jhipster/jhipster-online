@@ -20,7 +20,6 @@
 package io.github.jhipster.online.web.rest;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jhipster.online.config.ApplicationProperties;
 import io.github.jhipster.online.domain.GitCompany;
 import io.github.jhipster.online.domain.enums.GitProvider;
@@ -50,6 +49,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.view.RedirectView;
+import tools.jackson.databind.ObjectMapper;
 
 @RestController
 @RequestMapping("/api")
@@ -141,8 +141,7 @@ public class GitResource {
 
             ObjectMapper objectMapper = new ObjectMapper();
             HttpClient client = HttpClient.newHttpClient();
-            HttpRequest httpRequest = HttpRequest
-                .newBuilder()
+            HttpRequest httpRequest = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .header("Content-Type", MediaType.APPLICATION_FORM_URLENCODED_VALUE)
                 .header("Accept", MediaType.APPLICATION_JSON_VALUE)
@@ -333,8 +332,8 @@ public class GitResource {
     ) {
         Optional<GitProvider> maybeGitProvider = GitProvider.getGitProviderByValue(gitProvider);
         return maybeGitProvider
-            .<ResponseEntity>map(
-                gitProvider1 -> new ResponseEntity<>(this.userService.getProjects(companyName, gitProvider1), HttpStatus.OK)
+            .<ResponseEntity>map(gitProvider1 ->
+                new ResponseEntity<>(this.userService.getProjects(companyName, gitProvider1), HttpStatus.OK)
             )
             .orElseGet(() -> new ResponseEntity<>(HttpStatus.NOT_FOUND));
     }

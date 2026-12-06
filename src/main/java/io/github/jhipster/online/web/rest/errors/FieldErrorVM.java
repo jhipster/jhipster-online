@@ -16,13 +16,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package io.github.jhipster.online.web.rest.errors;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 public class FieldErrorVM implements Serializable {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final String objectName;

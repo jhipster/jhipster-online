@@ -41,12 +41,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-@ExtendWith(SpringExtension.class)
+@ExtendWith({ SpringExtension.class, MockitoExtension.class })
+@MockitoSettings(strictness = Strictness.LENIENT)
 @EnableConfigurationProperties(value = ApplicationProperties.class)
 @TestPropertySource("classpath:config/application.yml")
 class JHipsterServiceTest {
@@ -149,12 +153,10 @@ class JHipsterServiceTest {
     void shouldGenerateApplication(@TempDir Path tempDir) throws IOException {
         String generationId = "generation-id";
         Path temporaryDir = temporaryDirectory(tempDir);
-        willAnswer(
-                invocation -> {
-                    assertThat(temporaryDir).isDirectory();
-                    return null;
-                }
-            )
+        willAnswer(invocation -> {
+            assertThat(temporaryDir).isDirectory();
+            return null;
+        })
             .given(jHipsterServiceSpy)
             .runProcess(
                 generationId,
@@ -175,21 +177,20 @@ class JHipsterServiceTest {
 
         assertThat(temporaryDir).doesNotExist();
         verify(logsService).addLog(generationId, "Running JHipster");
-        verify(jHipsterServiceSpy)
-            .runProcess(
-                generationId,
-                tempDir.toFile(),
-                temporaryDirectoryEnvironment(tempDir),
-                expectedJHipsterCommand(
-                    tempDir,
-                    "--skip-checks",
-                    "--skip-install",
-                    "--skip-cache",
-                    "--skip-git",
-                    "--disable-blueprints",
-                    "--force"
-                )
-            );
+        verify(jHipsterServiceSpy).runProcess(
+            generationId,
+            tempDir.toFile(),
+            temporaryDirectoryEnvironment(tempDir),
+            expectedJHipsterCommand(
+                tempDir,
+                "--skip-checks",
+                "--skip-install",
+                "--skip-cache",
+                "--skip-git",
+                "--disable-blueprints",
+                "--force"
+            )
+        );
     }
 
     @Test
@@ -218,23 +219,22 @@ class JHipsterServiceTest {
         jHipsterServiceSpy.runImportJdl(generationId, tempDir.toFile(), jdlFileName);
 
         verify(logsService).addLog(generationId, "Running `jhipster import-jdl`");
-        verify(jHipsterServiceSpy)
-            .runProcess(
-                generationId,
-                tempDir.toFile(),
-                temporaryDirectoryEnvironment(tempDir),
-                expectedJHipsterCommand(
-                    tempDir,
-                    "import-jdl",
-                    jdlFileName + ".jh",
-                    "--skip-checks",
-                    "--skip-install",
-                    "--skip-cache",
-                    "--skip-git",
-                    "--disable-blueprints",
-                    "--force"
-                )
-            );
+        verify(jHipsterServiceSpy).runProcess(
+            generationId,
+            tempDir.toFile(),
+            temporaryDirectoryEnvironment(tempDir),
+            expectedJHipsterCommand(
+                tempDir,
+                "import-jdl",
+                jdlFileName + ".jh",
+                "--skip-checks",
+                "--skip-install",
+                "--skip-cache",
+                "--skip-git",
+                "--disable-blueprints",
+                "--force"
+            )
+        );
     }
 
     @Test
@@ -262,22 +262,21 @@ class JHipsterServiceTest {
         jHipsterServiceSpy.addCiCd(generationId, tempDir.toFile(), ciCdTool);
 
         verify(logsService).addLog(generationId, "Running `jhipster ci-cd`");
-        verify(jHipsterServiceSpy)
-            .runProcess(
-                generationId,
-                tempDir.toFile(),
-                temporaryDirectoryEnvironment(tempDir),
-                expectedJHipsterCommand(
-                    tempDir,
-                    "ci-cd",
-                    "--autoconfigure-" + ciCdTool.command(),
-                    "--skip-checks",
-                    "--skip-install",
-                    "--skip-cache",
-                    "--disable-blueprints",
-                    "--force"
-                )
-            );
+        verify(jHipsterServiceSpy).runProcess(
+            generationId,
+            tempDir.toFile(),
+            temporaryDirectoryEnvironment(tempDir),
+            expectedJHipsterCommand(
+                tempDir,
+                "ci-cd",
+                "--autoconfigure-" + ciCdTool.command(),
+                "--skip-checks",
+                "--skip-install",
+                "--skip-cache",
+                "--disable-blueprints",
+                "--force"
+            )
+        );
     }
 
     @Test

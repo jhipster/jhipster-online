@@ -31,18 +31,18 @@ import io.github.jhipster.online.service.dto.TemporalDistributionDTO;
 import io.github.jhipster.online.service.enums.TemporalValueType;
 import io.github.jhipster.online.util.DateUtil;
 import io.github.jhipster.online.util.SanitizeInputs;
-import java.io.IOException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.List;
-import javax.servlet.http.HttpServletRequest;
-import javax.validation.constraints.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.core.JacksonException;
 
 @RestController
 @RequestMapping("/api/s")
@@ -172,7 +172,7 @@ public class StatisticsResource {
     public ResponseEntity<String> addYoRc(HttpServletRequest req, @RequestBody String entry) {
         try {
             statisticsService.addEntry(entry, req.getRemoteHost());
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
         }
         return new ResponseEntity<>(HttpStatus.CREATED);

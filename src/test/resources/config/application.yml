@@ -29,19 +29,17 @@ spring:
         prepStmtCacheSize: 250
         prepStmtCacheSqlLimit: 2048
         useServerPrepStmts: true
-  jackson:
-    serialization:
-      write-durations-as-timestamps: false
   jpa:
-    database-platform: org.hibernate.dialect.MySQL8Dialect
     open-in-view: false
     show-sql: false
     hibernate:
       ddl-auto: none
       naming:
-        physical-strategy: org.springframework.boot.orm.jpa.hibernate.SpringPhysicalNamingStrategy
-        implicit-strategy: org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy
+        physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
+        implicit-strategy: org.springframework.boot.hibernate.SpringImplicitNamingStrategy
     properties:
+      hibernate.timezone.default_storage: NORMALIZE
+      hibernate.type.preferred_instant_jdbc_type: TIMESTAMP
       hibernate.id.new_generator_mappings: true
       hibernate.connection.provider_disables_autocommit: true
       hibernate.cache.use_second_level_cache: false
@@ -58,8 +56,15 @@ spring:
   messages:
     basename: i18n/messages
   mvc:
-    pathmatch:
-      matching-strategy: ant_path_matcher
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          authority-prefix: ''
+          authorities-claim-name: auth
+          authorities-claim-delimiter: ','
   task:
     execution:
       thread-name-prefix: jhonline-task-
@@ -94,7 +99,7 @@ jhipster:
       enabled: false
       host: localhost
       port: 5000
-      queue-size: 512
+      ring-buffer-size: 512
   mail:
     from: test@localhost
     base-url: http://127.0.0.1:8080

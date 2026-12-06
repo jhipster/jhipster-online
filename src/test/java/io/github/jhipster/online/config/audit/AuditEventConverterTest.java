@@ -26,14 +26,14 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
 import io.github.jhipster.online.domain.PersistentAuditEvent;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpSession;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.actuate.audit.AuditEvent;
 import org.springframework.security.web.authentication.WebAuthenticationDetails;
@@ -91,8 +91,11 @@ class AuditEventConverterTest {
 
         final Map<String, String> stringMap = converter.convertDataToStrings(data);
 
-        assertThat(stringMap)
-            .containsOnly(entry("test-key", "test-value"), entry("remoteAddress", remoteAddress), entry("sessionId", sessionId));
+        assertThat(stringMap).containsOnly(
+            entry("test-key", "test-value"),
+            entry("remoteAddress", remoteAddress),
+            entry("sessionId", sessionId)
+        );
     }
 
     PersistentAuditEvent persistedAuditEvent(Instant auditEventDate) {
