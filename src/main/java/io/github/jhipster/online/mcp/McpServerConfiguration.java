@@ -211,7 +211,7 @@ public class McpServerConfiguration {
                 McpSchema.ToolAnnotations.builder()
                     .title(tool.title())
                     .readOnlyHint(tool.readOnly())
-                    .destructiveHint(false)
+                    .destructiveHint(!tool.readOnly())
                     .openWorldHint(false)
                     .build()
             )
@@ -223,7 +223,7 @@ public class McpServerConfiguration {
             .files()
             .stream()
             .map(file ->
-                McpSchema.Resource.builder(file.uri(), file.name())
+                McpSchema.Resource.builder(file.uri(), resourceName(catalog, file))
                     .description(description(catalog, file))
                     .mimeType(file.mimeType())
                     .size(file.size())
@@ -316,7 +316,7 @@ public class McpServerConfiguration {
                             new io.modelcontextprotocol.spec.McpSchema.ToolAnnotations(
                                 tool.title(),
                                 tool.readOnly(),
-                                false,
+                                !tool.readOnly(),
                                 null,
                                 false,
                                 null
@@ -347,7 +347,7 @@ public class McpServerConfiguration {
                 new McpStatelessServerFeatures.SyncResourceSpecification(
                     new io.modelcontextprotocol.spec.McpSchema.Resource(
                         file.uri(),
-                        file.name(),
+                        resourceName(catalog, file),
                         null,
                         description(catalog, file),
                         file.mimeType(),
@@ -419,6 +419,17 @@ public class McpServerConfiguration {
             .findFirst()
             .map(SkillCatalog.Skill::description)
             .orElse(null);
+    }
+
+    /** A skill's SKILL.md is named after the skill (SEP-2640); other files keep their file name. */
+    private static String resourceName(SkillCatalog catalog, SkillCatalog.SkillFile file) {
+        return catalog
+            .skills()
+            .stream()
+            .filter(skill -> skill.skillMd() == file)
+            .findFirst()
+            .map(SkillCatalog.Skill::name)
+            .orElse(file.name());
     }
 
     private static String promptTitle(SkillCatalog.Skill skill) {

@@ -189,7 +189,7 @@ public class McpReadTools implements McpToolProvider {
             result = jdlValidationService.validate(jdl);
         } catch (IOException e) {
             log.info("JDL validation could not run: {}", e.getMessage());
-            return McpToolResult.error("The generator is busy or could not run (" + e.getMessage() + "). Retry in a minute.");
+            return McpToolResult.error(generatorUnavailable(e));
         }
         Map<String, Object> structured = new LinkedHashMap<>();
         structured.put("valid", result.valid());
@@ -293,7 +293,7 @@ public class McpReadTools implements McpToolProvider {
             description = generatorDescribeService.describe(generator);
         } catch (IOException e) {
             log.info("jhipster describe could not run: {}", e.getMessage());
-            return McpToolResult.error("The generator is busy or could not run (" + e.getMessage() + "). Retry in a minute.");
+            return McpToolResult.error(generatorUnavailable(e));
         }
         List<Map<String, Object>> configs = description.configs();
         if (configName != null && !configName.isBlank()) {
@@ -704,6 +704,17 @@ public class McpReadTools implements McpToolProvider {
         } catch (JacksonException e) {
             return result;
         }
+    }
+
+    /** What to tell the caller when the generator could not run, without server details. */
+    private static String generatorUnavailable(IOException e) {
+        if (e instanceof io.github.jhipster.online.service.GeneratorQueue.GeneratorBusyException) {
+            return "The generator is busy. Retry in a minute.";
+        }
+        if (e.getMessage() != null && e.getMessage().contains("took longer than")) {
+            return "The generator took too long on this input. Split it or simplify it, then retry.";
+        }
+        return "The generator could not run. Retry in a minute.";
     }
 
     static String lastLines(String text, int lines) {

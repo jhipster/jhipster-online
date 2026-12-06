@@ -115,7 +115,26 @@ public class McpEndpointServlet extends HttpServlet {
             response.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
             return;
         }
+        if (!isJson(request.getContentType())) {
+            writeError(response, HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, null, -32600, "Content-Type must be application/json");
+            return;
+        }
         JsonNode message = parse(body);
+        if (message == null) {
+            writeError(response, HttpServletResponse.SC_BAD_REQUEST, null, -32700, "Parse error");
+            return;
+        }
+        if (!message.isObject()) {
+            // JSON-RPC batches were removed from MCP in 2025-06-18.
+            writeError(
+                response,
+                HttpServletResponse.SC_BAD_REQUEST,
+                null,
+                -32600,
+                "Invalid request: send one JSON-RPC message per request"
+            );
+            return;
+        }
         Optional<Set<String>> missingScopes = missingScopes(message);
         if (missingScopes.isPresent()) {
             accessDeniedHandler.handle(request, response, new InsufficientScopeException(missingScopes.get()));
@@ -124,9 +143,36 @@ public class McpEndpointServlet extends HttpServlet {
         HttpServletRequest replay = new ReplayedRequest(request, body);
         if (isModern(message, request.getHeader(PROTOCOL_VERSION_HEADER))) {
             modern.service(replay, response);
-        } else {
-            legacy.service(replay, response);
+            return;
         }
+        String accept = request.getHeader("Accept");
+        if (accept == null || !accept.contains("application/json") || !accept.contains("text/event-stream")) {
+            writeError(
+                response,
+                HttpServletResponse.SC_BAD_REQUEST,
+                message.get("id"),
+                -32600,
+                "The Accept header must list both application/json and text/event-stream"
+            );
+            return;
+        }
+        legacy.service(replay, response);
+    }
+
+    private static boolean isJson(String contentType) {
+        return contentType != null && contentType.toLowerCase(java.util.Locale.ROOT).strip().startsWith("application/json");
+    }
+
+    /** A JSON-RPC error answered by this servlet, before any transport sees the request. */
+    private void writeError(HttpServletResponse response, int status, JsonNode id, int code, String message) throws IOException {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("jsonrpc", "2.0");
+        body.put("id", id == null || id.isNull() ? null : objectMapper.treeToValue(id, Object.class));
+        body.put("error", java.util.Map.of("code", code, "message", message));
+        response.setStatus(status);
+        response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
+        response.getWriter().write(objectMapper.writeValueAsString(body));
     }
 
     /**
@@ -170,7 +216,6 @@ public class McpEndpointServlet extends HttpServlet {
         try {
             return objectMapper.readTree(body);
         } catch (JacksonException e) {
-            // The transport answers malformed JSON with a JSON-RPC parse error.
             return null;
         }
     }

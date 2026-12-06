@@ -63,7 +63,13 @@ public class JdlValidationService {
 
     private static final int MAX_MESSAGES = 50;
 
-    private static final Pattern APPLICATION_BLOCK = Pattern.compile("(?m)^\\s*application\\s*\\{");
+    /** An application block, once comments are removed: not inside braces of a relationship ({@code A{application}}). */
+    private static final Pattern APPLICATION_BLOCK = Pattern.compile("(?<![\\w{,.])application\\s*\\{");
+
+    private static final Pattern COMMENTS = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
+
+    /** Warnings that mean the generator would not use a value as written: reported as errors. */
+    private static final List<String> WARNINGS_AS_ERRORS = List.of("isn't a JHipster value");
 
     private static final Pattern ANSI = Pattern.compile("\u001B\\[[0-9;?]*[ -/]*[@-~]");
 
@@ -118,7 +124,7 @@ public class JdlValidationService {
         try {
             Path root = workingDir.toPath().toRealPath();
             Files.writeString(root.resolve("app.jdl"), jdl, StandardCharsets.UTF_8);
-            boolean placeholder = !APPLICATION_BLOCK.matcher(jdl).find();
+            boolean placeholder = !hasApplicationBlock(jdl);
             if (placeholder) {
                 Files.writeString(root.resolve(".yo-rc.json"), PLACEHOLDER_YO_RC, StandardCharsets.UTF_8);
             }
@@ -146,7 +152,13 @@ public class JdlValidationService {
                 line -> line.startsWith("An error occured while running") || line.startsWith("An error occurred while running")
             );
             List<String> warnings = matches(output, WARNING_LINE);
-            if (run.exitCode() != 0) {
+            for (String warning : List.copyOf(warnings)) {
+                if (WARNINGS_AS_ERRORS.stream().anyMatch(warning::contains)) {
+                    warnings.remove(warning);
+                    errors.add(warning);
+                }
+            }
+            if (run.exitCode() != 0 || !errors.isEmpty()) {
                 if (errors.isEmpty()) {
                     errors.addAll(matches(output, NODE_ERROR_LINE));
                 }
@@ -186,6 +198,10 @@ public class JdlValidationService {
                 log.warn("Could not delete the JDL validation folder {}", workingDir, e);
             }
         }
+    }
+
+    static boolean hasApplicationBlock(String jdl) {
+        return APPLICATION_BLOCK.matcher(COMMENTS.matcher(jdl).replaceAll(" ")).find();
     }
 
     public static void checkSize(String jdl) {

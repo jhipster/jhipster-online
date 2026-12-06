@@ -209,11 +209,14 @@ public class JHipsterService {
                 try {
                     finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
                     if (!finished) {
+                        // The generator starts its own processes (git, keytool): stop them too.
+                        process.descendants().forEach(ProcessHandle::destroyForcibly);
                         process.destroyForcibly();
                         process.waitFor(5, TimeUnit.SECONDS);
                     }
                     reader.join(Duration.ofSeconds(5));
                 } catch (InterruptedException e) {
+                    process.descendants().forEach(ProcessHandle::destroyForcibly);
                     process.destroyForcibly();
                     Thread.currentThread().interrupt();
                     throw new IOException("Interrupted while running the generator", e);

@@ -14,7 +14,7 @@ This edition is served by JHipster Online's MCP server, for clients with no shel
 
 ## Check every JDL you write
 
-Call `validate_jdl` with the whole JDL text. It runs the generator's own JDL parser on JHipster Online (in an empty folder, nothing is kept) and returns the errors, or the applications and entities it found. Fix every error and call it again before you show the JDL as final, save it or generate from it.
+Call `validate_jdl` with the whole JDL text. It runs the generator's own JDL parser on JHipster Online (in an empty folder, nothing is kept) and returns the errors (syntax, undeclared entities, unknown field types, unknown option values), or the applications and entities it found. Fix every error and call it again before you show the JDL as final, save it or generate from it. Read the warnings too, and check that every entity you declared is in the result: an entity that no application lists is dropped without an error.
 
 What it does not catch: reserved names and anything a blueprint changes. Those fail at generation; read the first `ERROR!` line of the task log.
 
