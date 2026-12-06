@@ -63,9 +63,9 @@ public class McpToolRegistry {
         return Optional.ofNullable(name == null ? null : tools.get(name));
     }
 
-    /** Scopes the caller lacks for this tool, sorted; empty when it may call it. */
-    public static Set<String> missingScopes(McpToolDefinition tool, Set<String> granted) {
-        Set<String> missing = new TreeSet<>(tool.requiredScopes());
+    /** Scopes the caller lacks for this call, sorted; empty when it may make it. */
+    public static Set<String> missingScopes(McpToolDefinition tool, Map<String, Object> arguments, Set<String> granted) {
+        Set<String> missing = new TreeSet<>(tool.requiredScopes(arguments));
         missing.removeAll(granted);
         return missing;
     }
@@ -74,7 +74,7 @@ public class McpToolRegistry {
         if (caller == null) {
             return McpToolResult.error("This tool needs an authenticated user.");
         }
-        Set<String> missing = missingScopes(tool, caller.scopes());
+        Set<String> missing = missingScopes(tool, arguments, caller.scopes());
         if (!missing.isEmpty()) {
             // The endpoint answers HTTP 403 before a call gets here; this guards any other path.
             return McpToolResult.error(

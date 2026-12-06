@@ -142,6 +142,15 @@ public class JHipsterService {
         this.runJHipster(generationId, workingDir, DEFAULT_OPTIONS);
     }
 
+    /**
+     * Generates applications from {@code jdlFile} in an empty folder. Deployment blocks are ignored, so a JDL
+     * cannot make the generator write deployment folders.
+     */
+    public void generateFromJdl(String generationId, File workingDir, String jdlFile) throws IOException {
+        this.logsService.addLog(generationId, "Running `jhipster jdl " + jdlFile + "`");
+        this.runJHipster(generationId, workingDir, DEFAULT_OPTIONS, "jdl", jdlFile, "--ignore-deployments");
+    }
+
     public void runImportJdl(String generationId, File workingDir, String jdlFileName) throws IOException {
         this.logsService.addLog(generationId, "Running `jhipster import-jdl`");
         this.runJHipster(generationId, workingDir, DEFAULT_OPTIONS, "import-jdl", jdlFileName + ".jh");
@@ -152,12 +161,13 @@ public class JHipsterService {
             this.logsService.addLog(generationId, "Continuous Integration system not supported, aborting");
             throw new IllegalArgumentException("Invalid Continuous Integration system");
         }
-        this.logsService.addLog(generationId, "Running `jhipster ci-cd`");
-        // The ci-cd command does not accept --skip-git.
+        this.logsService.addLog(generationId, "Running `jhipster ci-cd " + ciCdTool.command() + "`");
+        // The ci-cd command does not accept --skip-git. JHipster 9 takes the provider as an argument
+        // (--autoconfigure-<tool> is gone), and --defaults skips the optional integrations it would ask about.
         List<String> options = DEFAULT_OPTIONS.stream()
             .filter(option -> !SKIP_GIT.equals(option))
             .collect(Collectors.toList());
-        this.runJHipster(generationId, workingDir, options, "ci-cd", "--autoconfigure-" + ciCdTool.command());
+        this.runJHipster(generationId, workingDir, options, "ci-cd", ciCdTool.command(), "--defaults");
     }
 
     /** The outcome of {@link #runCaptured}: the exit code (-1 on timeout) and the output, stdout and stderr merged. */
@@ -372,19 +382,29 @@ public class JHipsterService {
 
     void runProcess(String generationId, File workingDir, Map<String, String> environment, String... command) throws IOException {
         log.info("Running command: \"{}\" in directory:  \"{}\"", command, workingDir);
-        ProcessBuilder processBuilder = new ProcessBuilder()
-            .directory(workingDir)
-            .command(command)
-            .redirectError(ProcessBuilder.Redirect.DISCARD);
+        ProcessBuilder processBuilder =
+            new ProcessBuilder()
+                .directory(workingDir)
+                .command(command)
+                // The generator prints its errors on stderr: keep them in the log.
+                .redirectErrorStream(true);
         processBuilder.environment().putAll(environment);
         // The heap flag on the command line only covers the main node process; this covers the ones it starts.
         processBuilder.environment().putIfAbsent("NODE_OPTIONS", NODE_MAX_HEAP + maxHeapMb);
+        // Node.js repeats a warning about each permission flag in every process: noise in the user's log.
+        processBuilder.environment().putIfAbsent("NODE_NO_WARNINGS", "1");
         Process p = processBuilder.start();
 
+        java.util.concurrent.atomic.AtomicBoolean timedOut = new java.util.concurrent.atomic.AtomicBoolean();
         taskExecutor.execute(() -> {
             try {
-                p.waitFor(timeout, TimeUnit.SECONDS);
-                p.destroyForcibly();
+                // Only a process still running is killed: destroying one that has exited closes its output
+                // stream while the lines it printed last are still being read.
+                if (!p.waitFor(timeout, TimeUnit.SECONDS)) {
+                    timedOut.set(true);
+                    p.descendants().forEach(ProcessHandle::destroyForcibly);
+                    p.destroyForcibly();
+                }
             } catch (InterruptedException e) {
                 log.error("Unable to execute process successfully.", e);
                 Thread.currentThread().interrupt();
@@ -393,10 +413,29 @@ public class JHipsterService {
 
         BufferedReader input = new BufferedReader(new InputStreamReader(p.getInputStream()));
         String line;
-        while ((line = input.readLine()) != null) {
-            log.debug(line);
-            this.logsService.addLog(generationId, line);
+        try (input) {
+            while ((line = input.readLine()) != null) {
+                log.debug(line);
+                this.logsService.addLog(generationId, line);
+            }
+        } catch (IOException e) {
+            if (!timedOut.get()) {
+                throw e;
+            }
         }
-        input.close();
+        int exitCode;
+        try {
+            exitCode = p.waitFor();
+        } catch (InterruptedException e) {
+            p.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while running the generator", e);
+        }
+        if (timedOut.get()) {
+            throw new IOException("The generator took longer than " + timeout + " seconds and was stopped");
+        }
+        if (exitCode != 0) {
+            throw new IOException("The generator failed with exit code " + exitCode);
+        }
     }
 }

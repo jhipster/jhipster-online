@@ -86,7 +86,8 @@ public class GitService {
 
     public void commit(Git git, File workingDir, String message) throws GitAPIException {
         log.debug("Commiting all files to repository {}", workingDir);
-        git.commit().setCommitter("JHipster Bot", "jhipster-bot@jhipster.tech").setMessage(message).call();
+        // Never signed: the server has no signing key, and a signing setting in its Git config would fail every commit.
+        git.commit().setCommitter("JHipster Bot", "jhipster-bot@jhipster.tech").setSign(false).setMessage(message).call();
     }
 
     public void push(Git git, File workingDir, User user, String organization, String applicationName, GitProvider gitProvider)
@@ -118,6 +119,27 @@ public class GitService {
 
         log.debug("Repository successfully cloned");
         return git;
+    }
+
+    /**
+     * Clones only the last commit of the default branch, for changes that open a pull request.
+     */
+    public Git cloneShallow(User user, File workingDir, String organization, String applicationName, GitProvider gitProvider)
+        throws GitAPIException {
+        String host =
+            gitProvider == GitProvider.GITLAB ? applicationProperties.getGitlab().getHost() : applicationProperties.getGithub().getHost();
+        return Git.cloneRepository()
+            .setURI(host + "/" + organization + "/" + applicationName + ".git")
+            .setDirectory(workingDir)
+            .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+            .setCloneAllBranches(false)
+            .setDepth(1)
+            .call();
+    }
+
+    /** Pushes one branch to origin. */
+    public void pushBranch(Git git, User user, GitProvider gitProvider, String branchName) throws GitAPIException {
+        git.push().setRemote("origin").add(branchName).setCredentialsProvider(getCredentialProvider(user, gitProvider)).call();
     }
 
     public void createBranch(Git git, String branchName) throws GitAPIException {

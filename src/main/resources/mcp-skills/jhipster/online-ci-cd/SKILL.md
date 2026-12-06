@@ -20,7 +20,7 @@ The repository must hold a JHipster application: a `.yo-rc.json` at its root.
 
 ## 2. Generate
 
-Confirm the repository and provider with the user, then call `add_ci_cd`. It returns a task; call `get_task` until it ends. The result holds the pull request URL.
+Confirm the repository and provider with the user, then call `add_ci_cd` with `provider`, `organization`, `repository` and `tool`. It returns a task; call `get_task` until it ends. The result holds the pull request URL; the pull request targets the repository's default branch.
 
 The pipeline uses JHipster's defaults: no Sonar, Docker publishing, Snyk, Heroku or other optional integration. If the user wants one, tell them to run `jhipster ci-cd <provider>` locally and choose it in the prompts; don't guess their URLs or keys.
 

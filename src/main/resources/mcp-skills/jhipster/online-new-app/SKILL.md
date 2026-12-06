@@ -57,13 +57,13 @@ Show the user the JDL (or a summary of it for a big model) and get a go-ahead be
 
 ## 3. Generate
 
-Call `create_app` with the JDL and the target. It returns a task at once; call `get_task` with its `taskId` until the status is `succeeded` or `failed`. Generation usually takes under a minute, longer when the server is busy (the task stays `queued`).
+Call `create_app` with the JDL and the target: `target: "download"`, or `target: "repository"` with `provider`, `organization` and a new `repository` name (the repository is private unless you pass `private: false`). It returns a task at once; call `get_task` with its `taskId` until the status is `succeeded` or `failed`. Generation usually takes under a minute, longer when the server is busy (the task stays `queued`).
 
 On failure, read the first `ERROR!` line of the task log, fix the JDL, validate again and call `create_app` again.
 
 ## 4. Report
 
-Tell the user what was generated (stack, entities) and where: the repository URL, or the download link (it is valid for a few minutes and works only for them). Then the commands to try it on their machine:
+Tell the user what was generated (stack, entities) and where: the repository URL, or the download link. The link is valid for 10 minutes and anyone who has it can download the code, so give it to the user only and never post it anywhere else. Then the commands to try it on their machine:
 
 - backend and frontend in dev mode: `./mvnw` (or `./gradlew`), then `./npmw start` for the frontend live reload;
 - tests: `./mvnw verify` (or `./gradlew test integrationTest`), `./npmw test`.

@@ -38,11 +38,11 @@ Call `validate_jdl` and fix every error.
 
 ## 4. Apply
 
-Show the user the change (the entities and fields added, changed or removed) and get a go-ahead. Then call `apply_jdl_to_repo` with the repository and the JDL. It returns a task; call `get_task` until it ends. The result holds the pull request URL.
+Show the user the change (the entities and fields added, changed or removed) and get a go-ahead. Then call `apply_jdl_to_repo` with the repository and the JDL (inline as `jdl`, or a saved model's `modelId`). It returns a task; call `get_task` until it ends. The result holds the pull request URL.
 
 ## 5. Review
 
-Tell the user what the pull request contains and what to check before merging:
+The pull request targets the repository's default branch, and it commits the applied JDL as `jhipster-online.jdl` at the root, next to the regenerated files, so the reviewer sees the model that produced them. Tell the user what the pull request contains and what to check before merging:
 
 - custom code the regeneration overwrote in the changed entities (their `Resource`, `Service` and UI files);
 - the Liquibase changelogs: with `incrementalChangelog` off (the default), JHipster rewrites the entity's initial changelog, so a database that already holds data needs a hand-written changeset. See [references/migrations.md](references/migrations.md);

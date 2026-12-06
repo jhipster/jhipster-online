@@ -21,12 +21,16 @@ package io.github.jhipster.online.mcp;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
 
 /**
  * One MCP tool, described once and served by both protocol revisions.
  *
  * @param requiredScopes OAuth scopes the access token must grant; empty when any valid token will do
  * @param readOnly whether the tool changes nothing outside Online's own database
+ * @param argumentScopes scopes the access token must also grant for these arguments (for instance a
+ *     repository target), on top of {@code requiredScopes}
  */
 public record McpToolDefinition(
     String name,
@@ -36,10 +40,37 @@ public record McpToolDefinition(
     Map<String, Object> outputSchema,
     Set<String> requiredScopes,
     boolean readOnly,
-    Handler handler
+    Handler handler,
+    Function<Map<String, Object>, Set<String>> argumentScopes
 ) {
     public McpToolDefinition {
         requiredScopes = Set.copyOf(requiredScopes);
+        argumentScopes = argumentScopes == null ? arguments -> Set.of() : argumentScopes;
+    }
+
+    /** A tool whose scopes do not depend on its arguments. */
+    public McpToolDefinition(
+        String name,
+        String title,
+        String description,
+        Map<String, Object> inputSchema,
+        Map<String, Object> outputSchema,
+        Set<String> requiredScopes,
+        boolean readOnly,
+        Handler handler
+    ) {
+        this(name, title, description, inputSchema, outputSchema, requiredScopes, readOnly, handler, null);
+    }
+
+    /** Every scope a call with these arguments needs. Arguments of the wrong shape add no scope: the handler rejects them. */
+    public Set<String> requiredScopes(Map<String, Object> arguments) {
+        Set<String> scopes = new TreeSet<>(requiredScopes);
+        try {
+            scopes.addAll(argumentScopes.apply(arguments == null ? Map.of() : arguments));
+        } catch (RuntimeException e) {
+            // Left to the handler, which reports the bad argument.
+        }
+        return scopes;
     }
 
     @FunctionalInterface

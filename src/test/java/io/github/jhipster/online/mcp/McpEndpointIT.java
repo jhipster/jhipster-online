@@ -172,7 +172,11 @@ class McpEndpointIT {
             "get_jdl_model",
             "save_jdl_model",
             "list_git_repositories",
-            "get_task"
+            "get_task",
+            // Generation is enabled in the test configuration.
+            "create_app",
+            "apply_jdl_to_repo",
+            "add_ci_cd"
         );
         assertThat(names(legacy("tools/list", Map.of()).path("tools"))).containsExactlyInAnyOrderElementsOf(expected);
         JsonNode modernTools = modern("tools/list", Map.of(), null);

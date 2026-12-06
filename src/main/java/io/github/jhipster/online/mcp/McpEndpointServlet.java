@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import tools.jackson.core.JacksonException;
@@ -205,11 +206,23 @@ public class McpEndpointServlet extends HttpServlet {
         }
         String name = message.path("params").path("name").asString(null);
         Set<String> granted = McpAccessDeniedHandler.grantedScopes();
-        // The challenge names every scope the tool needs, not only the missing ones.
+        Map<String, Object> arguments = arguments(message.path("params").path("arguments"));
+        // The challenge names every scope the call needs, not only the missing ones.
         return toolRegistry
             .find(name)
-            .filter(tool -> !McpToolRegistry.missingScopes(tool, granted).isEmpty())
-            .map(McpToolDefinition::requiredScopes);
+            .filter(tool -> !McpToolRegistry.missingScopes(tool, arguments, granted).isEmpty())
+            .map(tool -> tool.requiredScopes(arguments));
+    }
+
+    private Map<String, Object> arguments(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.convertValue(node, new tools.jackson.core.type.TypeReference<Map<String, Object>>() {});
+        } catch (JacksonException e) {
+            return Map.of();
+        }
     }
 
     private JsonNode parse(byte[] body) {

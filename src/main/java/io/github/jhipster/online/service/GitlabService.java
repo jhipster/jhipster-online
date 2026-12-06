@@ -251,6 +251,24 @@ public class GitlabService implements GitProviderService {
         }
     }
 
+    /**
+     * Creates an empty project for the user or one of their groups, and returns its web URL.
+     */
+    public String createRepository(User user, String group, String repositoryName, boolean privateRepository) throws IOException {
+        GitlabAPI gitlab = getConnection(user);
+        String visibility = privateRepository ? "private" : "public";
+        GitlabProject project;
+        if (group.equals(user.getGitlabUser())) {
+            GitlabProject request = new GitlabProject();
+            request.setName(repositoryName);
+            request.setVisibility(visibility);
+            project = gitlab.createProject(request);
+        } else {
+            project = gitlab.createProjectForGroup(repositoryName, gitlab.getGroup(group), null, visibility);
+        }
+        return project.getWebUrl();
+    }
+
     @Override
     public int createPullRequest(User user, String group, String repositoryName, String title, String branchName, String body)
         throws IOException {

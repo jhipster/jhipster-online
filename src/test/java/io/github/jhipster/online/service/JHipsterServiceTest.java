@@ -251,7 +251,8 @@ class JHipsterServiceTest {
                 expectedJHipsterCommand(
                     tempDir,
                     "ci-cd",
-                    "--autoconfigure-" + ciCdTool.command(),
+                    ciCdTool.command(),
+                    "--defaults",
                     "--skip-checks",
                     "--skip-install",
                     "--skip-cache",
@@ -262,7 +263,7 @@ class JHipsterServiceTest {
 
         jHipsterServiceSpy.addCiCd(generationId, tempDir.toFile(), ciCdTool);
 
-        verify(logsService).addLog(generationId, "Running `jhipster ci-cd`");
+        verify(logsService).addLog(generationId, "Running `jhipster ci-cd jenkins`");
         verify(jHipsterServiceSpy).runProcess(
             generationId,
             tempDir.toFile(),
@@ -270,7 +271,8 @@ class JHipsterServiceTest {
             expectedJHipsterCommand(
                 tempDir,
                 "ci-cd",
-                "--autoconfigure-" + ciCdTool.command(),
+                ciCdTool.command(),
+                "--defaults",
                 "--skip-checks",
                 "--skip-install",
                 "--skip-cache",
