@@ -35,6 +35,8 @@ public class BadRequestAlertException extends ErrorResponseException {
 
     private final String errorKey;
 
+    private final String defaultMessage;
+
     public BadRequestAlertException(String defaultMessage, String entityName, String errorKey) {
         this(ErrorConstants.DEFAULT_TYPE, defaultMessage, entityName, errorKey);
     }
@@ -53,6 +55,7 @@ public class BadRequestAlertException extends ErrorResponseException {
         );
         this.entityName = entityName;
         this.errorKey = errorKey;
+        this.defaultMessage = defaultMessage;
     }
 
     public String getEntityName() {
@@ -65,5 +68,9 @@ public class BadRequestAlertException extends ErrorResponseException {
 
     public ProblemDetailWithCause getProblemDetailWithCause() {
         return (ProblemDetailWithCause) this.getBody();
+    }
+
+    public String getDefaultMessage() {
+        return defaultMessage;
     }
 }

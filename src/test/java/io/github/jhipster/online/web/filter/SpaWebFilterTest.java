@@ -69,6 +69,8 @@ class SpaWebFilterTest {
         assertThat(SpaWebFilter.isClientRoute("/")).isFalse();
         assertThat(SpaWebFilter.isClientRoute("/generate-application")).isTrue();
         assertThat(SpaWebFilter.isClientRoute("/apiary")).isTrue();
+        assertThat(SpaWebFilter.isClientRoute("/admin/user-management/john.doe/view")).isTrue();
+        assertThat(SpaWebFilter.isClientRoute("/content/images/logo.svg")).isFalse();
     }
 
     @RestController

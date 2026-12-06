@@ -83,7 +83,13 @@ public class AuthenticateController {
     }
 
     public String createToken(Authentication authentication, boolean rememberMe) {
-        String authorities = authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.joining(","));
+        String authorities = authentication
+            .getAuthorities()
+            .stream()
+            .map(GrantedAuthority::getAuthority)
+            // Spring Security 7 adds FACTOR_* authorities (how the user signed in): they are not roles
+            .filter(authority -> !authority.startsWith("FACTOR_"))
+            .collect(Collectors.joining(","));
 
         var now = Instant.now();
         Instant validity;

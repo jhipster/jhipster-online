@@ -185,7 +185,10 @@ class UserResourceIT {
         // An entity with an existing ID cannot be created, so this API call must fail
         restUserMockMvc
             .perform(post("/api/users").contentType(MediaType.APPLICATION_JSON).content(TestUtil.convertObjectToJsonBytes(managedUserVM)))
-            .andExpect(status().isBadRequest());
+            .andExpect(status().isBadRequest())
+            // The Angular client shows its alert from these headers
+            .andExpect(header().string("X-jhonlineApp-error", "A new user cannot already have an ID"))
+            .andExpect(header().string("X-jhonlineApp-params", "userManagement"));
 
         // Validate the User in the database
         assertPersistedUsers(users -> assertThat(users).hasSize(databaseSizeBeforeCreate));
