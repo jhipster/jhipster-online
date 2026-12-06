@@ -27,11 +27,11 @@ import io.github.jhipster.online.repository.GitCompanyRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.security.SecurityUtils;
 import io.github.jhipster.online.service.interfaces.GitProviderService;
+import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.util.*;
 import java.util.stream.Collectors;
-import javax.annotation.PostConstruct;
 import org.gitlab.api.GitlabAPI;
 import org.gitlab.api.TokenType;
 import org.gitlab.api.models.GitlabMergeRequest;
@@ -150,12 +150,11 @@ public class GitlabService implements GitProviderService {
             gitCompany.setGitProjects(new ArrayList<>());
             gitCompanyRepository.save(gitCompany);
         } else {
-            gitCompany =
-                currentGitlabCompanies
-                    .stream()
-                    .filter(g -> g.getName().equals(myself.getUsername()))
-                    .findFirst()
-                    .orElseThrow(() -> new NoSuchElementException("Could not find any GitCompany for user."));
+            gitCompany = currentGitlabCompanies
+                .stream()
+                .filter(g -> g.getName().equals(myself.getUsername()))
+                .findFirst()
+                .orElseThrow(() -> new NoSuchElementException("Could not find any GitCompany for user."));
         }
 
         try {
@@ -174,38 +173,34 @@ public class GitlabService implements GitProviderService {
 
         // Sync the projects from the user's groups
         Set<GitCompany> updatedGitlabCompanies = new HashSet<>();
-        gitlab
-            .getGroups()
-            .forEach(
-                group -> {
-                    log.debug("Syncing organization `{}`", group.getName());
-                    GitCompany company;
-                    Optional<GitCompany> currentGitlabCompany = currentGitlabCompanies
-                        .stream()
-                        .filter(g -> g.getName().equals(group.getName()))
-                        .findFirst();
+        gitlab.getGroups().forEach(group -> {
+            log.debug("Syncing organization `{}`", group.getName());
+            GitCompany company;
+            Optional<GitCompany> currentGitlabCompany = currentGitlabCompanies
+                .stream()
+                .filter(g -> g.getName().equals(group.getName()))
+                .findFirst();
 
-                    if (!currentGitlabCompany.isPresent()) {
-                        log.debug("Saving new company `{}`", group.getName());
-                        company = new GitCompany();
-                        company.setName(group.getName());
-                        company.setUser(user);
-                        company.setGitProvider(GitProvider.GITLAB.getValue());
-                        gitCompanyRepository.save(company);
-                    } else {
-                        company = currentGitlabCompany.get();
-                    }
-                    log.debug("Adding company `{}` to user", company.getName());
-                    updatedGitlabCompanies.add(company);
-                    try {
-                        List<GitlabProject> projectList = gitlab.getGroupProjects(group);
-                        List<String> projects = projectList.stream().map(GitlabProject::getName).collect(Collectors.toList());
-                        company.setGitProjects(projects);
-                    } catch (Exception e) {
-                        log.error("Could not sync GitLab repositories for user `{}`: {}", user.getLogin(), e.getMessage());
-                    }
-                }
-            );
+            if (!currentGitlabCompany.isPresent()) {
+                log.debug("Saving new company `{}`", group.getName());
+                company = new GitCompany();
+                company.setName(group.getName());
+                company.setUser(user);
+                company.setGitProvider(GitProvider.GITLAB.getValue());
+                gitCompanyRepository.save(company);
+            } else {
+                company = currentGitlabCompany.get();
+            }
+            log.debug("Adding company `{}` to user", company.getName());
+            updatedGitlabCompanies.add(company);
+            try {
+                List<GitlabProject> projectList = gitlab.getGroupProjects(group);
+                List<String> projects = projectList.stream().map(GitlabProject::getName).collect(Collectors.toList());
+                company.setGitProjects(projects);
+            } catch (Exception e) {
+                log.error("Could not sync GitLab repositories for user `{}`: {}", user.getLogin(), e.getMessage());
+            }
+        });
 
         user.setGitCompanies(updatedGitlabCompanies);
         watch.stop();
@@ -241,13 +236,13 @@ public class GitlabService implements GitProviderService {
             this.logsService.addLog(applicationId, "GitLab repository created!");
 
             this.generatorService.generateGitApplication(
-                    user,
-                    applicationId,
-                    applicationConfiguration,
-                    group,
-                    repositoryName,
-                    GitProvider.GITLAB
-                );
+                user,
+                applicationId,
+                applicationConfiguration,
+                group,
+                repositoryName,
+                GitProvider.GITLAB
+            );
 
             this.logsService.addLog(applicationId, "Generation finished");
         } catch (Exception e) {

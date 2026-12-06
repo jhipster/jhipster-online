@@ -16,37 +16,35 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.github.jhipster.online.web.rest;
+package io.github.jhipster.online.web.filter;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * Unit tests for the {@link ClientForwardController} REST controller.
- */
-class ClientForwardControllerTest {
+class SpaWebFilterTest {
 
     private MockMvc restMockMvc;
 
     @BeforeEach
-    public void setup() {
-        ClientForwardController clientForwardController = new ClientForwardController();
-        this.restMockMvc = MockMvcBuilders.standaloneSetup(clientForwardController, new TestController()).build();
+    void setup() {
+        this.restMockMvc = MockMvcBuilders.standaloneSetup(new TestController()).addFilters(new SpaWebFilter()).build();
     }
 
     @Test
     void getBackendEndpoint() throws Exception {
         restMockMvc
-            .perform(get("/test"))
+            .perform(get("/api/test"))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN_VALUE))
             .andExpect(content().string("test"));
@@ -54,19 +52,29 @@ class ClientForwardControllerTest {
 
     @Test
     void getClientEndpoint() throws Exception {
-        ResultActions perform = restMockMvc.perform(get("/non-existant-mapping"));
-        perform.andExpect(status().isOk()).andExpect(forwardedUrl("/"));
+        restMockMvc.perform(get("/non-existant-mapping")).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
     }
 
     @Test
     void getNestedClientEndpoint() throws Exception {
-        restMockMvc.perform(get("/admin/user-management")).andExpect(status().isOk()).andExpect(forwardedUrl("/"));
+        restMockMvc.perform(get("/admin/user-management")).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+    }
+
+    @Test
+    void doesNotForwardFilesOrServerPaths() {
+        assertThat(SpaWebFilter.isClientRoute("/app/main.js")).isFalse();
+        assertThat(SpaWebFilter.isClientRoute("/jdl-studio/")).isFalse();
+        assertThat(SpaWebFilter.isClientRoute("/management/health")).isFalse();
+        assertThat(SpaWebFilter.isClientRoute("/mcp")).isFalse();
+        assertThat(SpaWebFilter.isClientRoute("/")).isFalse();
+        assertThat(SpaWebFilter.isClientRoute("/generate-application")).isTrue();
+        assertThat(SpaWebFilter.isClientRoute("/apiary")).isTrue();
     }
 
     @RestController
     static class TestController {
 
-        @RequestMapping(value = "/test")
+        @RequestMapping(value = "/api/test")
         public String test() {
             return "test";
         }

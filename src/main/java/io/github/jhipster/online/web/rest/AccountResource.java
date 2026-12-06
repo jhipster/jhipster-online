@@ -32,9 +32,9 @@ import io.github.jhipster.online.web.rest.errors.InvalidPasswordException;
 import io.github.jhipster.online.web.rest.errors.LoginAlreadyUsedException;
 import io.github.jhipster.online.web.rest.vm.KeyAndPasswordVM;
 import io.github.jhipster.online.web.rest.vm.ManagedUserVM;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import java.util.Optional;
-import javax.servlet.http.HttpServletRequest;
-import javax.validation.Valid;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -122,7 +122,10 @@ public class AccountResource {
      */
     @GetMapping("/account")
     public UserDTO getAccount() {
-        return userService.getUserWithAuthorities().map(UserDTO::new).orElseThrow(() -> new AccountResourceException(USER_NOT_FOUND));
+        return userService
+            .getUserWithAuthorities()
+            .map(UserDTO::new)
+            .orElseThrow(() -> new AccountResourceException(USER_NOT_FOUND));
     }
 
     /**
@@ -132,9 +135,9 @@ public class AccountResource {
      */
     @DeleteMapping("/account")
     public void deleteAccount() {
-        final String userLogin = SecurityUtils
-            .getCurrentUserLogin()
-            .orElseThrow(() -> new AccountResourceException("Current user login not found"));
+        final String userLogin = SecurityUtils.getCurrentUserLogin().orElseThrow(() ->
+            new AccountResourceException("Current user login not found")
+        );
         // Checks if user exists
         Optional<User> user = userRepository.findOneByLogin(userLogin);
         if (user.isEmpty()) {
@@ -152,11 +155,11 @@ public class AccountResource {
      */
     @PostMapping("/account")
     public void saveAccount(@Valid @RequestBody UserDTO userDTO) {
-        String userLogin = SecurityUtils
-            .getCurrentUserLogin()
-            .orElseThrow(() -> new AccountResourceException("Current user login not found"));
+        String userLogin = SecurityUtils.getCurrentUserLogin().orElseThrow(() ->
+            new AccountResourceException("Current user login not found")
+        );
         Optional<User> existingUser = userRepository.findOneByEmailIgnoreCase(userDTO.getEmail());
-        if (existingUser.isPresent() && (!existingUser.get().getLogin().equalsIgnoreCase(userLogin))) {
+        if (existingUser.isPresent() && !existingUser.get().getLogin().equalsIgnoreCase(userLogin)) {
             throw new EmailAlreadyUsedException();
         }
         Optional<User> user = userRepository.findOneByLogin(userLogin);

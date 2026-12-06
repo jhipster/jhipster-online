@@ -44,11 +44,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Test class for the YoRCResource REST controller.
@@ -147,7 +148,7 @@ class YoRCResourceIntTest {
     private YoRCMapper yoRCMapper;
 
     @Autowired
-    private MappingJackson2HttpMessageConverter jacksonMessageConverter;
+    private JsonMapper jsonMapper;
 
     @Autowired
     private PageableHandlerMethodArgumentResolver pageableArgumentResolver;
@@ -163,14 +164,12 @@ class YoRCResourceIntTest {
     public void setup() {
         MockitoAnnotations.initMocks(this);
         final YoRCResource yoRCResource = new YoRCResource(yoRCService);
-        this.restYoRCMockMvc =
-            MockMvcBuilders
-                .standaloneSetup(yoRCResource)
-                .setCustomArgumentResolvers(pageableArgumentResolver)
-                .setControllerAdvice(exceptionTranslator)
-                .setConversionService(createFormattingConversionService())
-                .setMessageConverters(jacksonMessageConverter)
-                .build();
+        this.restYoRCMockMvc = MockMvcBuilders.standaloneSetup(yoRCResource)
+            .setCustomArgumentResolvers(pageableArgumentResolver)
+            .setControllerAdvice(exceptionTranslator)
+            .setConversionService(createFormattingConversionService())
+            .setMessageConverters(new JacksonJsonHttpMessageConverter(jsonMapper))
+            .build();
     }
 
     /**

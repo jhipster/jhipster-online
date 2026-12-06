@@ -45,25 +45,29 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-@ExtendWith(SpringExtension.class)
+@ExtendWith({ SpringExtension.class, MockitoExtension.class })
+@MockitoSettings(strictness = Strictness.LENIENT)
 @SpringBootTest(classes = JhonlineApp.class)
 class JdlMetadataServiceTest {
 
-    @MockBean
+    @MockitoBean
     private JdlMetadataRepository jdlMetadataRepository;
 
-    @MockBean
+    @MockitoBean
     private JdlRepository jdlRepository;
 
-    @MockBean
+    @MockitoBean
     private UserRepository userRepository;
 
     @Autowired
@@ -127,8 +131,10 @@ class JdlMetadataServiceTest {
 
         jdlMetadataService.updateJdlContent(jdlMetadata, content);
 
-        assertThat(jdlMetadataArgumentCaptor.getValue().getUpdatedDate())
-            .isBetween(Instant.now().minusSeconds(3), Instant.now().plusSeconds(1));
+        assertThat(jdlMetadataArgumentCaptor.getValue().getUpdatedDate()).isBetween(
+            Instant.now().minusSeconds(3),
+            Instant.now().plusSeconds(1)
+        );
         assertThat(jdl.getContent()).isEqualTo(content);
     }
 

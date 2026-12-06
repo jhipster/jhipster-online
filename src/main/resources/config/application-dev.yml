@@ -103,9 +103,10 @@ jhipster:
       enabled: false
       host: localhost
       port: 5000
-      queue-size: 512
+      ring-buffer-size: 512
   audit-events:
     retention-period: 30 # Number of days before audit events are deleted.
+
 
 # ===================================================================
 # Application specific properties

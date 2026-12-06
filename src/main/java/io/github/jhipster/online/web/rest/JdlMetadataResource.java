@@ -24,9 +24,9 @@ import io.github.jhipster.online.security.AuthoritiesConstants;
 import io.github.jhipster.online.service.JdlMetadataService;
 import io.github.jhipster.online.service.UserService;
 import io.github.jhipster.online.service.dto.JdlMetadataDTO;
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Optional;
-import javax.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -73,8 +73,7 @@ public class JdlMetadataResource {
     public ResponseEntity<JdlMetadataDTO> updateJdlMetadata(@Valid @RequestBody JdlMetadataDTO jdlMetadata) {
         log.debug("REST request to update JdlMetadata : {}", jdlMetadata);
         JdlMetadataDTO result = jdlMetadataService.saveJdlMetadata(jdlMetadata);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityUpdateAlert(applicationName, false, ENTITY_NAME, jdlMetadata.getId()))
             .body(result);
     }

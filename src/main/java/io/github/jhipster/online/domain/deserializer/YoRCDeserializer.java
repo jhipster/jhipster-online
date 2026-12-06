@@ -18,16 +18,15 @@
  */
 package io.github.jhipster.online.domain.deserializer;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.github.jhipster.online.domain.YoRC;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.deser.std.StdDeserializer;
+import tools.jackson.databind.node.ArrayNode;
 
 public class YoRCDeserializer extends StdDeserializer<YoRC> {
 
@@ -36,9 +35,9 @@ public class YoRCDeserializer extends StdDeserializer<YoRC> {
     }
 
     @Override
-    public YoRC deserialize(JsonParser jp, DeserializationContext ctxt) throws IOException {
+    public YoRC deserialize(JsonParser jp, DeserializationContext ctxt) {
         YoRC result = new YoRC();
-        JsonNode node = jp.getCodec().readTree(jp);
+        JsonNode node = ctxt.readTree(jp);
 
         String serverPort = getDefaultIfNull(node.get("serverPort"), "8080");
         String authenticationType = getDefaultIfNull(node.get("authenticationType"), "");
