@@ -124,6 +124,7 @@ class JHipsterServiceTest {
         List<String> command = new ArrayList<>(
             List.of(
                 applicationProperties.getJhipsterCmd().getNodeCmd(),
+                "--max-old-space-size=" + applicationProperties.getJhipsterCmd().getMaxHeapMb(),
                 "--permission",
                 "--allow-fs-read=" + generatorDir.resolve("generator-jhipster").toRealPath(),
                 "--allow-fs-read=" + Path.of(System.getProperty("user.home"), ".yo-rc-global.json"),

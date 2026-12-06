@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -74,6 +75,8 @@ public class JHipsterService {
      * {@code --skip-git}, uses worker threads, and loads a native addon through {@code unrs-resolver}.
      */
     private static final String NODE_PERMISSION = "--permission";
+    // Heap cap of a generator process, so that one generation cannot take all the instance's memory.
+    private static final String NODE_MAX_HEAP = "--max-old-space-size=";
     private static final String NODE_ALLOW_FS_READ = "--allow-fs-read=";
     private static final String NODE_ALLOW_FS_WRITE = "--allow-fs-write=";
     private static final List<String> NODE_EXTRA_PERMISSIONS = List.of("--allow-child-process", "--allow-worker", "--allow-addons");
@@ -106,9 +109,25 @@ public class JHipsterService {
 
     private final Integer timeout;
 
+    private final GeneratorQueue generatorQueue;
+
+    private final int maxHeapMb;
+
     public JHipsterService(LogsService logsService, ApplicationProperties applicationProperties, Executor taskExecutor) {
+        this(logsService, applicationProperties, taskExecutor, new GeneratorQueue(applicationProperties.getJhipsterCmd()));
+    }
+
+    @Autowired
+    public JHipsterService(
+        LogsService logsService,
+        ApplicationProperties applicationProperties,
+        Executor taskExecutor,
+        GeneratorQueue generatorQueue
+    ) {
         this.logsService = logsService;
         this.taskExecutor = taskExecutor;
+        this.generatorQueue = generatorQueue;
+        this.maxHeapMb = applicationProperties.getJhipsterCmd().getMaxHeapMb();
 
         jhipsterCommand = applicationProperties.getJhipsterCmd().getCmd();
         nodeCommand = applicationProperties.getJhipsterCmd().getNodeCmd();
@@ -152,7 +171,13 @@ public class JHipsterService {
             Map<String, String> environment = TEMPORARY_DIR_VARIABLES.stream().collect(
                 Collectors.toMap(variable -> variable, variable -> temporaryDir.toString())
             );
-            this.runProcess(generationId, workingDir, environment, command.toArray(new String[0]));
+            try (
+                GeneratorQueue.Permit permit = generatorQueue.acquire(ahead ->
+                    this.logsService.addLog(generationId, "Waiting for a free generator (" + ahead + " in the queue)")
+                )
+            ) {
+                this.runProcess(generationId, workingDir, environment, command.toArray(new String[0]));
+            }
         } finally {
             FileUtils.deleteDirectory(temporaryDir.toFile());
         }
@@ -180,6 +205,7 @@ public class JHipsterService {
 
         List<String> command = new ArrayList<>();
         command.add(nodeCommand);
+        command.add(NODE_MAX_HEAP + maxHeapMb);
         command.add(NODE_PERMISSION);
         command.add(NODE_ALLOW_FS_READ + generatorRoot);
         command.add(NODE_ALLOW_FS_READ + globalYoRc);
