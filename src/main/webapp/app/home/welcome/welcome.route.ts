@@ -25,6 +25,6 @@ export const WELCOME_ROUTE: Route = {
   component: WelcomeComponent,
   data: {
     authorities: [],
-    pageTitle: 'JHipster Online'
-  }
+    pageTitle: 'JHipster Online',
+  },
 };

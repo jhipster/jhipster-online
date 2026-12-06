@@ -29,26 +29,24 @@ describe('Component Tests', () => {
   describe('User Management Detail Component', () => {
     let comp: UserManagementDetailComponent;
     let fixture: ComponentFixture<UserManagementDetailComponent>;
-    const route: ActivatedRoute = ({
-      data: of({ user: new User(1, 'user', 'first', 'last', 'first@last.com', true, 'en', [Authority.USER], 'admin') })
-    } as any) as ActivatedRoute;
+    const route: ActivatedRoute = {
+      data: of({ user: new User(1, 'user', 'first', 'last', 'first@last.com', true, 'en', [Authority.USER], 'admin') }),
+    } as any as ActivatedRoute;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [UserManagementDetailComponent],
-          providers: [
-            {
-              provide: ActivatedRoute,
-              useValue: route
-            }
-          ]
-        })
-          .overrideTemplate(UserManagementDetailComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [UserManagementDetailComponent],
+        providers: [
+          {
+            provide: ActivatedRoute,
+            useValue: route,
+          },
+        ],
       })
-    );
+        .overrideTemplate(UserManagementDetailComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(UserManagementDetailComponent);
@@ -73,8 +71,8 @@ describe('Component Tests', () => {
             activated: true,
             langKey: 'en',
             authorities: [Authority.USER],
-            createdBy: 'admin'
-          })
+            createdBy: 'admin',
+          }),
         );
       });
     });

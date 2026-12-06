@@ -27,7 +27,7 @@ import { RegisterService } from './register.service';
 
 @Component({
   selector: 'jhi-register',
-  templateUrl: './register.component.html'
+  templateUrl: './register.component.html',
 })
 export class RegisterComponent implements AfterViewInit {
   @ViewChild('login', { static: false })
@@ -43,14 +43,14 @@ export class RegisterComponent implements AfterViewInit {
     login: ['', [Validators.required, Validators.minLength(1), Validators.maxLength(50), Validators.pattern('^[_.@A-Za-z0-9-]*$')]],
     email: ['', [Validators.required, Validators.minLength(5), Validators.maxLength(254), Validators.email]],
     password: ['', [Validators.required, Validators.minLength(4), Validators.maxLength(50)]],
-    confirmPassword: ['', [Validators.required, Validators.minLength(4), Validators.maxLength(50)]]
+    confirmPassword: ['', [Validators.required, Validators.minLength(4), Validators.maxLength(50)]],
   });
 
   constructor(
     private loginModalService: LoginModalService,
     private registerService: RegisterService,
     private fb: UntypedFormBuilder,
-    private passwordResetService: PasswordResetService
+    private passwordResetService: PasswordResetService,
   ) {}
 
   ngAfterViewInit(): void {
@@ -73,7 +73,7 @@ export class RegisterComponent implements AfterViewInit {
       const email = this.registerForm.get(['email'])!.value;
       this.registerService.save({ login, email, password, langKey: 'en' }).subscribe(
         () => (this.success = true),
-        response => this.processError(response)
+        response => this.processError(response),
       );
     }
   }

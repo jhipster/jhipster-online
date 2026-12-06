@@ -25,6 +25,6 @@ import { StatisticsComponent } from 'app/entities/statistics/statistics.componen
 
 @NgModule({
   imports: [JhonlineSharedModule, RouterModule.forChild([statisticsRoute])],
-  declarations: [StatisticsComponent]
+  declarations: [StatisticsComponent],
 })
 export class JhonlineStatisticsModule {}

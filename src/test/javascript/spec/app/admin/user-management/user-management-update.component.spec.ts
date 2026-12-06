@@ -33,27 +33,25 @@ describe('Component Tests', () => {
     let comp: UserManagementUpdateComponent;
     let fixture: ComponentFixture<UserManagementUpdateComponent>;
     let service: UserService;
-    const route: ActivatedRoute = ({
-      data: of({ user: new User(1, 'user', 'first', 'last', 'first@last.com', true, 'en', [Authority.USER], 'admin') })
-    } as any) as ActivatedRoute;
+    const route: ActivatedRoute = {
+      data: of({ user: new User(1, 'user', 'first', 'last', 'first@last.com', true, 'en', [Authority.USER], 'admin') }),
+    } as any as ActivatedRoute;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [UserManagementUpdateComponent],
-          providers: [
-            FormBuilder,
-            {
-              provide: ActivatedRoute,
-              useValue: route
-            }
-          ]
-        })
-          .overrideTemplate(UserManagementUpdateComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [UserManagementUpdateComponent],
+        providers: [
+          FormBuilder,
+          {
+            provide: ActivatedRoute,
+            useValue: route,
+          },
+        ],
       })
-    );
+        .overrideTemplate(UserManagementUpdateComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(UserManagementUpdateComponent);
@@ -74,7 +72,7 @@ describe('Component Tests', () => {
           // THEN
           expect(service.authorities).toHaveBeenCalled();
           expect(comp.authorities).toEqual(['USER']);
-        })
+        }),
       ));
     });
 
@@ -87,9 +85,9 @@ describe('Component Tests', () => {
           spyOn(service, 'update').and.returnValue(
             of(
               new HttpResponse({
-                body: entity
-              })
-            )
+                body: entity,
+              }),
+            ),
           );
           comp.user = entity;
           comp.editForm.patchValue({ id: entity.id });
@@ -100,7 +98,7 @@ describe('Component Tests', () => {
           // THEN
           expect(service.update).toHaveBeenCalledWith(entity);
           expect(comp.isSaving).toEqual(false);
-        })
+        }),
       ));
 
       it('Should call create service on save for new user', inject(
@@ -117,7 +115,7 @@ describe('Component Tests', () => {
           // THEN
           expect(service.create).toHaveBeenCalledWith(entity);
           expect(comp.isSaving).toEqual(false);
-        })
+        }),
       ));
     });
   });

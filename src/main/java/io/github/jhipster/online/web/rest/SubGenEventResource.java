@@ -71,8 +71,7 @@ public class SubGenEventResource {
             throw new BadRequestAlertException("A new subGenEvent cannot already have an ID", ENTITY_NAME, "idexists");
         }
         SubGenEventDTO result = subGenEventService.save(subGenEvent);
-        return ResponseEntity
-            .created(new URI("/api/sub-gen-events/" + result.getId()))
+        return ResponseEntity.created(new URI("/api/sub-gen-events/" + result.getId()))
             .headers(HeaderUtil.createEntityCreationAlert(applicationName, false, ENTITY_NAME, result.getId().toString()))
             .body(result);
     }
@@ -105,8 +104,7 @@ public class SubGenEventResource {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }
         SubGenEventDTO result = subGenEventService.save(subGenEvent);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityUpdateAlert(applicationName, false, ENTITY_NAME, subGenEvent.getId().toString()))
             .body(result);
     }
@@ -136,8 +134,7 @@ public class SubGenEventResource {
     public ResponseEntity<Void> deleteSubGenEvent(@PathVariable Long id) {
         log.debug("REST request to delete SubGenEvent : {}", id);
         subGenEventService.delete(id);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityDeletionAlert(applicationName, false, ENTITY_NAME, id.toString()))
             .build();
     }

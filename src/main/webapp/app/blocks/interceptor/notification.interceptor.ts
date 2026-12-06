@@ -45,7 +45,7 @@ export class NotificationInterceptor implements HttpInterceptor {
             this.alertService.success(alert, { param: alertParams });
           }
         }
-      })
+      }),
     );
   }
 }

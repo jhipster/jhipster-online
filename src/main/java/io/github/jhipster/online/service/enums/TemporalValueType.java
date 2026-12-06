@@ -63,19 +63,17 @@ public enum TemporalValueType {
             case YEAR:
                 return parse(value + "-01-01T00:00:00.000Z");
             case MONTH:
-                String yearFromMonthValue = String.valueOf(1970 + (value.intValue() / 12));
-                String actualMonth = String.valueOf(value.intValue() % 12 + 1);
+                String yearFromMonthValue = String.valueOf(1970 + value.intValue() / 12);
+                String actualMonth = String.valueOf((value.intValue() % 12) + 1);
                 actualMonth = Integer.parseInt(actualMonth) < 10 ? "0" + actualMonth : actualMonth;
                 return parse(yearFromMonthValue + "-" + actualMonth + "-01T00:00:00.000Z");
             case WEEK:
             case DAY:
-                return ZonedDateTime
-                    .ofInstant(Instant.ofEpochMilli(0), ZoneOffset.UTC)
+                return ZonedDateTime.ofInstant(Instant.ofEpochMilli(0), ZoneOffset.UTC)
                     .plus(Duration.of(value * valueType.getDayMultiplier(), ChronoUnit.DAYS))
                     .toInstant();
             case HOUR:
-                return ZonedDateTime
-                    .ofInstant(Instant.ofEpochMilli(0), ZoneOffset.UTC)
+                return ZonedDateTime.ofInstant(Instant.ofEpochMilli(0), ZoneOffset.UTC)
                     .plus(Duration.of(value * valueType.getDayMultiplier(), valueType.getUnit()))
                     .toInstant();
             default:

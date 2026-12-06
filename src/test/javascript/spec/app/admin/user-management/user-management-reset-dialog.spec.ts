@@ -30,17 +30,15 @@ describe('Component Tests', () => {
     let fixture: ComponentFixture<UserMgmtResetDialogComponent>;
     let service: PasswordResetService;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [UserMgmtResetDialogComponent],
-          providers: [PasswordResetService]
-        })
-          .overrideTemplate(UserMgmtResetDialogComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [UserMgmtResetDialogComponent],
+        providers: [PasswordResetService],
       })
-    );
+        .overrideTemplate(UserMgmtResetDialogComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(UserMgmtResetDialogComponent);

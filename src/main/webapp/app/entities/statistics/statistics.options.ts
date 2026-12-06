@@ -43,49 +43,49 @@ const prettifyDate = (date: string, frequency?: Frequency): string => {
 export const lineChartOptions = (data: any, frequency: Frequency) => {
   return {
     tooltip: {
-      trigger: 'axis'
+      trigger: 'axis',
     },
     xAxis: {
       type: 'category',
       boundaryGap: false,
-      data: data.map((obj: any) => prettifyDate(obj.date, frequency))
+      data: data.map((obj: any) => prettifyDate(obj.date, frequency)),
     },
     yAxis: {
-      type: 'value'
+      type: 'value',
     },
     dataZoom: [
       {
-        type: 'inside'
-      }
+        type: 'inside',
+      },
     ],
     series: [
       {
         data: data.map((obj: any) => obj.count),
         type: 'line',
-        smooth: true
-      }
-    ]
+        smooth: true,
+      },
+    ],
   };
 };
 
 export const barChartOptions = (data: any, frequency: Frequency) => {
   return {
     tooltip: {
-      trigger: 'axis'
+      trigger: 'axis',
     },
     xAxis: {
       type: 'category',
-      data: data.map((obj: any) => prettifyDate(obj.date, frequency))
+      data: data.map((obj: any) => prettifyDate(obj.date, frequency)),
     },
     yAxis: {
-      type: 'value'
+      type: 'value',
     },
     series: [
       {
         data: data.map((obj: any) => obj.count),
-        type: 'bar'
-      }
-    ]
+        type: 'bar',
+      },
+    ],
   };
 };
 
@@ -105,30 +105,30 @@ export const comparingLineChartOptions = (data: any, xAxis: string, yAxis: strin
       name: StatisticsUtils.getDisplayName(k),
       type: 'line',
       connectNullData: true,
-      data: data.map((e: any) => (e.values[k] ? e.values[k] : 0))
+      data: data.map((e: any) => (e.values[k] ? e.values[k] : 0)),
     }));
 
   return {
     tooltip: {
-      trigger: 'axis'
+      trigger: 'axis',
     },
     xAxis: {
       name: xAxis,
       type: 'category',
       connectNullData: true,
       boundaryGap: false,
-      data: data.map((obj: any) => prettifyDate(obj.date, frequency))
+      data: data.map((obj: any) => prettifyDate(obj.date, frequency)),
     },
     yAxis: {
       name: yAxis,
-      type: 'value'
+      type: 'value',
     },
     dataZoom: [
       {
-        type: 'inside'
-      }
+        type: 'inside',
+      },
     ],
-    series
+    series,
   };
 };
 
@@ -136,13 +136,13 @@ export const pieChartOptions = (data: any) => {
   return {
     tooltip: {
       trigger: 'item',
-      formatter: '{a} <br/>{b} : {c} ({d}%)'
+      formatter: '{a} <br/>{b} : {c} ({d}%)',
     },
     legend: {
       orient: 'vertical',
       left: 'left',
       type: 'scroll',
-      data: Object.keys(data).map(k => StatisticsUtils.getDisplayName(k))
+      data: Object.keys(data).map(k => StatisticsUtils.getDisplayName(k)),
     },
     series: [
       {
@@ -152,9 +152,9 @@ export const pieChartOptions = (data: any) => {
         center: ['50%', '60%'],
         data: Object.keys(data).map(k => ({
           name: StatisticsUtils.getDisplayName(k),
-          value: data[k]
-        }))
-      }
-    ]
+          value: data[k],
+        })),
+      },
+    ],
   };
 };

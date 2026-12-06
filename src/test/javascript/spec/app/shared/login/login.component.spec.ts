@@ -36,23 +36,21 @@ describe('Component Tests', () => {
     let mockRouter: MockRouter;
     let mockActiveModal: MockActiveModal;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [LoginModalComponent],
-          providers: [
-            FormBuilder,
-            {
-              provide: LoginService,
-              useClass: MockLoginService
-            }
-          ]
-        })
-          .overrideTemplate(LoginModalComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [LoginModalComponent],
+        providers: [
+          FormBuilder,
+          {
+            provide: LoginService,
+            useClass: MockLoginService,
+          },
+        ],
       })
-    );
+        .overrideTemplate(LoginModalComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(LoginModalComponent);
@@ -69,13 +67,13 @@ describe('Component Tests', () => {
         const credentials = {
           username: 'admin',
           password: 'admin',
-          rememberMe: true
+          rememberMe: true,
         };
 
         comp.loginForm.patchValue({
           username: 'admin',
           password: 'admin',
-          rememberMe: true
+          rememberMe: true,
         });
         mockLoginService.setResponse({});
         mockRouter.url = '/admin/metrics';
@@ -88,20 +86,20 @@ describe('Component Tests', () => {
         expect(comp.authenticationError).toEqual(false);
         expect(mockActiveModal.closeSpy).toHaveBeenCalled();
         expect(mockLoginService.loginSpy).toHaveBeenCalledWith(credentials);
-      })
+      }),
     ));
 
     it('should empty the credentials upon cancel', () => {
       // GIVEN
       comp.loginForm.patchValue({
         username: 'admin',
-        password: 'admin'
+        password: 'admin',
       });
 
       const expected = {
         username: '',
         password: '',
-        rememberMe: false
+        rememberMe: false,
       };
 
       // WHEN

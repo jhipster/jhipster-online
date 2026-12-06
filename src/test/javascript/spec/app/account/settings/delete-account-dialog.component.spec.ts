@@ -27,16 +27,14 @@ describe('Component Tests', () => {
     let comp: DeleteAccountDialogComponent;
     let fixture: ComponentFixture<DeleteAccountDialogComponent>;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [DeleteAccountDialogComponent]
-        })
-          .overrideTemplate(DeleteAccountDialogComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [DeleteAccountDialogComponent],
       })
-    );
+        .overrideTemplate(DeleteAccountDialogComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(DeleteAccountDialogComponent);
@@ -56,7 +54,7 @@ describe('Component Tests', () => {
           // expect(service.delete).toHaveBeenCalled();
           // expect(mockActiveModal.dismissSpy).toHaveBeenCalled();
           // expect(comp.showAlert).toEqual(true);
-        })
+        }),
       ));
     });
   });

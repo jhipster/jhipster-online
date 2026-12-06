@@ -23,7 +23,7 @@ import { JdlService } from './jdl.service';
 
 @Component({
   selector: 'jhi-jdl-output-dialog',
-  templateUrl: './jdl.output.component.html'
+  templateUrl: './jdl.output.component.html',
 })
 export class JdlOutputDialogComponent implements OnInit {
   logs = '';
@@ -39,7 +39,10 @@ export class JdlOutputDialogComponent implements OnInit {
   gitlabHost: string | undefined;
   githubHost: string | undefined;
 
-  constructor(private activeModal: NgbActiveModal, private jdlService: JdlService) {}
+  constructor(
+    private activeModal: NgbActiveModal,
+    private jdlService: JdlService,
+  ) {}
 
   ngOnInit(): void {
     this.updateLogsData();
@@ -68,7 +71,7 @@ export class JdlOutputDialogComponent implements OnInit {
         },
         () => {
           this.logs += 'Server disconnected...';
-        }
+        },
       );
     }
   }

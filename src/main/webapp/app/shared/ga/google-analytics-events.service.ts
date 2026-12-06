@@ -25,7 +25,7 @@ export class GoogleAnalyticsEventsService {
     gtag('event', 'eventCategory', {
       eventLabel,
       eventAction,
-      eventValue
+      eventValue,
     });
   }
 }

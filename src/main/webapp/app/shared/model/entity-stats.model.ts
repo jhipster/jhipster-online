@@ -51,7 +51,7 @@ export class EntityStats implements IEntityStats {
     public service?: string,
     public fluentMethods?: boolean,
     public date?: Moment,
-    public owner?: IGeneratorIdentity
+    public owner?: IGeneratorIdentity,
   ) {
     this.fluentMethods = false;
   }

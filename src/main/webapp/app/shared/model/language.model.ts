@@ -25,5 +25,9 @@ export interface ILanguage {
 }
 
 export class Language implements ILanguage {
-  constructor(public id?: number, public isoCode?: string, public yoRC?: IYoRC) {}
+  constructor(
+    public id?: number,
+    public isoCode?: string,
+    public yoRC?: IYoRC,
+  ) {}
 }

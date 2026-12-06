@@ -71,8 +71,7 @@ public class YoRCResource {
             throw new BadRequestAlertException("A new yoRC cannot already have an ID", ENTITY_NAME, "idexists");
         }
         YoRCDTO result = yoRCService.save(yoRC);
-        return ResponseEntity
-            .created(new URI("/api/yo-rcs/" + result.getId()))
+        return ResponseEntity.created(new URI("/api/yo-rcs/" + result.getId()))
             .headers(HeaderUtil.createEntityCreationAlert(applicationName, false, ENTITY_NAME, result.getId().toString()))
             .body(result);
     }
@@ -93,8 +92,7 @@ public class YoRCResource {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }
         YoRCDTO result = yoRCService.save(yoRC);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityUpdateAlert(applicationName, false, ENTITY_NAME, yoRC.getId().toString()))
             .body(result);
     }
@@ -136,8 +134,7 @@ public class YoRCResource {
     public ResponseEntity<Void> deleteYoRC(@PathVariable Long id) {
         log.debug("REST request to delete YoRC : {}", id);
         yoRCService.delete(id);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityDeletionAlert(applicationName, false, ENTITY_NAME, id.toString()))
             .build();
     }

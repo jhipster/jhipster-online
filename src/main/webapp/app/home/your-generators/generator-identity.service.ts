@@ -34,7 +34,7 @@ export class GeneratorIdentityService {
     const options = createRequestOption(req);
     return this.http.get<IGeneratorIdentity[]>(SERVER_API_URL + 'api/generator-identities/owned', {
       params: options,
-      observe: 'response'
+      observe: 'response',
     });
   }
 

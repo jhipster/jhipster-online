@@ -24,13 +24,17 @@ export enum Frequency {
   MONTHLY = 'monthly',
   WEEKLY = 'weekly',
   DAILY = 'daily',
-  HOURLY = 'hourly'
+  HOURLY = 'hourly',
 }
 
 export class Chart {
   public chartInstance: any;
 
-  constructor(protected chartOptions: ChartOptions, protected elementRef: ElementRef, protected data?: any) {}
+  constructor(
+    protected chartOptions: ChartOptions,
+    protected elementRef: ElementRef,
+    protected data?: any,
+  ) {}
 
   build(): any {
     this.chartInstance = echarts.init(this.elementRef.nativeElement);

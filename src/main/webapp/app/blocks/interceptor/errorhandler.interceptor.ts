@@ -33,8 +33,8 @@ export class ErrorHandlerInterceptor implements HttpInterceptor {
           if (!(err.status === 401 && (err.message === '' || err.url?.includes('api/account')))) {
             this.eventManager.broadcast(new JhiEventWithContent('jhonlineApp.httpError', err));
           }
-        }
-      })
+        },
+      }),
     );
   }
 }

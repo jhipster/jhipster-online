@@ -26,7 +26,7 @@ export const statisticsRoute: Route = {
   component: StatisticsComponent,
   data: {
     authorities: [],
-    pageTitle: 'Statistics'
+    pageTitle: 'Statistics',
   },
-  canActivate: [UserRouteAccessService]
+  canActivate: [UserRouteAccessService],
 };

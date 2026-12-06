@@ -94,9 +94,9 @@ public class JdlService {
             log.info("Beginning to apply JDL Model {} to {} / {}", jdlMetadata.getId(), organizationName, projectName);
             boolean isGitHub = gitProvider.equals(GitProvider.GITHUB);
             this.logsService.addLog(
-                    applyJdlId,
-                    "Cloning " + (isGitHub ? "GitHub" : "GitLab") + " repository `" + organizationName + "/" + projectName + "`"
-                );
+                applyJdlId,
+                "Cloning " + (isGitHub ? "GitHub" : "GitLab") + " repository `" + organizationName + "/" + projectName + "`"
+            );
 
             File workingDir = new File(applicationProperties.getTmpFolder() + "/jhipster/applications/" + applyJdlId);
             FileUtils.forceMkdir(workingDir);
@@ -110,33 +110,33 @@ public class JdlService {
             this.generateJdlFile(workingDir, jdlMetadata);
             this.gitService.addAllFilesToRepository(git, workingDir);
             this.gitService.commit(
-                    git,
-                    workingDir,
-                    "Add JDL Model `" +
+                git,
+                workingDir,
+                "Add JDL Model `" +
                     jdlMetadata.getName() +
                     "`\n\n" +
                     "See https://start.jhipster.tech/jdl-studio/#!/view/" +
                     jdlMetadata.getId()
-                );
+            );
 
             this.logsService.addLog(applyJdlId, "Generating entities from JDL Model");
             this.jHipsterService.runImportJdl(applyJdlId, workingDir, this.kebabCaseJdlName(jdlMetadata));
 
             this.gitService.addAllFilesToRepository(git, workingDir);
             this.gitService.commit(
-                    git,
-                    workingDir,
-                    "Generate entities from JDL Model `" +
+                git,
+                workingDir,
+                "Generate entities from JDL Model `" +
                     jdlMetadata.getName() +
                     "`\n\n" +
                     "See https://start.jhipster.tech/jdl-studio/#!/view/" +
                     jdlMetadata.getId()
-                );
+            );
 
             this.logsService.addLog(
-                    applyJdlId,
-                    "Pushing the application to the " + (isGitHub ? "GitHub" : "GitLab") + " remote repository"
-                );
+                applyJdlId,
+                "Pushing the application to the " + (isGitHub ? "GitHub" : "GitLab") + " remote repository"
+            );
             this.gitService.push(git, workingDir, user, organizationName, projectName, gitProvider);
             this.logsService.addLog(applyJdlId, "Application successfully pushed!");
             this.logsService.addLog(applyJdlId, "Creating " + (isGitHub ? "Pull" : "Merge") + " Request");
@@ -148,18 +148,17 @@ public class JdlService {
                 jdlMetadata.getId();
 
             if (isGitHub) {
-                int pullRequestNumber =
-                    this.githubService.createPullRequest(
-                            user,
-                            organizationName,
-                            projectName,
-                            pullRequestTitle,
-                            branchName,
-                            pullRequestBody
-                        );
+                int pullRequestNumber = this.githubService.createPullRequest(
+                    user,
+                    organizationName,
+                    projectName,
+                    pullRequestTitle,
+                    branchName,
+                    pullRequestBody
+                );
                 this.logsService.addLog(
-                        applyJdlId,
-                        "Pull Request created at " +
+                    applyJdlId,
+                    "Pull Request created at " +
                         githubService.getHost() +
                         "/" +
                         organizationName +
@@ -167,20 +166,19 @@ public class JdlService {
                         projectName +
                         "/pull/" +
                         pullRequestNumber
-                    );
+                );
             } else {
-                int pullRequestNumber =
-                    this.gitlabService.createPullRequest(
-                            user,
-                            organizationName,
-                            projectName,
-                            pullRequestTitle,
-                            branchName,
-                            pullRequestBody
-                        );
+                int pullRequestNumber = this.gitlabService.createPullRequest(
+                    user,
+                    organizationName,
+                    projectName,
+                    pullRequestTitle,
+                    branchName,
+                    pullRequestBody
+                );
                 this.logsService.addLog(
-                        applyJdlId,
-                        "Merge Request created at " +
+                    applyJdlId,
+                    "Merge Request created at " +
                         gitlabService.getHost() +
                         "/" +
                         organizationName +
@@ -188,7 +186,7 @@ public class JdlService {
                         projectName +
                         "/merge_requests/" +
                         pullRequestNumber
-                    );
+                );
             }
 
             this.gitService.cleanUpDirectory(workingDir);

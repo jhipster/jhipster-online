@@ -30,17 +30,15 @@ describe('Component Tests', () => {
     let fixture: ComponentFixture<LogsComponent>;
     let service: LogsService;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [LogsComponent],
-          providers: [LogsService]
-        })
-          .overrideTemplate(LogsComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [LogsComponent],
+        providers: [LogsService],
       })
-    );
+        .overrideTemplate(LogsComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(LogsComponent);
@@ -62,10 +60,10 @@ describe('Component Tests', () => {
           of({
             loggers: {
               main: {
-                effectiveLevel: 'WARN'
-              }
-            }
-          })
+                effectiveLevel: 'WARN',
+              },
+            },
+          }),
         );
 
         // WHEN
@@ -86,10 +84,10 @@ describe('Component Tests', () => {
           of({
             loggers: {
               main: {
-                effectiveLevel: 'ERROR'
-              }
-            }
-          })
+                effectiveLevel: 'ERROR',
+              },
+            },
+          }),
         );
 
         // WHEN

@@ -29,17 +29,15 @@ describe('Component Tests', () => {
     let fixture: ComponentFixture<ConfigurationComponent>;
     let service: ConfigurationService;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [ConfigurationComponent],
-          providers: [ConfigurationService]
-        })
-          .overrideTemplate(ConfigurationComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [ConfigurationComponent],
+        providers: [ConfigurationService],
       })
-    );
+        .overrideTemplate(ConfigurationComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(ConfigurationComponent);
@@ -55,20 +53,20 @@ describe('Component Tests', () => {
             prefix: 'jhipster',
             properties: {
               clientApp: {
-                name: 'jhipsterApp'
-              }
-            }
-          }
+                name: 'jhipsterApp',
+              },
+            },
+          },
         ];
         const propertySources: PropertySource[] = [
           {
             name: 'server.ports',
             properties: {
               'local.server.port': {
-                value: '8080'
-              }
-            }
-          }
+                value: '8080',
+              },
+            },
+          },
         ];
         spyOn(service, 'getBeans').and.returnValue(of(beans));
         spyOn(service, 'getPropertySources').and.returnValue(of(propertySources));

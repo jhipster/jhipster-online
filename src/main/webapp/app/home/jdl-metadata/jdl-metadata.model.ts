@@ -26,7 +26,7 @@ export class JdlMetadata {
     public isPublic?: boolean,
     public createdDate?: Date,
     public updatedDate?: Date,
-    public user?: User
+    public user?: User,
   ) {
     this.isPublic = false;
   }

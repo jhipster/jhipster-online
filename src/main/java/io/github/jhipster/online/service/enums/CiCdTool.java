@@ -33,7 +33,9 @@ public enum CiCdTool {
     CIRCLE;
 
     public static Optional<CiCdTool> getByName(String name) {
-        return Stream.of(values()).filter(ciCdTool -> ciCdTool.name().equalsIgnoreCase(name)).findFirst();
+        return Stream.of(values())
+            .filter(ciCdTool -> ciCdTool.name().equalsIgnoreCase(name))
+            .findFirst();
     }
 
     public String command() {

@@ -53,7 +53,7 @@ import { DataDeletionDialogComponent } from 'app/home/your-generators/data-delet
     YourGeneratorsComponent,
     CiCdOutputDialogComponent,
     RemoveGeneratorDialogComponent,
-    DataDeletionDialogComponent
-  ]
+    DataDeletionDialogComponent,
+  ],
 })
 export class JhonlineHomeModule {}

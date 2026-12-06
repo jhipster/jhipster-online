@@ -36,9 +36,9 @@ export const YourGeneratorsRoute: Route = {
   component: YourGeneratorsComponent,
   data: {
     authorities: ['ROLE_USER'],
-    pageTitle: 'Bound Generators'
+    pageTitle: 'Bound Generators',
   },
-  canActivate: [UserRouteAccessService]
+  canActivate: [UserRouteAccessService],
 };
 
 export const YourGeneratorsDialogueRoutes: Routes = [
@@ -47,19 +47,19 @@ export const YourGeneratorsDialogueRoutes: Routes = [
     component: RemoveGeneratorDialogComponent,
     data: {
       authorities: ['ROLE_USER'],
-      pageTitle: 'Remove a generator'
+      pageTitle: 'Remove a generator',
     },
     canActivate: [UserRouteAccessService],
-    outlet: 'popup'
+    outlet: 'popup',
   },
   {
     path: 'your-generators/delete-statistics',
     component: DataDeletionDialogComponent,
     data: {
       authorities: ['ROLE_USER'],
-      pageTitle: 'Delete all user statistics'
+      pageTitle: 'Delete all user statistics',
     },
     canActivate: [UserRouteAccessService],
-    outlet: 'popup'
-  }
+    outlet: 'popup',
+  },
 ];

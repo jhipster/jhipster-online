@@ -27,14 +27,17 @@ import { GitConfigurationModel } from 'app/core/git/git-configuration.model';
 @Component({
   selector: 'jhi-home',
   templateUrl: './home.component.html',
-  styleUrls: ['home.scss']
+  styleUrls: ['home.scss'],
 })
 export class HomeComponent implements OnInit, OnDestroy {
   account: Account | null = null;
   authSubscription?: Subscription;
   gitConfig: GitConfigurationModel;
 
-  constructor(private accountService: AccountService, private gitConfigurationService: GitConfigurationService) {
+  constructor(
+    private accountService: AccountService,
+    private gitConfigurationService: GitConfigurationService,
+  ) {
     this.gitConfig = this.gitConfigurationService.gitConfig;
   }
 

@@ -35,16 +35,14 @@ describe('Component Tests', () => {
     let mockEventManager: MockEventManager;
     let mockActiveModal: MockActiveModal;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [UserManagementDeleteDialogComponent]
-        })
-          .overrideTemplate(UserManagementDeleteDialogComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [UserManagementDeleteDialogComponent],
       })
-    );
+        .overrideTemplate(UserManagementDeleteDialogComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(UserManagementDeleteDialogComponent);
@@ -69,7 +67,7 @@ describe('Component Tests', () => {
           expect(service.delete).toHaveBeenCalledWith('user');
           expect(mockActiveModal.closeSpy).toHaveBeenCalled();
           expect(mockEventManager.broadcastSpy).toHaveBeenCalled();
-        })
+        }),
       ));
     });
   });

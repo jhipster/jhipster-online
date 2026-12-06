@@ -55,17 +55,15 @@ describe('Component Tests', () => {
     let fixture: ComponentFixture<AuditsComponent>;
     let service: AuditsService;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [AuditsComponent],
-          providers: [AuditsService]
-        })
-          .overrideTemplate(AuditsComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [AuditsComponent],
+        providers: [AuditsService],
       })
-    );
+        .overrideTemplate(AuditsComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(AuditsComponent);
@@ -132,9 +130,9 @@ describe('Component Tests', () => {
           of(
             new HttpResponse({
               body: [audit],
-              headers
-            })
-          )
+              headers,
+            }),
+          ),
         );
 
         // WHEN
@@ -165,8 +163,8 @@ describe('Component Tests', () => {
         // THEN
         expect(service.query).toBeCalledWith(
           expect.objectContaining({
-            sort: ['id,desc']
-          })
+            sort: ['id,desc'],
+          }),
         );
       });
 
@@ -181,8 +179,8 @@ describe('Component Tests', () => {
         // THEN
         expect(service.query).toBeCalledWith(
           expect.objectContaining({
-            sort: ['timestamp,asc', 'id']
-          })
+            sort: ['timestamp,asc', 'id'],
+          }),
         );
       });
     });

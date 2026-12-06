@@ -31,7 +31,7 @@ import { AccountService } from 'app/core/auth/account.service';
 
 @Component({
   selector: 'jhi-your-generators',
-  templateUrl: './your-generators.component.html'
+  templateUrl: './your-generators.component.html',
 })
 export class YourGeneratorsComponent implements OnInit, OnDestroy {
   generatorIdentities: IGeneratorIdentity[] | null | undefined;
@@ -43,7 +43,7 @@ export class YourGeneratorsComponent implements OnInit, OnDestroy {
     private jhiAlertService: JhiAlertService,
     private eventManager: JhiEventManager,
     private accountService: AccountService,
-    private modalService: NgbModal
+    private modalService: NgbModal,
   ) {}
 
   refresh(): void {
@@ -51,7 +51,7 @@ export class YourGeneratorsComponent implements OnInit, OnDestroy {
       (res: HttpResponse<IGeneratorIdentity[]>) => {
         this.generatorIdentities = res.body;
       },
-      (res: HttpErrorResponse) => this.onError(res.message)
+      (res: HttpErrorResponse) => this.onError(res.message),
     );
   }
 

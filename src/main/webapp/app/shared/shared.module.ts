@@ -33,7 +33,7 @@ import { RouterModule } from '@angular/router';
     LoginModalComponent,
     HasAnyAuthorityDirective,
     JhiGitProviderComponent,
-    JhiGitProviderAlertComponent
+    JhiGitProviderAlertComponent,
   ],
   exports: [
     JhonlineSharedLibsModule,
@@ -42,7 +42,7 @@ import { RouterModule } from '@angular/router';
     LoginModalComponent,
     HasAnyAuthorityDirective,
     JhiGitProviderComponent,
-    JhiGitProviderAlertComponent
-  ]
+    JhiGitProviderAlertComponent,
+  ],
 })
 export class JhonlineSharedModule {}

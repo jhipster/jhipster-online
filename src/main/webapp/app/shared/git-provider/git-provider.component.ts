@@ -25,7 +25,7 @@ import { GitProviderModel } from 'app/core/git/git-provider.model';
 
 @Component({
   selector: 'jhi-git-provider-alert',
-  templateUrl: './git-provider-alert.component.html'
+  templateUrl: './git-provider-alert.component.html',
 })
 export class JhiGitProviderAlertComponent implements OnInit {
   gitConfig: any;
@@ -103,7 +103,7 @@ export class JhiGitProviderAlertComponent implements OnInit {
 
 @Component({
   selector: 'jhi-git-provider',
-  templateUrl: './git-provider.component.html'
+  templateUrl: './git-provider.component.html',
 })
 export class JhiGitProviderComponent implements OnInit {
   @Output() sharedData = new EventEmitter<any>();
@@ -117,7 +117,10 @@ export class JhiGitProviderComponent implements OnInit {
   githubConfigured = false;
   gitlabConfigured = false;
 
-  constructor(private gitConfigurationService: GitConfigurationService, public router: Router) {
+  constructor(
+    private gitConfigurationService: GitConfigurationService,
+    public router: Router,
+  ) {
     this.data = new GitProviderModel(false, false, false, [], [], [], undefined, undefined, undefined);
   }
 
@@ -161,7 +164,7 @@ export class JhiGitProviderComponent implements OnInit {
           this.data = {
             ...this.data,
             selectedGitProvider: this.data.selectedGitProvider,
-            selectedGitCompany: this.data.selectedGitCompany
+            selectedGitCompany: this.data.selectedGitCompany,
           };
           this.emitSharedData();
         } else {
@@ -171,7 +174,7 @@ export class JhiGitProviderComponent implements OnInit {
       },
       () => {
         this.data.gitCompanyListRefresh = false;
-      }
+      },
     );
   }
 
@@ -188,7 +191,7 @@ export class JhiGitProviderComponent implements OnInit {
         },
         () => {
           this.data.gitProjectListRefresh = false;
-        }
+        },
       );
     }
   }
@@ -203,7 +206,7 @@ export class JhiGitProviderComponent implements OnInit {
           ...this.data,
           selectedGitProvider: this.data.selectedGitProvider,
           selectedGitCompany: this.data.selectedGitCompany,
-          selectedGitRepository: this.data.selectedGitRepository
+          selectedGitRepository: this.data.selectedGitRepository,
         };
         this.emitSharedData();
       });

@@ -71,8 +71,7 @@ public class EntityStatsResource {
             throw new BadRequestAlertException("A new entityStats cannot already have an ID", ENTITY_NAME, "idexists");
         }
         EntityStatsDTO result = entityStatsService.save(entityStats);
-        return ResponseEntity
-            .created(new URI("/api/entity-stats/" + result.getId()))
+        return ResponseEntity.created(new URI("/api/entity-stats/" + result.getId()))
             .headers(HeaderUtil.createEntityCreationAlert(applicationName, false, ENTITY_NAME, result.getId().toString()))
             .body(result);
     }
@@ -93,8 +92,7 @@ public class EntityStatsResource {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }
         EntityStatsDTO result = entityStatsService.save(entityStats);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityUpdateAlert(applicationName, false, ENTITY_NAME, entityStats.getId().toString()))
             .body(result);
     }
@@ -136,8 +134,7 @@ public class EntityStatsResource {
     public ResponseEntity<Void> deleteEntityStats(@PathVariable Long id) {
         log.debug("REST request to delete EntityStats : {}", id);
         entityStatsService.delete(id);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityDeletionAlert(applicationName, false, ENTITY_NAME, id.toString()))
             .build();
     }

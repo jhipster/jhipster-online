@@ -74,8 +74,7 @@ public class GeneratorIdentityResource {
             throw new BadRequestAlertException("A new generatorIdentity cannot already have an ID", ENTITY_NAME, "idexists");
         }
         GeneratorIdentityDTO result = generatorIdentityService.save(generatorIdentity);
-        return ResponseEntity
-            .created(new URI("/api/generator-identities/" + result.getId()))
+        return ResponseEntity.created(new URI("/api/generator-identities/" + result.getId()))
             .headers(HeaderUtil.createEntityCreationAlert(applicationName, false, ENTITY_NAME, result.getId().toString()))
             .body(result);
     }
@@ -95,8 +94,7 @@ public class GeneratorIdentityResource {
             throw new BadRequestAlertException("Invalid id", ENTITY_NAME, "idnull");
         }
         GeneratorIdentityDTO result = generatorIdentityService.save(generatorIdentity);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityUpdateAlert(applicationName, false, ENTITY_NAME, generatorIdentity.getId().toString()))
             .body(result);
     }
@@ -135,8 +133,7 @@ public class GeneratorIdentityResource {
     public ResponseEntity<Void> deleteGeneratorIdentity(@PathVariable Long id) {
         log.debug("REST request to delete GeneratorIdentity : {}", id);
         generatorIdentityService.delete(id);
-        return ResponseEntity
-            .ok()
+        return ResponseEntity.ok()
             .headers(HeaderUtil.createEntityDeletionAlert(applicationName, false, ENTITY_NAME, id.toString()))
             .build();
     }

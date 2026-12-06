@@ -26,7 +26,7 @@ export const GITHUB_CALLBACK_ROUTE: Route = {
   component: CallbackComponent,
   data: {
     authorities: ['ROLE_USER'],
-    pageTitle: 'Git provider configuration'
+    pageTitle: 'Git provider configuration',
   },
-  canActivate: [UserRouteAccessService]
+  canActivate: [UserRouteAccessService],
 };

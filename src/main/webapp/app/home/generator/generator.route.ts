@@ -27,8 +27,8 @@ export const GENERATOR_ROUTE: Route = {
   component: GeneratorComponent,
   data: {
     authorities: ['ROLE_USER'],
-    pageTitle: 'Generate a new application'
-  }
+    pageTitle: 'Generate a new application',
+  },
 };
 
 export const GENERATOR_OUTPUT_ROUTE: Route = {
@@ -36,8 +36,8 @@ export const GENERATOR_OUTPUT_ROUTE: Route = {
   component: GeneratorOutputDialogComponent,
   data: {
     authorities: ['ROLE_USER'],
-    pageTitle: 'Generating an application'
+    pageTitle: 'Generating an application',
   },
   canActivate: [UserRouteAccessService],
-  outlet: 'popup'
+  outlet: 'popup',
 };

@@ -25,7 +25,7 @@ import { UserService } from 'app/core/user/user.service';
 
 @Component({
   selector: 'jhi-user-mgmt-update',
-  templateUrl: './user-management-update.component.html'
+  templateUrl: './user-management-update.component.html',
 })
 export class UserManagementUpdateComponent implements OnInit {
   user!: User;
@@ -40,10 +40,14 @@ export class UserManagementUpdateComponent implements OnInit {
     email: ['', [Validators.minLength(5), Validators.maxLength(254), Validators.email]],
     activated: [],
     langKey: [],
-    authorities: []
+    authorities: [],
   });
 
-  constructor(private userService: UserService, private route: ActivatedRoute, private fb: UntypedFormBuilder) {}
+  constructor(
+    private userService: UserService,
+    private route: ActivatedRoute,
+    private fb: UntypedFormBuilder,
+  ) {}
 
   ngOnInit(): void {
     this.route.data.subscribe(({ user }) => {
@@ -70,13 +74,13 @@ export class UserManagementUpdateComponent implements OnInit {
     if (this.user.id !== undefined) {
       this.userService.update(this.user).subscribe(
         () => this.onSaveSuccess(),
-        () => this.onSaveError()
+        () => this.onSaveError(),
       );
     } else {
       this.user.langKey = 'en';
       this.userService.create(this.user).subscribe(
         () => this.onSaveSuccess(),
-        () => this.onSaveError()
+        () => this.onSaveError(),
       );
     }
   }
@@ -90,7 +94,7 @@ export class UserManagementUpdateComponent implements OnInit {
       email: user.email,
       activated: user.activated,
       langKey: user.langKey,
-      authorities: user.authorities
+      authorities: user.authorities,
     });
   }
 

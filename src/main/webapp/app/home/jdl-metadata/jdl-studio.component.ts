@@ -31,14 +31,18 @@ import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'jhi-jdl-studio-delete',
-  templateUrl: './jdl-studio-delete.component.html'
+  templateUrl: './jdl-studio-delete.component.html',
 })
 export class DeleteJdlStudioComponent implements OnInit, OnDestroy {
   jdlModelName: string | undefined = '';
   jdlId = '';
   private subscription: Subscription | undefined;
 
-  constructor(private jdlMetadataService: JdlMetadataService, private route: ActivatedRoute, private router: Router) {}
+  constructor(
+    private jdlMetadataService: JdlMetadataService,
+    private route: ActivatedRoute,
+    private router: Router,
+  ) {}
 
   ngOnInit(): void {
     this.subscription = this.route.params.subscribe(params => {
@@ -48,7 +52,7 @@ export class DeleteJdlStudioComponent implements OnInit, OnDestroy {
           this.jdlModelName = jdlMetadata.name;
         },
         // eslint-disable-next-line no-console
-        (res: any) => console.log(res)
+        (res: any) => console.log(res),
       );
     });
   }
@@ -62,7 +66,7 @@ export class DeleteJdlStudioComponent implements OnInit, OnDestroy {
         // eslint-disable-next-line no-console
         console.log(error);
         this.router.navigate(['/design-entities']);
-      }
+      },
     );
   }
 
@@ -73,7 +77,7 @@ export class DeleteJdlStudioComponent implements OnInit, OnDestroy {
 
 @Component({
   selector: 'jhi-jdl-studio-apply',
-  templateUrl: './jdl-studio-apply.component.html'
+  templateUrl: './jdl-studio-apply.component.html',
 })
 export class ApplyJdlStudioComponent implements OnInit, OnDestroy {
   private subscription: Subscription | undefined;
@@ -100,7 +104,7 @@ export class ApplyJdlStudioComponent implements OnInit, OnDestroy {
     private jdlMetadataService: JdlMetadataService,
     private route: ActivatedRoute,
     private gitConfigurationService: GitConfigurationService,
-    private jdlService: JdlService
+    private jdlService: JdlService,
   ) {
     this.gitConfig = this.gitConfigurationService.gitConfig;
     this.gitlabConfigured = this.gitConfig.gitlabConfigured ?? false;
@@ -121,7 +125,7 @@ export class ApplyJdlStudioComponent implements OnInit, OnDestroy {
           this.jdlModelName = jdlMetadata.name;
         },
         // eslint-disable-next-line no-console
-        (res: any) => console.log(res)
+        (res: any) => console.log(res),
       );
     });
   }
@@ -145,7 +149,7 @@ export class ApplyJdlStudioComponent implements OnInit, OnDestroy {
           console.log('Error applying the JDL Model.');
           // eslint-disable-next-line no-console
           console.log(err);
-        }
+        },
       );
     }
   }

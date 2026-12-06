@@ -25,10 +25,10 @@ export const auditsRoute: Route = {
   path: '',
   component: AuditsComponent,
   resolve: {
-    pagingParams: JhiResolvePagingParams
+    pagingParams: JhiResolvePagingParams,
   },
   data: {
     pageTitle: 'Audits',
-    defaultSort: 'auditEventDate,desc'
-  }
+    defaultSort: 'auditEventDate,desc',
+  },
 };

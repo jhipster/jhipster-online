@@ -31,16 +31,14 @@ describe('Component Tests', () => {
     let fixture: ComponentFixture<UserManagementComponent>;
     let service: UserService;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [UserManagementComponent]
-        })
-          .overrideTemplate(UserManagementComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [UserManagementComponent],
       })
-    );
+        .overrideTemplate(UserManagementComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(UserManagementComponent);
@@ -58,9 +56,9 @@ describe('Component Tests', () => {
             of(
               new HttpResponse({
                 body: [new User(123)],
-                headers
-              })
-            )
+                headers,
+              }),
+            ),
           );
 
           // WHEN
@@ -70,7 +68,7 @@ describe('Component Tests', () => {
           // THEN
           expect(service.query).toHaveBeenCalled();
           expect(comp.users && comp.users[0]).toEqual(jasmine.objectContaining({ id: 123 }));
-        })
+        }),
       ));
     });
 
@@ -85,9 +83,9 @@ describe('Component Tests', () => {
             of(
               new HttpResponse({
                 body: [user],
-                headers
-              })
-            )
+                headers,
+              }),
+            ),
           );
           spyOn(service, 'update').and.returnValue(of(new HttpResponse({ status: 200 })));
 
@@ -99,7 +97,7 @@ describe('Component Tests', () => {
           expect(service.update).toHaveBeenCalledWith({ ...user, activated: true });
           expect(service.query).toHaveBeenCalled();
           expect(comp.users && comp.users[0]).toEqual(jasmine.objectContaining({ id: 123 }));
-        })
+        }),
       ));
     });
   });

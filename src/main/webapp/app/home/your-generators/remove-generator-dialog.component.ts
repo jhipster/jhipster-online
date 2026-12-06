@@ -25,7 +25,7 @@ import { GeneratorIdentityService } from './generator-identity.service';
 
 @Component({
   selector: 'jhi-remove-generator-dialog',
-  templateUrl: './remove-generator-dialog.component.html'
+  templateUrl: './remove-generator-dialog.component.html',
 })
 export class RemoveGeneratorDialogComponent {
   generatorId: string | undefined;
@@ -33,7 +33,7 @@ export class RemoveGeneratorDialogComponent {
   constructor(
     private generatorIdentityService: GeneratorIdentityService,
     private eventManager: JhiEventManager,
-    private activeModal: NgbActiveModal
+    private activeModal: NgbActiveModal,
   ) {}
 
   confirmUnbind(): void {
@@ -41,7 +41,7 @@ export class RemoveGeneratorDialogComponent {
       this.generatorIdentityService.unbind(this.generatorId).subscribe(() => {
         this.eventManager.broadcast({
           name: 'generatorIdentityListModification',
-          content: 'Remove a generatorIdentity'
+          content: 'Remove a generatorIdentity',
         });
         this.activeModal.close();
       });

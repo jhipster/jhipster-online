@@ -66,7 +66,7 @@ public class CiCdResource {
         organizationName = SanitizeInputs.sanitizeInput(organizationName);
         ciCdTool = SanitizeInputs.sanitizeInput(ciCdTool);
         boolean isGitHub = gitProvider.equalsIgnoreCase("github");
-        log.info("Configuring CI: {} on {} {}/{}", ciCdTool, (isGitHub ? "GitHub" : "GitLab"), organizationName, projectName);
+        log.info("Configuring CI: {} on {} {}/{}", ciCdTool, isGitHub ? "GitHub" : "GitLab", organizationName, projectName);
         User user = userService.getUser();
         String ciCdId = "ci-" + System.nanoTime();
 
@@ -76,24 +76,24 @@ public class CiCdResource {
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
         }
         this.logsService.addLog(
-                ciCdId,
-                "Continuous Integration with " +
+            ciCdId,
+            "Continuous Integration with " +
                 StringUtils.capitalize(ciCdTool) +
                 " is going to be applied to " +
                 organizationName +
                 "/" +
                 projectName
-            );
+        );
 
         try {
             this.ciCdService.configureCiCd(
-                    user,
-                    organizationName,
-                    projectName,
-                    integrationTool.get(),
-                    ciCdId,
-                    GitProvider.getGitProviderByValue(gitProvider).orElseThrow(null)
-                );
+                user,
+                organizationName,
+                projectName,
+                integrationTool.get(),
+                ciCdId,
+                GitProvider.getGitProviderByValue(gitProvider).orElseThrow(null)
+            );
         } catch (Exception e) {
             log.error("Error generating application", e);
             this.logsService.addLog(ciCdId, "An error has occurred: " + e.getMessage());
