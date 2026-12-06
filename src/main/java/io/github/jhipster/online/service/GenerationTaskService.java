@@ -163,6 +163,14 @@ public class GenerationTaskService {
         return transactionTemplate.execute(status -> repository.findOneByIdAndUserLogin(id, userLogin));
     }
 
+    /** Whether this task exists and is still queued or running. */
+    public boolean isActive(String id) {
+        return repository
+            .findById(id)
+            .map(task -> !task.getStatus().isFinished())
+            .orElse(false);
+    }
+
     public long countActiveTasks(String userLogin) {
         return repository.countByUserLoginAndStatusInAndCreatedDateAfter(userLogin, ACTIVE, Instant.now().minus(STALE_AFTER));
     }

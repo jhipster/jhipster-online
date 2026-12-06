@@ -80,6 +80,16 @@ public class McpGenerationService {
         this.logsService = logsService;
     }
 
+    /** A refusal whose message is meant for the user: the task result quotes it. */
+    public static class RefusedException extends IllegalArgumentException {
+
+        private static final long serialVersionUID = 1L;
+
+        public RefusedException(String message) {
+            super(message);
+        }
+    }
+
     /** A repository of a Git provider. */
     public record Repository(GitProvider provider, String organization, String name) {
         public String label() {
@@ -190,12 +200,12 @@ public class McpGenerationService {
         Git git = gitService.cloneShallow(user, dir, repository.organization(), repository.name(), repository.provider());
         if (!new File(dir, ".yo-rc.json").isFile()) {
             git.close();
-            throw new IllegalArgumentException(repository.label() + " is not a JHipster application: it has no .yo-rc.json at its root.");
+            throw new RefusedException(repository.label() + " is not a JHipster application: it has no .yo-rc.json at its root.");
         }
         if (new File(dir, "node_modules").exists()) {
             // The generator must never load code from the repository.
             git.close();
-            throw new IllegalArgumentException(repository.label() + " commits a node_modules folder, which JHipster Online does not run.");
+            throw new RefusedException(repository.label() + " commits a node_modules folder, which JHipster Online does not run.");
         }
         return git;
     }
@@ -212,7 +222,7 @@ public class McpGenerationService {
     ) throws Exception {
         gitService.addAllFilesToRepository(git, dir);
         if (git.status().call().isClean()) {
-            throw new IllegalArgumentException("The generator changed nothing in " + repository.label() + ": no pull request to open.");
+            throw new RefusedException("The generator changed nothing in " + repository.label() + ": no pull request to open.");
         }
         gitService.commit(git, dir, title);
         logsService.addLog(taskId, "Pushing the branch " + branch);

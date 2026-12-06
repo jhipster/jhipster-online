@@ -393,23 +393,30 @@ public class JHipsterService {
         processBuilder.environment().putIfAbsent("NODE_OPTIONS", NODE_MAX_HEAP + maxHeapMb);
         // Node.js repeats a warning about each permission flag in every process: noise in the user's log.
         processBuilder.environment().putIfAbsent("NODE_NO_WARNINGS", "1");
+        // A generator that asks a question fails at once instead of waiting for the timeout.
+        processBuilder.environment().put("CI", "true");
         Process p = processBuilder.start();
+        p.getOutputStream().close();
 
         java.util.concurrent.atomic.AtomicBoolean timedOut = new java.util.concurrent.atomic.AtomicBoolean();
-        taskExecutor.execute(() -> {
-            try {
-                // Only a process still running is killed: destroying one that has exited closes its output
-                // stream while the lines it printed last are still being read.
-                if (!p.waitFor(timeout, TimeUnit.SECONDS)) {
-                    timedOut.set(true);
-                    p.descendants().forEach(ProcessHandle::destroyForcibly);
-                    p.destroyForcibly();
+        // Its own thread: on the shared async executor, the watchdog could wait in the queue behind other jobs
+        // while the generator runs with no time limit.
+        Thread.ofVirtual()
+            .name("generator-watchdog-" + generationId)
+            .start(() -> {
+                try {
+                    // Only a process still running is killed: destroying one that has exited closes its output
+                    // stream while the lines it printed last are still being read.
+                    if (!p.waitFor(timeout, TimeUnit.SECONDS)) {
+                        timedOut.set(true);
+                        p.descendants().forEach(ProcessHandle::destroyForcibly);
+                        p.destroyForcibly();
+                    }
+                } catch (InterruptedException e) {
+                    log.error("Unable to execute process successfully.", e);
+                    Thread.currentThread().interrupt();
                 }
-            } catch (InterruptedException e) {
-                log.error("Unable to execute process successfully.", e);
-                Thread.currentThread().interrupt();
-            }
-        });
+            });
 
         BufferedReader input = new BufferedReader(new InputStreamReader(p.getInputStream()));
         String line;

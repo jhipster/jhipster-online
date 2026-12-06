@@ -63,7 +63,7 @@ On failure, read the first `ERROR!` line of the task log, fix the JDL, validate 
 
 ## 4. Report
 
-Tell the user what was generated (stack, entities) and where: the repository URL, or the download link. The link is valid for 10 minutes and anyone who has it can download the code, so give it to the user only and never post it anywhere else. Then the commands to try it on their machine:
+Tell the user what was generated (stack, entities) and where: the repository URL, or the download link. The link is valid for a few minutes (`expiresAt` says until when) and anyone who has it can download the code, so give it to the user only and never post it anywhere else. Then the commands to try it on their machine:
 
 - backend and frontend in dev mode: `./mvnw` (or `./gradlew`), then `./npmw start` for the frontend live reload;
 - tests: `./mvnw verify` (or `./gradlew test integrationTest`), `./npmw test`.

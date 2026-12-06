@@ -176,7 +176,11 @@ public class McpGenerationTools implements McpToolProvider {
 
     @PreDestroy
     void shutdown() {
-        executor.shutdownNow();
+        for (Runnable pending : executor.shutdownNow()) {
+            if (pending instanceof TaskRun run) {
+                fail(run.id(), run.tool(), "The server stopped before the task ran. Start it again.");
+            }
+        }
     }
 
     @Override
@@ -227,7 +231,9 @@ public class McpGenerationTools implements McpToolProvider {
                 McpReadTools.generatorVersion() +
                 ") from JDL with exactly one application block, or from a .yo-rc.json, into a new GitHub or GitLab " +
                 "repository or a download. Deployment blocks are ignored. Returns a task at once: call get_task until it ends. " +
-                "Its result holds repositoryUrl, or downloadUrl and expiresAt: the link is valid 10 minutes and anyone who has " +
+                "Its result holds repositoryUrl, or downloadUrl and expiresAt: the link is valid " +
+                applicationProperties.getMcp().getDownloadTimeToLive().toMinutes() +
+                " minutes and anyone who has " +
                 "it can download the code, so give it to the user only. Validate the JDL with validate_jdl and get the user's " +
                 "go-ahead first: a repository target creates a repository in their account.",
             object(
@@ -552,29 +558,50 @@ public class McpGenerationTools implements McpToolProvider {
         Map<String, Object> run() throws Exception;
     }
 
+    /** The work of one task on the pool; it always ends the task, whatever it throws. */
+    private record TaskRun(String id, String tool, Set<String> secrets, Work work, McpGenerationTools tools) implements Runnable {
+        @Override
+        public void run() {
+            try {
+                tools.generationTaskService.markRunning(id);
+                tools.generationTaskService.markSucceeded(id, work.run());
+            } catch (Throwable e) {
+                String message = redact(failureMessage(tool, e), secrets);
+                if (e instanceof McpGenerationService.RefusedException) {
+                    log.info("MCP task {} ({}) refused: {}", id, tool, message);
+                } else {
+                    log.warn("MCP task {} ({}) failed: {}", id, tool, message, e);
+                }
+                tools.fail(id, tool, message);
+                if (e instanceof Error error && !(e instanceof StackOverflowError)) {
+                    throw error;
+                }
+            }
+        }
+    }
+
+    private void fail(String id, String tool, String message) {
+        try {
+            logsService.addLog(id, "Failed: " + message);
+            generationTaskService.markFailed(id, Map.of("error", message));
+        } catch (RuntimeException e) {
+            log.error("Could not mark MCP task {} ({}) as failed", id, tool, e);
+        }
+    }
+
     /** Runs the work of a reserved task on the pool, recording its outcome. */
     private void start(String id, String tool, Set<String> secrets, Work work) {
         try {
-            executor.execute(() -> {
-                generationTaskService.markRunning(id);
-                try {
-                    generationTaskService.markSucceeded(id, work.run());
-                } catch (Exception e) {
-                    String message = redact(failureMessage(tool, e), secrets);
-                    log.info("MCP task {} ({}) failed: {}", id, tool, message, e instanceof IllegalArgumentException ? null : e);
-                    logsService.addLog(id, "Failed: " + message);
-                    generationTaskService.markFailed(id, Map.of("error", message));
-                }
-            });
+            executor.execute(new TaskRun(id, tool, secrets, work, this));
         } catch (RejectedExecutionException e) {
-            generationTaskService.markFailed(id, Map.of("error", "The server is busy. Retry in a few minutes."));
+            fail(id, tool, "The server is busy. Retry in a few minutes.");
             throw new IllegalArgumentException("The server is busy. Retry in a few minutes.");
         }
     }
 
     /** What the task result says about a failure: the cause when it is ours or the Git provider's, otherwise a generic line. */
-    static String failureMessage(String tool, Exception e) {
-        if (e instanceof IllegalArgumentException) {
+    static String failureMessage(String tool, Throwable e) {
+        if (e instanceof McpGenerationService.RefusedException) {
             return e.getMessage();
         }
         if (e instanceof GeneratorBusyException) {

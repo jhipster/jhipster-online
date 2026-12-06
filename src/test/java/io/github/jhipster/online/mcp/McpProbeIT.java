@@ -280,7 +280,7 @@ class McpProbeIT {
             JsonNode body = JSON.readTree(init.body());
             assertThat(body.path("result").path("protocolVersion").asString()).as(version).isEqualTo(version);
             HttpResponse<String> list = post(token, version, request("tools/list", Map.of()), Map.of());
-            assertThat(JSON.readTree(list.body()).path("result").path("tools").size()).as(version).isEqualTo(7);
+            assertThat(JSON.readTree(list.body()).path("result").path("tools").size()).as(version).isEqualTo(10);
         }
     }
 
