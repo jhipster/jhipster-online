@@ -18,6 +18,7 @@
  */
 package io.github.jhipster.online.config;
 
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -38,6 +39,8 @@ public class ApplicationProperties {
     private final Mail mail = new Mail();
 
     private final Liquibase liquibase = new Liquibase();
+
+    private final Mcp mcp = new Mcp();
 
     private String tmpFolder = System.getProperty("java.io.tmpdir");
 
@@ -63,6 +66,10 @@ public class ApplicationProperties {
 
     public Gitlab getGitlab() {
         return gitlab;
+    }
+
+    public Mcp getMcp() {
+        return mcp;
     }
 
     public Liquibase getLiquibase() {
@@ -242,6 +249,218 @@ public class ApplicationProperties {
 
         public void setAsyncStart(Boolean asyncStart) {
             this.asyncStart = asyncStart;
+        }
+    }
+
+    /**
+     * The MCP endpoint and the OAuth 2.1 authorization server that issues its access tokens.
+     */
+    public static class Mcp {
+
+        /** Issuer of the authorization server: the public base URL of JHipster Online, without a trailing slash. */
+        private String issuer = "http://localhost:8080";
+
+        /** Path of the MCP endpoint; its canonical URI (issuer + path) is the only accepted token audience. */
+        private String path = "/mcp";
+
+        /**
+         * PKCS#8 PEM RSA private key that signs the MCP access tokens. Must be the same on every instance. When empty,
+         * a key is generated at startup, so tokens do not survive a restart: development only.
+         */
+        private String signingKey;
+
+        private Duration accessTokenTimeToLive = Duration.ofHours(1);
+
+        private Duration refreshTokenTimeToLive = Duration.ofDays(30);
+
+        private final ClientMetadata clientMetadata = new ClientMetadata();
+
+        private final RateLimits rateLimits = new RateLimits();
+
+        public String getIssuer() {
+            return issuer;
+        }
+
+        public void setIssuer(String issuer) {
+            this.issuer = issuer;
+        }
+
+        public String getPath() {
+            return path;
+        }
+
+        public void setPath(String path) {
+            this.path = path;
+        }
+
+        /** The canonical URI of the MCP endpoint (RFC 8707 resource, token audience). */
+        public String getResource() {
+            return issuer + path;
+        }
+
+        public String getSigningKey() {
+            return signingKey;
+        }
+
+        public void setSigningKey(String signingKey) {
+            this.signingKey = signingKey;
+        }
+
+        public Duration getAccessTokenTimeToLive() {
+            return accessTokenTimeToLive;
+        }
+
+        public void setAccessTokenTimeToLive(Duration accessTokenTimeToLive) {
+            this.accessTokenTimeToLive = accessTokenTimeToLive;
+        }
+
+        public Duration getRefreshTokenTimeToLive() {
+            return refreshTokenTimeToLive;
+        }
+
+        public void setRefreshTokenTimeToLive(Duration refreshTokenTimeToLive) {
+            this.refreshTokenTimeToLive = refreshTokenTimeToLive;
+        }
+
+        public ClientMetadata getClientMetadata() {
+            return clientMetadata;
+        }
+
+        public RateLimits getRateLimits() {
+            return rateLimits;
+        }
+
+        /** Client ID Metadata Documents: clients whose client_id is the HTTPS URL of their metadata. */
+        public static class ClientMetadata {
+
+            private boolean enabled = true;
+
+            /** Allow http:// and private addresses for metadata URLs. Tests only. */
+            private boolean allowInsecure = false;
+
+            private Duration timeout = Duration.ofSeconds(5);
+
+            private int maxBytes = 64 * 1024;
+
+            private Duration cacheTimeToLive = Duration.ofHours(1);
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public void setEnabled(boolean enabled) {
+                this.enabled = enabled;
+            }
+
+            public boolean isAllowInsecure() {
+                return allowInsecure;
+            }
+
+            public void setAllowInsecure(boolean allowInsecure) {
+                this.allowInsecure = allowInsecure;
+            }
+
+            public Duration getTimeout() {
+                return timeout;
+            }
+
+            public void setTimeout(Duration timeout) {
+                this.timeout = timeout;
+            }
+
+            public int getMaxBytes() {
+                return maxBytes;
+            }
+
+            public void setMaxBytes(int maxBytes) {
+                this.maxBytes = maxBytes;
+            }
+
+            public Duration getCacheTimeToLive() {
+                return cacheTimeToLive;
+            }
+
+            public void setCacheTimeToLive(Duration cacheTimeToLive) {
+                this.cacheTimeToLive = cacheTimeToLive;
+            }
+        }
+
+        /** Per-user and per-IP limits; see RateLimitService. */
+        public static class RateLimits {
+
+            private boolean enabled = true;
+
+            /** MCP requests per user and minute. */
+            private int mcpRequestsPerMinute = 120;
+
+            /** Uncached generator calls (validate_jdl, describe_options) per user and minute. */
+            private int generatorCallsPerMinute = 20;
+
+            /** Long tasks per user: running at once, per hour, per day. */
+            private int runningTasks = 1;
+
+            private int tasksPerHour = 10;
+
+            private int tasksPerDay = 30;
+
+            /** Requests to the authorization endpoints (login, authorize, token, register) per IP and minute. */
+            private int authorizationRequestsPerMinute = 30;
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public void setEnabled(boolean enabled) {
+                this.enabled = enabled;
+            }
+
+            public int getMcpRequestsPerMinute() {
+                return mcpRequestsPerMinute;
+            }
+
+            public void setMcpRequestsPerMinute(int mcpRequestsPerMinute) {
+                this.mcpRequestsPerMinute = mcpRequestsPerMinute;
+            }
+
+            public int getGeneratorCallsPerMinute() {
+                return generatorCallsPerMinute;
+            }
+
+            public void setGeneratorCallsPerMinute(int generatorCallsPerMinute) {
+                this.generatorCallsPerMinute = generatorCallsPerMinute;
+            }
+
+            public int getRunningTasks() {
+                return runningTasks;
+            }
+
+            public void setRunningTasks(int runningTasks) {
+                this.runningTasks = runningTasks;
+            }
+
+            public int getTasksPerHour() {
+                return tasksPerHour;
+            }
+
+            public void setTasksPerHour(int tasksPerHour) {
+                this.tasksPerHour = tasksPerHour;
+            }
+
+            public int getTasksPerDay() {
+                return tasksPerDay;
+            }
+
+            public void setTasksPerDay(int tasksPerDay) {
+                this.tasksPerDay = tasksPerDay;
+            }
+
+            public int getAuthorizationRequestsPerMinute() {
+                return authorizationRequestsPerMinute;
+            }
+
+            public void setAuthorizationRequestsPerMinute(int authorizationRequestsPerMinute) {
+                this.authorizationRequestsPerMinute = authorizationRequestsPerMinute;
+            }
         }
     }
 }
