@@ -1,0 +1,52 @@
+# Database migrations for model changes
+
+JHipster SQL applications manage the schema with Liquibase. Every changelog listed in `src/main/resources/config/liquibase/master.xml` runs once per database, and Liquibase stores a checksum of each changeset it ran. That decides what a model change needs.
+
+Checked with generator-jhipster 9.5.0.
+
+## Two modes
+
+**`incrementalChangelog` off (the default).** JHipster rewrites the entity's initial changelog, `<date>_added_entity_<Name>.xml`, to describe the new shape of the table. A new, empty database is fine. A database that already ran the old version fails at startup with a checksum error, because a changeset it ran has changed. This mode suits a project that has not gone to production and whose developers recreate their database.
+
+**`incrementalChangelog` on.** JHipster leaves the existing changelogs alone and adds new ones for the difference:
+
+| Change in JDL                        | New changelog(s)                                                                                                                              |
+| :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| add a field                          | `<date>_updated_entity_<Name>.xml` with `addColumn`, plus `<date>_updated_entity_migrate_<Name>.xml` loading fake data in the `faker` context |
+| make a field `required` (or add one) | also `<date>_updated_entity_constraints_<Name>.xml` with `addNotNullConstraint`                                                               |
+| remove a field                       | `<date>_updated_entity_<Name>.xml` with `dropColumn`                                                                                          |
+| add or remove a relationship         | the same files, with the foreign key column and constraint                                                                                    |
+
+New changelogs are added to `master.xml`. The plugin's `apply` command runs one full `jhipster jdl` when the project sets this option, so that JHipster can compute the difference.
+
+To switch a project to incremental changelogs, set it in the application block of the model JDL (`incrementalChangelog true` in `config { }`) and apply that JDL in full, or run `jhipster --incremental-changelog --force` and review the diff. Ask the user first: it changes how every later model change is migrated.
+
+## What to check in a generated migration
+
+The generated changesets describe the target schema, not the data already in the table. Read each new changeset and tell the user when one will fail or lose data on a populated database:
+
+- **A new required column**: `addColumn` then `addNotNullConstraint` with no default fails if the table has rows. Add `defaultNullValue="…"` to `addNotNullConstraint` (it fills existing NULLs first), or an `update` changeset between the two. Ask the user for the value.
+- **A removed field or relationship**: `dropColumn` deletes the data. Confirm with the user, or move the data first in a changeset that runs before it.
+- **A rename**: JDL sees a removal and an addition, so the generated changesets drop the old column and add an empty new one. Replace them with a `renameColumn` (or `renameTable`) changeset, written by hand.
+- **A type change**: write a `modifyDataType` changeset, with a conversion step if the values don't convert directly.
+- **A new unique constraint**: fails if existing rows hold duplicates. Tell the user how to check for them.
+
+Hand-written changesets go in a new file under `src/main/resources/config/liquibase/changelog/`, named with a later timestamp, and listed at the end of `master.xml`, just before the `jhipster-needle-liquibase-add-incremental-changelog` comment, so that it runs after the changelogs it builds on. Never edit a changeset that has already run on a shared database: add a new one.
+
+## With `incrementalChangelog` off and data to keep
+
+When the user has a database with data but the project doesn't use incremental changelogs:
+
+1. apply the change as usual, which rewrites `<date>_added_entity_<Name>.xml`;
+2. restore that file from git (`git checkout -- <file>`) so that its checksum is unchanged;
+3. write a new changelog with the difference, following the table and checks above, and list it in `master.xml`.
+
+Or suggest turning `incrementalChangelog` on before the change.
+
+## Fake data
+
+Changesets with `context="faker"` load the CSV files in `config/liquibase/fake-data/`. The `dev` profile runs that context; `prod` doesn't. Keep those files in step with required columns, or the dev database fails to start.
+
+## Other databases
+
+MongoDB, Cassandra, Neo4j and Couchbase projects have no Liquibase changelogs for entities. A model change there needs a data migration only if existing documents must change shape; tell the user, since JHipster generates none.

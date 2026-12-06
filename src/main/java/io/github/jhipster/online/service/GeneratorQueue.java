@@ -60,6 +60,14 @@ public class GeneratorQueue {
      * @throws GeneratorBusyException when the queue is full or the wait times out.
      */
     public Permit acquire(java.util.function.IntConsumer onWait) throws GeneratorBusyException {
+        return acquire(onWait, timeoutSeconds);
+    }
+
+    /**
+     * Same as {@link #acquire(java.util.function.IntConsumer)}, with its own wait limit, for callers
+     * that answer synchronously and cannot wait for the whole queue.
+     */
+    public Permit acquire(java.util.function.IntConsumer onWait, long waitSeconds) throws GeneratorBusyException {
         try {
             // The timed form respects fairness: it does not overtake the generations already waiting.
             if (slots.tryAcquire(0, TimeUnit.SECONDS)) {
@@ -75,7 +83,7 @@ public class GeneratorQueue {
                 throw new GeneratorBusyException("The generator is busy, please retry later");
             }
             onWait.accept(ahead);
-            if (!slots.tryAcquire(timeoutSeconds, TimeUnit.SECONDS)) {
+            if (!slots.tryAcquire(Math.min(waitSeconds, timeoutSeconds), TimeUnit.SECONDS)) {
                 throw new GeneratorBusyException("Timed out waiting for a free generator, please retry later");
             }
             return new Permit();

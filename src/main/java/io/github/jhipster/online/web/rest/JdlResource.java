@@ -99,13 +99,7 @@ public class JdlResource {
         ) throw new IllegalArgumentException(
             "Provided user input is not valid: vm.name: " + vm.getName() + "vm.content: " + vm.getContent()
         );
-        JdlMetadata jdlMetadata = new JdlMetadata();
-        if (vm.getName() == null || vm.getName().equals("")) {
-            jdlMetadata.setName("New JDL Model");
-        } else {
-            jdlMetadata.setName(vm.getName());
-        }
-        jdlMetadataService.create(jdlMetadata, vm.getContent());
+        JdlMetadata jdlMetadata = jdlMetadataService.createJdl(vm.getName(), vm.getContent());
         return ResponseEntity
             .created(new URI("/api/jdl/" + jdlMetadata.getId())) //NOSONAR
             .body(jdlMetadata);

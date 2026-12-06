@@ -496,7 +496,16 @@ public class McpSecurityConfiguration {
         configuration.addAllowedOriginPattern("*");
         configuration.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(
-            List.of("Authorization", "Content-Type", "Accept", "Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-ID")
+            List.of(
+                "Authorization",
+                "Content-Type",
+                "Accept",
+                "Mcp-Session-Id",
+                "Mcp-Protocol-Version",
+                "Mcp-Method",
+                "Mcp-Name",
+                "Last-Event-ID"
+            )
         );
         configuration.setExposedHeaders(List.of("WWW-Authenticate", "Mcp-Session-Id", "Retry-After"));
         configuration.setAllowCredentials(false);

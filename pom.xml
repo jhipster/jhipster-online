@@ -22,7 +22,7 @@
             Build properties
             The spring-boot version should match the one managed by https://mvnrepository.com/artifact/tech.jhipster/jhipster-dependencies/${jhipster-dependencies.version}
         -->
-        <maven.version>3.2.5</maven.version>
+        <maven.version>3.9.0</maven.version>
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
@@ -70,6 +70,7 @@
         <logstash-logback-encoder.version>9.0</logstash-logback-encoder.version>
         <guava.version>33.7.1-jre</guava.version>
         <bucket4j.version>8.23.0</bucket4j.version>
+        <mcp-sdk.version>2.2.0</mcp-sdk.version>
         <mysql-socket-factory.version>1.31.2</mysql-socket-factory.version>
         <profile.swagger/>
         <tomcat.version>11.0.29</tomcat.version>
@@ -339,6 +340,11 @@
             <groupId>com.bucket4j</groupId>
             <artifactId>bucket4j_jdk17-core</artifactId>
             <version>${bucket4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp</artifactId>
+            <version>${mcp-sdk.version}</version>
         </dependency>
     </dependencies>
 
