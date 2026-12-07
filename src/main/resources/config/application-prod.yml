@@ -154,3 +154,6 @@ application:
     generation-enabled: ${MCP_GENERATION_ENABLED:false}
     # HMAC key of the 10-minute download links of generated applications; the same on every instance
     download-key: ${MCP_DOWNLOAD_KEY:}
+    docs:
+      # search_docs indexes the documentation site's sitemap at startup and every 24 hours
+      enabled: ${MCP_DOCS_ENABLED:true}
