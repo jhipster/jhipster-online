@@ -534,7 +534,13 @@ public class McpSecurityConfiguration {
      * the transport's Origin check. Its protected resource metadata stays readable from any origin.
      */
     private CorsConfigurationSource mcpCorsConfigurationSource(String path) {
-        CorsConfiguration mcp = corsConfiguration();
+        // Scheme and host are case-insensitive: match in lower case, also against the port-wildcard patterns.
+        CorsConfiguration mcp = new CorsConfiguration(corsConfiguration()) {
+            @Override
+            public String checkOrigin(String origin) {
+                return origin != null && super.checkOrigin(origin.toLowerCase(java.util.Locale.ROOT)) != null ? origin : null;
+            }
+        };
         mcp.setAllowedOriginPatterns(null);
         mcp.setAllowedOrigins(null);
         for (String origin : properties.mcpAllowedOrigins()) {

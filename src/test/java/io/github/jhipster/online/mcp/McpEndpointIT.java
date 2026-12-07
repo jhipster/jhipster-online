@@ -178,6 +178,9 @@ class McpEndpointIT {
         // Scheme and host are case-insensitive, with or without a token
         assertThat(post(token, LEGACY, body, Map.of("Origin", "HTTPS://Allowed.Example")).statusCode()).isEqualTo(200);
         assertThat(post(null, LEGACY, body, Map.of("Origin", "HTTPS://Allowed.Example")).statusCode()).isEqualTo(401);
+        assertThat(post(token, LEGACY, body, Map.of("Origin", "HTTP://LOCALHOST")).statusCode()).isEqualTo(200);
+        assertThat(post(token, LEGACY, body, Map.of("Origin", "HTTP://127.0.0.1:5173")).statusCode()).isEqualTo(200);
+        assertThat(post(null, LEGACY, body, Map.of("Origin", "http://127.0.0.2:5173")).statusCode()).isEqualTo(403);
         assertThat(post(token, LEGACY, body, Map.of("Origin", "http://127.0.0.1:5173")).statusCode()).isEqualTo(200);
         // Any other origin is refused, with or without a token, in both generations
         assertThat(post(token, LEGACY, body, Map.of("Origin", "https://evil.example")).statusCode()).isEqualTo(403);
