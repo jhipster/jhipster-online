@@ -69,14 +69,29 @@ public class GeneratorService {
         this.logsService = logsService;
     }
 
-    public String generateZippedApplication(String applicationId, String applicationConfiguration) throws IOException {
+    /**
+     * Generates the application, zips it and returns the zip, for the website's download. The task of this flow ends
+     * here, and the generated folder and zip are deleted once read.
+     */
+    public byte[] generateZippedApplication(String applicationId, String applicationConfiguration) throws IOException {
         StopWatch watch = new StopWatch();
         watch.start();
-        File workingDir = generateApplication(applicationId, applicationConfiguration);
-        this.zipResult(workingDir);
-        watch.stop();
-        log.info("Zipped application generated in {} ms", watch.getTotalTimeMillis());
-        return workingDir + ".zip";
+        File workingDir = workingDir(applicationId);
+        File zip = new File(workingDir + ".zip");
+        boolean succeeded = false;
+        try {
+            generateApplication(applicationId, applicationConfiguration);
+            ZipUtil.pack(workingDir, zip);
+            byte[] content = FileUtils.readFileToByteArray(zip);
+            succeeded = true;
+            watch.stop();
+            log.info("Zipped application generated in {} ms", watch.getTotalTimeMillis());
+            return content;
+        } finally {
+            this.logsService.addLog(applicationId, succeeded ? LogsService.GENERATION_FINISHED : LogsService.GENERATION_FAILED);
+            FileUtils.deleteQuietly(workingDir);
+            FileUtils.deleteQuietly(zip);
+        }
     }
 
     public void generateGitApplication(
@@ -94,10 +109,14 @@ public class GeneratorService {
         this.gitService.cleanUpDirectory(workingDir);
     }
 
-    private File generateApplication(String applicationId, String applicationConfiguration) throws IOException {
+    private File workingDir(String applicationId) {
         final String fromConfig = applicationProperties.getTmpFolder();
         final String tempDir = StringUtils.isBlank(fromConfig) ? OS_TEMP_DIR : fromConfig;
-        final File workingDir = new File(String.join(FILE_SEPARATOR, tempDir, JHIPSTER, APPLICATIONS, applicationId));
+        return new File(String.join(FILE_SEPARATOR, tempDir, JHIPSTER, APPLICATIONS, applicationId));
+    }
+
+    private File generateApplication(String applicationId, String applicationConfiguration) throws IOException {
+        final File workingDir = workingDir(applicationId);
         FileUtils.forceMkdir(workingDir);
         this.generateYoRc(applicationId, workingDir, applicationConfiguration);
         log.info(".yo-rc.json created");
@@ -112,9 +131,5 @@ public class GeneratorService {
         PrintWriter writer = new PrintWriter(workingDir + "/.yo-rc.json", StandardCharsets.UTF_8);
         writer.print(applicationConfiguration);
         writer.close();
-    }
-
-    private void zipResult(File workingDir) {
-        ZipUtil.pack(workingDir, new File(workingDir + ".zip"));
     }
 }
