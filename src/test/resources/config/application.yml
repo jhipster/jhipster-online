@@ -132,3 +132,5 @@ application:
       enabled: false
     client-metadata:
       allow-insecure: true
+    docs:
+      enabled: false

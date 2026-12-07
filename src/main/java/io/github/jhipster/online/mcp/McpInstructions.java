@@ -39,6 +39,7 @@ final class McpInstructions {
     - list_git_repositories shows the GitHub and GitLab organizations and repositories the user linked.
     - create_app, apply_jdl_to_repo and add_ci_cd (when this server offers them) run the generator and return a task at once: poll get_task until its status is final. Changes to an existing repository arrive as a pull or merge request against its default branch.
     - show_jdl_diagram draws a JDL's entities and relationships when the user wants to see or review a model (a diagram in hosts with MCP Apps, Mermaid text otherwise).
+    - search_docs searches the JHipster documentation (jhipster.tech) and returns sections with links to cite.
     - upgrade_advisor reads an existing app's .yo-rc.json and package.json and lists the steps to upgrade it; the user runs them on their machine.
     - A download link from create_app is valid a few minutes and works for anyone who has it: give it to the user only.
 

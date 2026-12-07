@@ -73,10 +73,45 @@ class McpEndpointIT {
 
     private static final String ALL_SCOPES = "jdl:read jdl:write git:read git:write app:generate";
 
+    /** A stand-in for the documentation site that search_docs indexes. */
+    private static final com.sun.net.httpserver.HttpServer DOCS_SITE = docsSite();
+
     @DynamicPropertySource
     static void generator(DynamicPropertyRegistry registry) {
         if (JHIPSTER_CMD != null && !JHIPSTER_CMD.isBlank()) {
             registry.add("application.jhipster-cmd.cmd", () -> JHIPSTER_CMD);
+        }
+        registry.add("application.mcp.docs.enabled", () -> "true");
+        registry.add("application.mcp.docs.base-url", () -> "http://127.0.0.1:" + DOCS_SITE.getAddress().getPort());
+        registry.add("application.mcp.docs.delay", () -> "0ms");
+    }
+
+    private static com.sun.net.httpserver.HttpServer docsSite() {
+        try {
+            com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0),
+                0
+            );
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            Map<String, String> pages = Map.of(
+                "/sitemap.xml",
+                "<urlset><url><loc>" + base + "/security/</loc></url></urlset>",
+                "/security/",
+                "<html><head><title>Security</title></head><body><main><h1 id=\"security\">Security</h1><p>Intro.</p>" +
+                    "<h2 id=\"keycloak\">Keycloak</h2><p>Keycloak is the default OpenID Connect server.</p></main></body></html>"
+            );
+            server.createContext("/", exchange -> {
+                String body = pages.get(exchange.getRequestURI().getPath());
+                byte[] bytes = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(body == null ? 404 : 200, bytes.length == 0 ? -1 : bytes.length);
+                try (java.io.OutputStream out = exchange.getResponseBody()) {
+                    out.write(bytes);
+                }
+            });
+            server.start();
+            return server;
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 
@@ -178,7 +213,9 @@ class McpEndpointIT {
             "apply_jdl_to_repo",
             "add_ci_cd",
             "upgrade_advisor",
-            "show_jdl_diagram"
+            "show_jdl_diagram",
+            // Enabled in this test against a local stand-in site.
+            "search_docs"
         );
         assertThat(names(legacy("tools/list", Map.of()).path("tools"))).containsExactlyInAnyOrderElementsOf(expected);
         JsonNode modernTools = modern("tools/list", Map.of(), null);
@@ -307,6 +344,38 @@ class McpEndpointIT {
                 .contains("ui/initialize", "ui/notifications/tool-result")
                 .doesNotContain("<script src", "<link ", "https://");
         }
+    }
+
+    @Test
+    void searchDocs() throws Exception {
+        JsonNode result = null;
+        for (int i = 0; i < 50; i++) {
+            result = modernCall(token, "search_docs", Map.of("query", "keycloak openid", "limit", 3));
+            if (result.path("structuredContent").path("ready").asBoolean()) {
+                break;
+            }
+            Thread.sleep(200);
+        }
+        assertThat(result.path("isError").asBoolean(false)).as(result.toString()).isFalse();
+        JsonNode structured = result.path("structuredContent");
+        assertThat(structured.path("ready").asBoolean()).as(result.toString()).isTrue();
+        assertThat(structured.path("pages").asInt()).isEqualTo(1);
+        assertThat(structured.path("results").get(0).path("url").asString()).endsWith("/security/#keycloak");
+        assertThat(result.path("content").get(0).path("text").asString()).contains("Keycloak is the default");
+
+        JsonNode none = call(token, "search_docs", Map.of("query", "kubernetes"));
+        assertThat(none.path("isError").asBoolean(false)).as(none.toString()).isFalse();
+        assertThat(none.path("structuredContent").path("results").size()).isZero();
+        assertThat(
+            call(token, "search_docs", Map.of("query", "x", "limit", 50))
+                .path("isError")
+                .asBoolean()
+        ).isTrue();
+        assertThat(
+            call(token, "search_docs", Map.of("query", "x", "limit", 1.5))
+                .path("isError")
+                .asBoolean()
+        ).isTrue();
     }
 
     @Test

@@ -67,4 +67,20 @@ final class McpArguments {
         }
         return bool;
     }
+
+    /** A whole number between min and max, or null when absent. */
+    Integer optionalInteger(String name, int min, int max) {
+        Object value = arguments.get(name);
+        if (value == null) {
+            return null;
+        }
+        if (!(value instanceof Number number) || number.doubleValue() != Math.rint(number.doubleValue())) {
+            throw new IllegalArgumentException("The argument '" + name + "' must be a whole number.");
+        }
+        double n = number.doubleValue();
+        if (n < min || n > max) {
+            throw new IllegalArgumentException("The argument '" + name + "' must be between " + min + " and " + max + ".");
+        }
+        return (int) n;
+    }
 }
