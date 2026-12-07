@@ -273,7 +273,12 @@ public class UserService {
             .map(Optional::get)
             .map(user -> {
                 this.clearUserCaches(user);
+                String previousLogin = user.getLogin();
                 user.setLogin(userDTO.getLogin().toLowerCase());
+                if (!user.getLogin().equals(previousLogin)) {
+                    // MCP grants are keyed by login: a later account with the old login must not inherit them
+                    mcpAuthorizationService.revokeAll(previousLogin);
+                }
                 user.setFirstName(userDTO.getFirstName());
                 user.setLastName(userDTO.getLastName());
                 if (userDTO.getEmail() != null) {

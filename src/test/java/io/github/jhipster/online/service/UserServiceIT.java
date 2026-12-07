@@ -45,6 +45,7 @@ import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.data.auditing.DateTimeProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import tech.jhipster.security.RandomUtil;
 
@@ -78,6 +79,9 @@ class UserServiceIT {
     @Autowired
     private AuditingHandler auditingHandler;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @Mock
     private DateTimeProvider dateTimeProvider;
 
@@ -97,6 +101,28 @@ class UserServiceIT {
 
         when(dateTimeProvider.getNow()).thenReturn(Optional.of(LocalDateTime.now()));
         auditingHandler.setDateTimeProvider(dateTimeProvider);
+    }
+
+    @Test
+    @Transactional
+    void assertThatChangingTheLoginRevokesTheMcpGrantsOfTheOldLogin() {
+        userRepository.saveAndFlush(user);
+        String consents = "select count(*) from oauth2_authorization_consent where principal_name = ?";
+        jdbcTemplate.update(
+            "insert into oauth2_authorization_consent (registered_client_id, principal_name, authorities) values (?, ?, ?)",
+            "client",
+            DEFAULT_LOGIN,
+            "SCOPE_jdl:read"
+        );
+
+        UserDTO sameLogin = new UserDTO(user);
+        userService.updateUser(sameLogin);
+        assertThat(jdbcTemplate.queryForObject(consents, Long.class, DEFAULT_LOGIN)).isEqualTo(1L);
+
+        UserDTO renamed = new UserDTO(user);
+        renamed.setLogin("janedoe");
+        userService.updateUser(renamed);
+        assertThat(jdbcTemplate.queryForObject(consents, Long.class, DEFAULT_LOGIN)).isZero();
     }
 
     @Test
