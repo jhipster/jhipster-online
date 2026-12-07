@@ -179,4 +179,45 @@ class ClientMetadataDocumentFetcherTest {
     private static URI uri(HttpServer server) {
         return URI.create("http://metadata.invalid:" + server.getAddress().getPort() + "/client.json");
     }
+
+    /** A server that answers every connection with these raw bytes. */
+    private static java.net.ServerSocket rawServer(String response) throws IOException {
+        java.net.ServerSocket server = new java.net.ServerSocket(0, 50, LOOPBACK);
+        Thread.ofVirtual().start(() -> {
+            while (!server.isClosed()) {
+                try (java.net.Socket socket = server.accept()) {
+                    socket.getInputStream().read(new byte[4096]);
+                    socket.getOutputStream().write(response.getBytes(StandardCharsets.ISO_8859_1));
+                    socket.getOutputStream().flush();
+                } catch (IOException e) {
+                    // closed
+                }
+            }
+        });
+        return server;
+    }
+
+    @Test
+    void malformedAnswersAreRefusedDocuments() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure);
+        for (String response : List.of(
+            "HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n7fffffffffffffff\r\n",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+            "garbage\r\n\r\n"
+        )) {
+            try (java.net.ServerSocket server = rawServer(response)) {
+                assertThatThrownBy(() ->
+                    fetcher.fetch("http://127.0.0.1:" + server.getLocalPort() + "/client-" + response.hashCode() + ".json", "id")
+                )
+                    .as(response)
+                    .isInstanceOf(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class);
+            }
+        }
+        assertThatThrownBy(() -> fetcher.fetch("https://example.com./client.json", "id"))
+            .isInstanceOf(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class)
+            .hasMessageContaining("dot");
+    }
 }

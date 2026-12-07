@@ -141,4 +141,20 @@ class DocsSearchServiceTest {
     private static String loc(String url) {
         return "<url><loc>" + url + "</loc></url>";
     }
+
+    @Test
+    void aMostlyFailedRebuildKeepsThePreviousIndex() throws Exception {
+        pages.put("/sitemap.xml", "<urlset>" + loc(base + "/a/") + loc(base + "/b/") + loc(base + "/c/") + "</urlset>");
+        pages.put("/a/", DocsIndexTest.OAUTH_PAGE);
+        pages.put("/b/", DocsIndexTest.DOCKER_PAGE);
+        pages.put("/c/", DocsIndexTest.DOCKER_PAGE);
+        DocsSearchService service = service(1024 * 1024);
+        service.refresh();
+        assertThat(service.status().pages()).isEqualTo(3);
+        pages.remove("/a/");
+        pages.remove("/b/");
+        assertThatThrownBy(service::refresh).hasMessageContaining("keeping that index");
+        assertThat(service.status().pages()).isEqualTo(3);
+        assertThat(service.search("keycloak", 5)).isNotEmpty();
+    }
 }

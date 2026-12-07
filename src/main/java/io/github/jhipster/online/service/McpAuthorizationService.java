@@ -94,6 +94,7 @@ public class McpAuthorizationService {
             login,
             registeredClientId
         );
+        authorizationIds.forEach(id -> jdbcTemplate.update("delete from mcp_retired_refresh_token where authorization_id = ?", id));
         int authorizations = jdbcTemplate.update(
             "delete from oauth2_authorization where principal_name = ? and registered_client_id = ?",
             login,
@@ -111,6 +112,10 @@ public class McpAuthorizationService {
     /** Revokes every client of this user, when the account is deleted. */
     @Transactional
     public void revokeAll(String login) {
+        jdbcTemplate.update(
+            "delete from mcp_retired_refresh_token where authorization_id in (select id from oauth2_authorization where principal_name = ?)",
+            login
+        );
         jdbcTemplate
             .queryForList("select id from oauth2_authorization where principal_name = ?", String.class, login)
             .forEach(activeAuthorizationValidator::evict);
@@ -126,6 +131,7 @@ public class McpAuthorizationService {
     @Transactional
     public void removeExpired() {
         Instant now = Instant.now();
+        jdbcTemplate.update("delete from mcp_retired_refresh_token where expires_at < ?", Timestamp.from(now));
         int authorizations = jdbcTemplate.update(
             "delete from oauth2_authorization where " +
                 "coalesce(refresh_token_expires_at, access_token_expires_at, authorization_code_expires_at) < ?",

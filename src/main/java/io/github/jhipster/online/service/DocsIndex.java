@@ -40,35 +40,7 @@ public final class DocsIndex {
 
     public record Hit(Section section, double score, String snippet) {}
 
-    private static final Pattern DROPPED_ELEMENTS = Pattern.compile(
-        "<(script|style|nav|header|footer|aside|svg|noscript|form|button)\\b[^>]*>.*?</\\1\\s*>",
-        Pattern.CASE_INSENSITIVE | Pattern.DOTALL
-    );
-
-    private static final Pattern COMMENTS = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
-
-    private static final Pattern TITLE = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-
-    private static final Pattern MAIN = Pattern.compile(
-        "<(main|article)\\b[^>]*>(.*)</\\1\\s*>",
-        Pattern.CASE_INSENSITIVE | Pattern.DOTALL
-    );
-
-    private static final Pattern BODY = Pattern.compile("<body\\b[^>]*>(.*)</body\\s*>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-
-    private static final Pattern HEADING = Pattern.compile(
-        "<h([1-3])\\b([^>]*)>(.*?)</h\\1\\s*>",
-        Pattern.CASE_INSENSITIVE | Pattern.DOTALL
-    );
-
     private static final Pattern ID_ATTRIBUTE = Pattern.compile("\\bid\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
-
-    private static final Pattern BLOCK_TAGS = Pattern.compile(
-        "</?(p|div|li|ul|ol|tr|td|th|table|pre|br|h[1-6]|blockquote|section|dt|dd)\\b[^>]*>",
-        Pattern.CASE_INSENSITIVE
-    );
-
-    private static final Pattern TAGS = Pattern.compile("<[^>]+>");
 
     private static final Pattern NUMERIC_ENTITY = Pattern.compile("&#(x?)([0-9a-fA-F]+);");
 
@@ -174,47 +146,170 @@ public final class DocsIndex {
             if (top.size() >= limit) {
                 break;
             }
-            if (urls.add(hit.section().url())) {
+            String url = hit.section().url();
+            if (urls.add(url.contains("#") ? url.substring(0, url.indexOf('#')) : url)) {
                 top.add(new Hit(hit.section(), hit.score(), snippet(hit.section().text(), terms)));
             }
         }
         return top;
     }
 
-    /** Splits a documentation page into sections at its h1 to h3 headings. */
+    /** Elements whose content is never documentation text. */
+    private static final Set<String> DROPPED = Set.of(
+        "script",
+        "style",
+        "nav",
+        "footer",
+        "aside",
+        "svg",
+        "noscript",
+        "form",
+        "button",
+        "template"
+    );
+
+    /** Elements read as raw text up to their end tag (their content holds no tags). */
+    private static final Set<String> RAW_TEXT = Set.of("script", "style", "textarea", "title");
+
+    /** Elements whose start and end mark a line break in the text. */
+    private static final Set<String> BLOCKS = Set.of(
+        "p",
+        "div",
+        "li",
+        "ul",
+        "ol",
+        "tr",
+        "td",
+        "th",
+        "table",
+        "pre",
+        "br",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "section",
+        "dt",
+        "dd"
+    );
+
+    /**
+     * Splits a documentation page into sections at its h1 to h3 headings. When the page has a {@code main} or
+     * {@code article} element, only its content is read. The scan is linear in the page size, whatever the markup.
+     */
     public static List<Section> sections(String url, String html) {
-        String withoutComments = COMMENTS.matcher(html).replaceAll(" ");
-        Matcher titleMatcher = TITLE.matcher(withoutComments);
-        String pageTitle = titleMatcher.find() ? text(titleMatcher.group(1)).strip() : url;
-        String content = DROPPED_ELEMENTS.matcher(withoutComments).replaceAll(" ");
-        Matcher main = MAIN.matcher(content);
-        if (main.find()) {
-            content = main.group(2);
-        } else {
-            Matcher body = BODY.matcher(content);
-            if (body.find()) {
-                content = body.group(1);
+        String base = url.contains("#") ? url.substring(0, url.indexOf('#')) : url;
+        Scanner scanner = new Scanner(html);
+        String lower = scanner.lower;
+        String contentElement = lower.contains("<main") ? "main" : lower.contains("<article") ? "article" : null;
+
+        List<Section> sections = new ArrayList<>();
+        String pageTitle = null;
+        StringBuilder text = new StringBuilder();
+        StringBuilder headingText = null;
+        String heading = "";
+        String sectionUrl = base;
+        String nextUrl = base;
+        int contentDepth = 0;
+        boolean contentDone = false;
+        int dropDepth = 0;
+        String dropped = null;
+        // A header outside main/article is site chrome; one inside is part of the page.
+        int chromeHeaderDepth = 0;
+
+        for (Scanner.Token token = scanner.next(); token != null; token = scanner.next()) {
+            switch (token.kind()) {
+                case TEXT -> {
+                    if (dropDepth > 0 || chromeHeaderDepth > 0 || (contentElement != null && (contentDepth == 0 || contentDone))) {
+                        continue;
+                    }
+                    (headingText != null ? headingText : text).append(token.value());
+                }
+                case RAW -> {
+                    if ("title".equals(token.name()) && pageTitle == null) {
+                        pageTitle = decode(token.value()).replaceAll("\\s+", " ").strip();
+                    }
+                }
+                case START -> {
+                    String name = token.name();
+                    if (dropDepth > 0) {
+                        if (name.equals(dropped)) {
+                            dropDepth++;
+                        }
+                        continue;
+                    }
+                    if (DROPPED.contains(name) && !token.selfClosing()) {
+                        dropped = name;
+                        dropDepth = 1;
+                        continue;
+                    }
+                    if (name.equals(contentElement) && !contentDone) {
+                        contentDepth++;
+                        continue;
+                    }
+                    if ("header".equals(name) && (contentElement == null || contentDepth == 0)) {
+                        chromeHeaderDepth++;
+                        continue;
+                    }
+                    if (chromeHeaderDepth > 0 || (contentElement != null && (contentDepth == 0 || contentDone))) {
+                        continue;
+                    }
+                    if (name.length() == 2 && name.charAt(0) == 'h' && name.charAt(1) >= '1' && name.charAt(1) <= '3') {
+                        add(sections, pageTitle, heading, sectionUrl, text.toString());
+                        text.setLength(0);
+                        headingText = new StringBuilder();
+                        String attributes = token.value();
+                        Matcher id = ID_ATTRIBUTE.matcher(attributes.length() > 2000 ? attributes.substring(0, 2000) : attributes);
+                        nextUrl = id.find() ? base + "#" + id.group(1) : base;
+                    } else if (BLOCKS.contains(name)) {
+                        (headingText != null ? headingText : text).append('\n');
+                    }
+                }
+                case END -> {
+                    String name = token.name();
+                    if (dropDepth > 0) {
+                        if (name.equals(dropped) && --dropDepth == 0) {
+                            dropped = null;
+                        }
+                        continue;
+                    }
+                    if (name.equals(contentElement) && contentDepth > 0) {
+                        if (--contentDepth == 0) {
+                            contentDone = true;
+                        }
+                        continue;
+                    }
+                    if ("header".equals(name) && chromeHeaderDepth > 0) {
+                        chromeHeaderDepth--;
+                        continue;
+                    }
+                    if (
+                        headingText != null && name.length() == 2 && name.charAt(0) == 'h' && name.charAt(1) >= '1' && name.charAt(1) <= '3'
+                    ) {
+                        heading = clean(headingText.toString()).replace('\n', ' ').strip();
+                        sectionUrl = nextUrl;
+                        headingText = null;
+                    } else if (BLOCKS.contains(name)) {
+                        (headingText != null ? headingText : text).append('\n');
+                    }
+                }
             }
         }
-        String base = url.contains("#") ? url.substring(0, url.indexOf('#')) : url;
-        List<Section> sections = new ArrayList<>();
-        Matcher heading = HEADING.matcher(content);
-        int start = 0;
-        String currentHeading = "";
-        String currentUrl = base;
-        while (heading.find()) {
-            add(sections, pageTitle, currentHeading, currentUrl, content.substring(start, heading.start()));
-            currentHeading = text(heading.group(3)).strip();
-            Matcher id = ID_ATTRIBUTE.matcher(heading.group(2));
-            currentUrl = id.find() ? base + "#" + id.group(1) : base;
-            start = heading.end();
+        if (headingText != null) {
+            heading = clean(headingText.toString()).replace('\n', ' ').strip();
+            sectionUrl = nextUrl;
         }
-        add(sections, pageTitle, currentHeading, currentUrl, content.substring(start));
-        return sections;
+        add(sections, pageTitle, heading, sectionUrl, text.toString());
+        // The title may come after the first sections in odd markup: give every section the page's title.
+        String title = pageTitle == null || pageTitle.isEmpty() ? url : pageTitle;
+        return sections
+            .stream()
+            .map(section -> new Section(title, section.heading(), section.url(), section.text()))
+            .toList();
     }
 
-    private static void add(List<Section> sections, String pageTitle, String heading, String url, String html) {
-        String text = text(html).strip();
+    private static void add(List<Section> sections, String pageTitle, String heading, String url, String rawText) {
+        String text = clean(rawText).strip();
         if (text.isEmpty() && heading.isEmpty()) {
             return;
         }
@@ -224,13 +319,130 @@ public final class DocsIndex {
         sections.add(new Section(pageTitle, heading, url, text));
     }
 
+    /** Decodes entities and folds white space, keeping one line per block. */
+    private static String clean(String text) {
+        String decoded = decode(text);
+        decoded = SPACES.matcher(decoded).replaceAll(" ");
+        decoded = decoded.replaceAll(" *\n *", "\n");
+        return BLANK_LINES.matcher(decoded).replaceAll("\n");
+    }
+
     /** The visible text of an HTML fragment, one line per block. */
     static String text(String html) {
-        String text = BLOCK_TAGS.matcher(html).replaceAll("\n");
-        text = TAGS.matcher(text).replaceAll("");
-        text = decode(text);
-        text = SPACES.matcher(text).replaceAll(" ");
-        return BLANK_LINES.matcher(text).replaceAll("\n");
+        StringBuilder out = new StringBuilder();
+        Scanner scanner = new Scanner(html);
+        for (Scanner.Token token = scanner.next(); token != null; token = scanner.next()) {
+            if (token.kind() == Scanner.Kind.TEXT) {
+                out.append(token.value());
+            } else if ((token.kind() == Scanner.Kind.START || token.kind() == Scanner.Kind.END) && BLOCKS.contains(token.name())) {
+                out.append('\n');
+            }
+        }
+        return clean(out.toString());
+    }
+
+    /**
+     * A forgiving HTML tokenizer whose cost is linear in the input: every search for a delimiter remembers where it
+     * ended, so markup without closing delimiters cannot make it scan the rest of the page again and again.
+     */
+    static final class Scanner {
+
+        enum Kind {
+            TEXT,
+            START,
+            END,
+            RAW,
+        }
+
+        /** {@code value} is the text, the raw content, or the attributes of a start tag. */
+        record Token(Kind kind, String name, String value, boolean selfClosing) {}
+
+        private final String html;
+
+        final String lower;
+
+        private int position;
+
+        private final Map<String, int[]> searches = new HashMap<>();
+
+        Scanner(String html) {
+            this.html = html;
+            this.lower = html.toLowerCase(Locale.ROOT);
+        }
+
+        /** The index of {@code needle} at or after {@code from}, or -1; amortized linear over a scan. */
+        private int find(String needle, int from) {
+            int[] last = searches.get(needle);
+            if (last != null && from >= last[0] && (last[1] == -1 || last[1] >= from)) {
+                return last[1];
+            }
+            int found = lower.indexOf(needle, from);
+            searches.put(needle, new int[] { from, found });
+            return found;
+        }
+
+        Token next() {
+            int length = html.length();
+            while (position < length) {
+                Token token = step(length);
+                if (token != null) {
+                    return token;
+                }
+            }
+            return null;
+        }
+
+        /** Reads one item; null for something to skip (a comment, a doctype, a stray '<'). */
+        private Token step(int length) {
+            int lt = find("<", position);
+            if (lt != position) {
+                int end = lt == -1 ? length : lt;
+                Token text = new Token(Kind.TEXT, null, html.substring(position, end), false);
+                position = end;
+                return text;
+            }
+            if (lower.startsWith("<!--", position)) {
+                int close = find("-->", position + 4);
+                position = close == -1 ? length : close + 3;
+                return null;
+            }
+            int gt = find(">", position + 1);
+            if (gt == -1) {
+                Token text = new Token(Kind.TEXT, null, html.substring(position), false);
+                position = length;
+                return text;
+            }
+            String inside = html.substring(position + 1, gt);
+            position = gt + 1;
+            boolean end = inside.startsWith("/");
+            int nameStart = end ? 1 : 0;
+            int nameEnd = nameStart;
+            while (nameEnd < inside.length() && (Character.isLetterOrDigit(inside.charAt(nameEnd)) || inside.charAt(nameEnd) == '-')) {
+                nameEnd++;
+            }
+            if (nameEnd == nameStart) {
+                // <!doctype>, <?xml?> or a stray '<': not an element.
+                return null;
+            }
+            String name = inside.substring(nameStart, nameEnd).toLowerCase(Locale.ROOT);
+            if (end) {
+                return new Token(Kind.END, name, "", false);
+            }
+            boolean selfClosing = inside.endsWith("/");
+            if (RAW_TEXT.contains(name) && !selfClosing) {
+                int close = find("</" + name, position);
+                int contentEnd = close == -1 ? length : close;
+                String content = html.substring(position, contentEnd);
+                if (close == -1) {
+                    position = length;
+                } else {
+                    int closeGt = find(">", close);
+                    position = closeGt == -1 ? length : closeGt + 1;
+                }
+                return new Token(Kind.RAW, name, content, false);
+            }
+            return new Token(Kind.START, name, inside.substring(nameEnd), selfClosing);
+        }
     }
 
     private static String decode(String text) {

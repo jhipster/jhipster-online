@@ -91,4 +91,27 @@ class DocsIndexTest {
         assertThat(snippet).startsWith("…").endsWith("…").contains("needle");
         assertThat(snippet.length()).isLessThan(300);
     }
+
+    @Test
+    void keepsHeadersInsideTheArticleAndOneHitPerPage() {
+        String page =
+            "<html><head><title>Guide</title></head><body><header>site menu</header><article><header><h1 id=\"top\">Guide</h1></header>" +
+            "<p>gateway intro</p><h2 id=\"a\">Gateway A</h2><p>gateway gateway</p><h2 id=\"b\">Gateway B</h2><p>gateway</p></article></body></html>";
+        List<DocsIndex.Section> sections = DocsIndex.sections("https://docs.test/guide/", page);
+        assertThat(sections).extracting(DocsIndex.Section::heading).containsExactly("Guide", "Gateway A", "Gateway B");
+        assertThat(String.join(" ", sections.stream().map(DocsIndex.Section::text).toList())).doesNotContain("site menu");
+        assertThat(new DocsIndex(sections, 1).search("gateway", 5)).hasSize(1);
+    }
+
+    @Test
+    void hostileMarkupIsReadInLinearTime() {
+        int size = 1024 * 1024;
+        for (String unit : List.of("<", "<!--", "<h1>", "<body>", "<main>", "<script>", "<a id=\"", "&#1111")) {
+            String page = unit.repeat(size / unit.length());
+            long start = System.nanoTime();
+            DocsIndex.sections("https://docs.test/x", page);
+            long millis = (System.nanoTime() - start) / 1_000_000;
+            assertThat(millis).as(unit).isLessThan(3000);
+        }
+    }
 }

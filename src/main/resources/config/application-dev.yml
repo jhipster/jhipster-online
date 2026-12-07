@@ -107,7 +107,6 @@ jhipster:
   audit-events:
     retention-period: 30 # Number of days before audit events are deleted.
 
-
 # ===================================================================
 # Application specific properties
 # Add your own application properties here, see the ApplicationProperties class
@@ -132,3 +131,9 @@ jhipster:
 #        client-id: XXX
 #        client-secret: XXX
 #        redirect-uri: XXX
+
+# search_docs: do not crawl www.jhipster.tech at every development restart
+application:
+  mcp:
+    docs:
+      enabled: false

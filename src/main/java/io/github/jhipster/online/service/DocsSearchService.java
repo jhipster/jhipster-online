@@ -28,6 +28,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -36,6 +37,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -61,6 +63,13 @@ public class DocsSearchService {
     private static final Pattern SKIPPED_PATH = Pattern.compile(
         "^/(\\d{4}/.*|modules/marketplace.*|tags?/.*|page\\d+/?.*|feed.*|news/.*)$|\\.(xml|json|pdf|png|jpe?g|gif|svg|zip|txt)$",
         Pattern.CASE_INSENSITIVE
+    );
+
+    /** Delay before the next try after a failed build. */
+    static final Duration RETRY_DELAY = Duration.ofMinutes(10);
+
+    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(
+        Thread.ofPlatform().daemon().name("docs-index-watchdog").factory()
     );
 
     public record Status(boolean ready, int pages, int sections, Instant builtAt, String source) {}
@@ -89,8 +98,16 @@ public class DocsSearchService {
             return;
         }
         scheduler = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("docs-index").factory());
-        long interval = Math.max(60_000L, properties.getRefreshInterval().toMillis());
-        scheduler.scheduleWithFixedDelay(this::refreshQuietly, 0, interval, TimeUnit.MILLISECONDS);
+        scheduler.schedule(this::refreshAndReschedule, 0, TimeUnit.MILLISECONDS);
+    }
+
+    /** Builds the index, then plans the next build: after the refresh interval, or sooner after a failure. */
+    private void refreshAndReschedule() {
+        boolean built = refreshQuietly();
+        Duration delay = built ? properties.getRefreshInterval() : RETRY_DELAY;
+        if (!scheduler.isShutdown()) {
+            scheduler.schedule(this::refreshAndReschedule, Math.max(60_000L, delay.toMillis()), TimeUnit.MILLISECONDS);
+        }
     }
 
     @PreDestroy
@@ -113,14 +130,16 @@ public class DocsSearchService {
         return index.search(query, limit);
     }
 
-    private void refreshQuietly() {
+    private boolean refreshQuietly() {
         try {
             refresh();
+            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException | IOException e) {
             log.warn("Could not index the JHipster documentation from {}: {}", properties.getBaseUrl(), e.getMessage());
         }
+        return false;
     }
 
     /** Rebuilds the index; the previous one keeps answering until the new one is complete. */
@@ -142,6 +161,10 @@ public class DocsSearchService {
         }
         if (indexed == 0) {
             throw new IOException("no documentation page could be read");
+        }
+        int previous = index.pages();
+        if (indexed * 2 < previous) {
+            throw new IOException("only " + indexed + " of the " + previous + " pages indexed last time could be read; keeping that index");
         }
         index = new DocsIndex(sections, indexed);
         builtAt = Instant.now();
@@ -184,6 +207,18 @@ public class DocsSearchService {
             .GET()
             .build();
         HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        // The request timeout ends with the headers: close the body at the deadline so a slow page cannot stall the build.
+        ScheduledFuture<?> deadline = WATCHDOG.schedule(
+            () -> {
+                try {
+                    response.body().close();
+                } catch (IOException ignored) {
+                    // closing is best effort
+                }
+            },
+            properties.getTimeout().toMillis(),
+            TimeUnit.MILLISECONDS
+        );
         try (InputStream body = response.body()) {
             if (response.statusCode() != 200) {
                 throw new IOException(uri + " answered " + response.statusCode());
@@ -192,7 +227,12 @@ public class DocsSearchService {
             if (bytes.length > properties.getMaxPageBytes()) {
                 throw new IOException(uri + " is larger than " + properties.getMaxPageBytes() + " bytes");
             }
+            if (deadline.isDone()) {
+                throw new IOException(uri + " took longer than " + properties.getTimeout().toSeconds() + " s to download");
+            }
             return new String(bytes, StandardCharsets.UTF_8);
+        } finally {
+            deadline.cancel(false);
         }
     }
 }

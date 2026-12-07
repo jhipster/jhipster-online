@@ -25,7 +25,7 @@ themselves.
 
 | Scope          | Lets the assistant                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------ |
-| `jdl:read`     | Read your saved JDL models and validate JDL                                                |
+| `jdl:read`     | Read your saved JDL models                                                                 |
 | `jdl:write`    | Create and update your saved JDL models                                                    |
 | `git:read`     | List the GitHub and GitLab organizations and repositories linked to your account           |
 | `git:write`    | Push generated code to your GitHub or GitLab repositories, and open pull or merge requests |
@@ -38,7 +38,9 @@ need only a signed-in token.
 
 **Account > AI assistants** lists every assistant that can use your account, with its scopes and when it was last
 used. Revoking one ends its access at once. Changing your password revokes them all. Using an old refresh token again
-after it was rotated also revokes that assistant's access, since it means the token leaked.
+after it was rotated also revokes that assistant's access, since it means the token leaked. A client that sends two
+refresh requests with the same token, one after the other, loses its access the same way: clients must use each
+refresh token once.
 
 ## Tools
 
@@ -83,9 +85,10 @@ JHipster plugin; [SOURCE.md](../src/main/resources/mcp-skills/SOURCE.md) records
 
 ## Limits
 
-Per user: 120 MCP requests a minute, 20 generator calls (`validate_jdl`, `show_jdl_diagram`, `describe_options`) a
-minute, and for long tasks 1 at a time, 10 an hour and 30 a day. Per IP address: 30 requests a minute to the
-sign-in and token endpoints. Inputs are capped (JDL 256 KB, `.yo-rc.json` 64 KB).
+Per user: 120 MCP requests a minute, 20 generator calls a minute (every tool that runs the generator to check JDL or
+options: `validate_jdl`, `show_jdl_diagram`, `describe_options`, and the JDL check of `create_app` and
+`apply_jdl_to_repo`), and for long tasks 1 at a time, 10 an hour and 30 a day. Per IP address: 30 requests a minute to
+the sign-in and token endpoints. Inputs are capped (JDL 256 KB, `.yo-rc.json` 64 KB).
 
 ## Running a server
 

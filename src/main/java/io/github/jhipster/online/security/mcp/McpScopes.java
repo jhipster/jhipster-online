@@ -44,7 +44,7 @@ public final class McpScopes {
     private static final Map<String, String> DESCRIPTIONS = new LinkedHashMap<>();
 
     static {
-        DESCRIPTIONS.put(JDL_READ, "Read your saved JDL models and validate JDL");
+        DESCRIPTIONS.put(JDL_READ, "Read your saved JDL models");
         DESCRIPTIONS.put(JDL_WRITE, "Create and update your saved JDL models");
         DESCRIPTIONS.put(GIT_READ, "List the GitHub and GitLab organizations and repositories linked to your account");
         DESCRIPTIONS.put(GIT_WRITE, "Push generated code to your GitHub or GitLab repositories, and open pull or merge requests");

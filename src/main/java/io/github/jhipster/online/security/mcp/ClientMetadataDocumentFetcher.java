@@ -137,12 +137,16 @@ public class ClientMetadataDocumentFetcher {
 
     private byte[] download(String clientId) {
         URI uri = checkUrl(clientId);
-        InetAddress address = resolve(uri.getHost());
         if (!concurrentFetches.tryAcquire()) {
             throw new InvalidClientMetadataException("too many client metadata documents are being fetched, retry later");
         }
         try {
-            return get(uri, address);
+            return get(uri, resolve(uri.getHost()));
+        } catch (InvalidClientMetadataException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            // A malformed answer must end as a refused document, never as a server error.
+            throw new InvalidClientMetadataException("the client metadata document could not be read", e);
         } finally {
             concurrentFetches.release();
         }
@@ -256,6 +260,9 @@ public class ClientMetadataDocumentFetcher {
             } catch (NumberFormatException e) {
                 throw new InvalidClientMetadataException("the client metadata server sent an invalid Content-Length");
             }
+            if (length < 0) {
+                throw new InvalidClientMetadataException("the client metadata server sent an invalid Content-Length");
+            }
             if (length > properties.getMaxBytes()) {
                 throw tooLarge();
             }
@@ -286,7 +293,7 @@ public class ClientMetadataDocumentFetcher {
             if (size == 0) {
                 return body.toByteArray();
             }
-            if (size < 0 || body.size() + size > properties.getMaxBytes()) {
+            if (size < 0 || size > properties.getMaxBytes() - body.size()) {
                 throw tooLarge();
             }
             byte[] chunk = in.readNBytes((int) size);
@@ -402,6 +409,9 @@ public class ClientMetadataDocumentFetcher {
         }
         if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null) {
             throw new InvalidClientMetadataException("client_id must be a URL with a host, without user info or fragment");
+        }
+        if (uri.getHost().endsWith(".")) {
+            throw new InvalidClientMetadataException("the host of client_id must not end with a dot");
         }
         if (uri.getRawPath() == null || uri.getRawPath().isEmpty() || uri.getRawPath().equals("/")) {
             throw new InvalidClientMetadataException("client_id must be a URL with a path");

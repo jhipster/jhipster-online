@@ -10,7 +10,8 @@
       <strong>{{ revoked }}</strong> can no longer use your account.
     </div>
     <div class="alert alert-danger" *ngIf="error">
-      Your AI assistants could not be loaded or changed. <a href="javascript:void(0)" (click)="load()">Retry</a>
+      Your AI assistants could not be loaded or changed.
+      <button type="button" class="btn btn-link p-0 align-baseline" (click)="load()">Retry</button>
     </div>
 
     <div *ngIf="loading" class="text-muted">Loading…</div>

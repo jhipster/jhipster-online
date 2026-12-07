@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
@@ -71,12 +72,16 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         if (previous != null && !previous.equals(refreshTokenValue(authorization))) {
             OAuth2RefreshToken token = existing.getRefreshToken().getToken();
             Instant expiresAt = token.getExpiresAt() != null ? token.getExpiresAt() : Instant.now().plus(90, ChronoUnit.DAYS);
-            jdbcTemplate.update(
-                "insert into " + TABLE + " (token_hash, authorization_id, expires_at) values (?, ?, ?)",
-                hash(previous),
-                authorization.getId(),
-                Timestamp.from(expiresAt)
-            );
+            try {
+                jdbcTemplate.update(
+                    "insert into " + TABLE + " (token_hash, authorization_id, expires_at) values (?, ?, ?)",
+                    hash(previous),
+                    authorization.getId(),
+                    Timestamp.from(expiresAt)
+                );
+            } catch (DuplicateKeyException e) {
+                // Two refreshes with the same token at once: the first one already retired it.
+            }
         }
         jdbcTemplate.update("delete from " + TABLE + " where expires_at < ?", Timestamp.from(Instant.now()));
         delegate.save(authorization);
@@ -93,6 +98,10 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         return delegate.findById(id);
     }
 
+    /**
+     * A miss on a refresh token, or on a token of unknown type (revocation and introspection without a hint), that
+     * matches a rotated refresh token revokes its authorization.
+     */
     @Override
     public OAuth2Authorization findByToken(String token, OAuth2TokenType tokenType) {
         OAuth2Authorization found = delegate.findByToken(token, tokenType);

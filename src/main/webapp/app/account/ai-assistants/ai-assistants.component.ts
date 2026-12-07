@@ -22,7 +22,7 @@ import { AiAssistantAuthorization, AiAssistantsService } from './ai-assistants.s
 
 /** What each MCP scope lets an assistant do, in the words the consent page uses. */
 export const SCOPE_LABELS: { [scope: string]: string } = {
-  'jdl:read': 'Read your saved JDL models and validate JDL',
+  'jdl:read': 'Read your saved JDL models',
   'jdl:write': 'Create and update your saved JDL models',
   'git:read': 'List the GitHub and GitLab organizations and repositories linked to your account',
   'git:write': 'Push generated code to your GitHub or GitLab repositories, and open pull or merge requests',
