@@ -97,6 +97,7 @@ class McpGeneratorRateLimitProbeIT {
         seen.forEach(s -> System.out.println("PROBE ratelimit -> " + s));
         assertThat(limited.path("isError").asBoolean()).isTrue();
         assertThat(text(limited)).contains("Too many generator calls").doesNotContain("Retry after 0 seconds");
+        assertThat(limited.path("_meta").path("retryAfterSeconds").asLong()).isPositive();
         assertThat(other.path("isError").asBoolean(false)).isFalse();
     }
 

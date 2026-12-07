@@ -85,6 +85,11 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         }
         jdbcTemplate.update("delete from " + TABLE + " where expires_at < ?", Timestamp.from(Instant.now()));
         delegate.save(authorization);
+        if (isAccessTokenInvalidated(authorization) && existing != null && !isAccessTokenInvalidated(existing)) {
+            // Revoked at the revocation endpoint: the access token must stop working now, not when the cache expires.
+            String id = authorization.getId();
+            afterCommit(() -> onRevoked.accept(id));
+        }
     }
 
     @Override
@@ -123,6 +128,13 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
                     authorization.getPrincipalName()
                 );
                 remove(authorization);
+                // The token leaked: the client must ask the user's consent again, as after a revocation on the
+                // account page.
+                jdbcTemplate.update(
+                    "delete from oauth2_authorization_consent where registered_client_id = ? and principal_name = ?",
+                    authorization.getRegisteredClientId(),
+                    authorization.getPrincipalName()
+                );
                 afterCommit(() -> onRevoked.accept(authorizationId));
             }
         }
@@ -143,6 +155,10 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
                 }
             }
         );
+    }
+
+    private static boolean isAccessTokenInvalidated(OAuth2Authorization authorization) {
+        return authorization.getAccessToken() != null && authorization.getAccessToken().isInvalidated();
     }
 
     private static String refreshTokenValue(OAuth2Authorization authorization) {

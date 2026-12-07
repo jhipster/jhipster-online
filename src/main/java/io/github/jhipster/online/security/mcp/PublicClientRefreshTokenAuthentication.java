@@ -38,22 +38,39 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.web.authentication.AuthenticationConverter;
 
 /**
- * Lets a public client (no secret) use the refresh token grant. Out of the box a public client can only authenticate
- * with a PKCE code verifier, which a refresh token request does not carry.
+ * Lets a public client (no secret) use the refresh token grant and revoke its own tokens. Out of the box a public
+ * client can only authenticate with a PKCE code verifier, which these requests do not carry. Token introspection
+ * stays closed to public clients.
  */
 public final class PublicClientRefreshTokenAuthentication {
 
     private PublicClientRefreshTokenAuthentication() {}
 
-    /** Reads {@code grant_type=refresh_token} requests that carry a {@code client_id} and no client credentials. */
+    /** Marks a request to the revocation endpoint, which this converter alone sets. */
+    static final String REVOCATION = PublicClientRefreshTokenAuthentication.class.getName() + ".revocation";
+
+    /**
+     * Reads {@code grant_type=refresh_token} requests, and requests to the revocation endpoint, that carry a
+     * {@code client_id} and no client credentials.
+     */
     public static class Converter implements AuthenticationConverter {
+
+        private final String revocationEndpoint;
+
+        public Converter(String revocationEndpoint) {
+            this.revocationEndpoint = revocationEndpoint;
+        }
 
         @Override
         public Authentication convert(HttpServletRequest request) {
             if (!HttpMethod.POST.matches(request.getMethod())) {
                 return null;
             }
-            if (!AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(request.getParameter(OAuth2ParameterNames.GRANT_TYPE))) {
+            boolean revocation = revocationEndpoint.equals(request.getRequestURI().substring(request.getContextPath().length()));
+            if (
+                !revocation &&
+                !AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(request.getParameter(OAuth2ParameterNames.GRANT_TYPE))
+            ) {
                 return null;
             }
             if (request.getHeader(HttpHeaders.AUTHORIZATION) != null || request.getParameter(OAuth2ParameterNames.CLIENT_SECRET) != null) {
@@ -65,10 +82,13 @@ public final class PublicClientRefreshTokenAuthentication {
             }
             Map<String, Object> additionalParameters = new HashMap<>();
             request.getParameterMap().forEach((key, values) -> {
-                if (!key.equals(OAuth2ParameterNames.CLIENT_ID)) {
+                if (!key.equals(OAuth2ParameterNames.CLIENT_ID) && !key.equals(REVOCATION)) {
                     additionalParameters.put(key, values.length == 1 ? values[0] : values);
                 }
             });
+            if (revocation) {
+                additionalParameters.put(REVOCATION, Boolean.TRUE);
+            }
             return new OAuth2ClientAuthenticationToken(clientIds[0], ClientAuthenticationMethod.NONE, null, additionalParameters);
         }
     }
@@ -89,7 +109,8 @@ public final class PublicClientRefreshTokenAuthentication {
                 return null;
             }
             Object grantType = clientAuthentication.getAdditionalParameters().get(OAuth2ParameterNames.GRANT_TYPE);
-            if (!AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(grantType)) {
+            boolean revocation = Boolean.TRUE.equals(clientAuthentication.getAdditionalParameters().get(REVOCATION));
+            if (!revocation && !AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(grantType)) {
                 return null;
             }
             RegisteredClient registeredClient = registeredClientRepository.findByClientId(clientAuthentication.getPrincipal().toString());

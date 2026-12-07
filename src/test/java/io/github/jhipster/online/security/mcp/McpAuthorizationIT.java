@@ -285,6 +285,54 @@ class McpAuthorizationIT {
         mockMvc
             .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + currentAccessToken))
             .andExpect(status().isUnauthorized());
+        // And the client leaves the AI assistants page.
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.clientId == '" + clientId + "')]").isEmpty());
+    }
+
+    @Test
+    void publicClientRevokesItsOwnRefreshToken() throws Exception {
+        mockMvc
+            .perform(get("/.well-known/oauth-authorization-server"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.revocation_endpoint_auth_methods_supported").value(org.hamcrest.Matchers.hasItem("none")));
+        String clientId = register("jdl:read").get("client_id").asString();
+        String otherClientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+
+        // Another client cannot revoke it (RFC 7009 2.1: the request is refused), and the token stays valid.
+        mockMvc
+            .perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", otherClientId))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_client"));
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+        // An unknown client is refused.
+        mockMvc
+            .perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", "nobody"))
+            .andExpect(status().isUnauthorized());
+        // Introspection stays closed to public clients.
+        mockMvc
+            .perform(post("/oauth2/introspect").param("token", tokens.accessToken()).param("client_id", clientId))
+            .andExpect(status().isUnauthorized());
+
+        mockMvc
+            .perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", clientId))
+            .andExpect(status().isOk());
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isUnauthorized());
     }
 
     @Test

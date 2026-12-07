@@ -215,7 +215,7 @@ public class McpDiagramTools implements McpToolProvider {
                 out.append("  ")
                     .append(model.name())
                     .append(' ')
-                    .append(cardinality(r.type()))
+                    .append(cardinality(r.type(), r.required()))
                     .append(' ')
                     .append(r.otherEntity())
                     .append(" : \"")
@@ -226,11 +226,12 @@ public class McpDiagramTools implements McpToolProvider {
         return out.toString();
     }
 
-    private static String cardinality(String type) {
+    /** The Mermaid crow's foot for a relationship seen from its declaring side; required makes the other end mandatory. */
+    private static String cardinality(String type, boolean required) {
         return switch (type) {
-            case "one-to-one" -> "||--o|";
+            case "one-to-one" -> required ? "||--||" : "||--o|";
             case "one-to-many" -> "||--o{";
-            case "many-to-one" -> "}o--||";
+            case "many-to-one" -> required ? "}o--||" : "}o--o|";
             case "many-to-many" -> "}o--o{";
             default -> "||--||";
         };

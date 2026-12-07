@@ -56,6 +56,18 @@ class McpClientPolicyTest {
         assertThat(McpClientPolicy.checkMetadata(List.of(), null, null, null, null)).isNotNull();
         assertThat(McpClientPolicy.checkMetadata(uris, "private_key_jwt", null, null, null)).isNotNull();
         assertThat(McpClientPolicy.checkMetadata(uris, null, List.of("client_credentials"), null, null)).isNotNull();
+        // A client that also lists grant types it will never use here (such as jwt-bearer) is accepted; the policy keeps
+        // only authorization_code and refresh_token
+        assertThat(
+            McpClientPolicy.checkMetadata(
+                uris,
+                "none",
+                List.of("authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
+                List.of("code"),
+                "Claude"
+            )
+        ).isNull();
+        assertThat(McpClientPolicy.checkMetadata(uris, null, List.of("refresh_token", "client_credentials"), null, null)).isNotNull();
         assertThat(McpClientPolicy.checkMetadata(uris, null, null, List.of("token"), null)).isNotNull();
         assertThat(McpClientPolicy.checkMetadata(uris, null, null, null, "x".repeat(201))).isNotNull();
     }

@@ -43,7 +43,9 @@ class McpDiagramToolsTest {
                 List.of(
                     new Relationship("owner", "many-to-one", "User", null, false, true),
                     new Relationship("tags", "many-to-many", "Tag", "books", false, false),
-                    new Relationship("cover", "one-to-one", "Cover", null, false, false)
+                    new Relationship("cover", "one-to-one", "Cover", null, false, false),
+                    new Relationship("publisher", "many-to-one", "Publisher", null, true, false),
+                    new Relationship("isbn", "one-to-one", "Isbn", null, true, false)
                 )
             ),
             new EntityModel("Tag", List.of(), List.of()),
@@ -62,9 +64,11 @@ class McpDiagramToolsTest {
               Tag
               Cover
               Author ||--o{ Book : "books / author"
-              Book }o--|| User : "owner"
+              Book }o--o| User : "owner"
               Book }o--o{ Tag : "tags / books"
               Book ||--o| Cover : "cover"
+              Book }o--|| Publisher : "publisher"
+              Book ||--|| Isbn : "isbn"
             """
         );
     }

@@ -19,7 +19,12 @@ revision 2026-07-28 over Streamable HTTP, and also answers clients that still us
 
 On first use, the client opens a browser window: sign in with your JHipster Online account and approve the scopes it
 asks for. Clients either publish a client ID metadata document (an HTTPS URL used as their `client_id`) or register
-themselves.
+themselves. Their registration must include the `authorization_code` grant; other grant types they list (such as
+`jwt-bearer`) are ignored, and every client gets `authorization_code` and `refresh_token` only.
+
+A request to `/mcp` without a token gets `401` with a `WWW-Authenticate` header naming the resource metadata and, in
+`scope`, the scopes the offered tools use (without `app:generate` while generation is off). A call that needs a scope
+the token lacks gets `403 insufficient_scope` with the scopes to ask for.
 
 ### Scopes
 
@@ -40,7 +45,10 @@ need only a signed-in token.
 used. Revoking one ends its access at once. Changing your password revokes them all. Using an old refresh token again
 after it was rotated also revokes that assistant's access, since it means the token leaked. A client that sends two
 refresh requests with the same token, one after the other, loses its access the same way: clients must use each
-refresh token once.
+refresh token once. Such a revoked assistant also leaves the list.
+
+An assistant can revoke its own tokens at `/oauth2/revoke` (RFC 7009) with only its `client_id`, as a public client:
+revoking the refresh token also ends its access token at once. A token issued to another client is refused.
 
 ## Tools
 
@@ -68,7 +76,9 @@ expires (10 minutes by default), so it is for the user only.
 
 `show_jdl_diagram` names an [MCP App](https://github.com/modelcontextprotocol/ext-apps) view,
 `ui://jhipster-online/jdl-diagram.html`. Clients that support MCP Apps draw the diagram in the conversation; the view
-is self-contained and makes no network request. Other clients show the Mermaid text from the same result.
+is self-contained and makes no network request. Other clients show the Mermaid text from the same result. Both show
+whether a relationship is required: the to-one end reads `1` when it is required and `0..1` otherwise (in Mermaid,
+`||` and `o|`).
 
 ## Skills
 
@@ -88,19 +98,22 @@ JHipster plugin; [SOURCE.md](../src/main/resources/mcp-skills/SOURCE.md) records
 Per user: 120 MCP requests a minute, 20 generator calls a minute (every tool that runs the generator to check JDL or
 options: `validate_jdl`, `show_jdl_diagram`, `describe_options`, and the JDL check of `create_app` and
 `apply_jdl_to_repo`), and for long tasks 1 at a time, 10 an hour and 30 a day. Per IP address: 30 requests a minute to
-the sign-in and token endpoints. Inputs are capped (JDL 256 KB, `.yo-rc.json` 64 KB).
+the sign-in and token endpoints. Inputs are capped: JDL to check is 256 KB, a saved JDL model 200,000 characters (the
+same limit as JDL Studio), and `.yo-rc.json` 64 KB. A tool call refused by a rate limit is a tool error whose
+`_meta.retryAfterSeconds` says when to try again; HTTP endpoints answer `429` with a `Retry-After` header.
 
 ## Running a server
 
 Settings live under `application.mcp` (see `ApplicationProperties`). In production (`application-prod.yml`):
 
-| Environment variable     | Setting              | Notes                                                                                                                                                                                                                      |
-| ------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MCP_ISSUER`             | `issuer`             | Public URL of the server, without a trailing slash. Defaults to `jhipster.mail.base-url`. The MCP resource is `<issuer>/mcp`.                                                                                              |
-| `MCP_SIGNING_KEY`        | `signing-key`        | PKCS#8 PEM RSA key that signs access tokens, the same on every instance. Without it, a key is made at startup and tokens die at restart. Generate one with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072`. |
-| `MCP_GENERATION_ENABLED` | `generation-enabled` | `false` by default. Turn it on only once generation runs in a worker without network access.                                                                                                                               |
-| `MCP_DOWNLOAD_KEY`       | `download-key`       | HMAC key of download links. Needed when more than one instance serves downloads.                                                                                                                                           |
-| `MCP_DOCS_ENABLED`       | `docs.enabled`       | `true` by default: `search_docs` indexes `https://www.jhipster.tech/sitemap.xml` at startup and every 24 hours, one page at a time.                                                                                        |
+| Environment variable     | Setting              | Notes                                                                                                                                                                                                                                                                                                     |
+| ------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MCP_ISSUER`             | `issuer`             | Public URL of the server, without a trailing slash. Defaults to `jhipster.mail.base-url`. The MCP resource is `<issuer>/mcp`.                                                                                                                                                                             |
+| `MCP_SIGNING_KEY`        | `signing-key`        | PKCS#8 PEM RSA key that signs access tokens, the same on every instance. Without it, a key is made at startup: access tokens stop working at restart, while refresh tokens (stored in the database) still get new ones. Generate one with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072`. |
+| `MCP_GENERATION_ENABLED` | `generation-enabled` | `false` by default. Turn it on only once generation runs in a worker without network access.                                                                                                                                                                                                              |
+| `MCP_DOWNLOAD_KEY`       | `download-key`       | HMAC key of download links. Needed when more than one instance serves downloads.                                                                                                                                                                                                                          |
+| `MCP_ALLOWED_ORIGINS`    | `allowed-origins`    | Browser origins allowed to call `/mcp`, comma separated, besides the issuer's own. A port may be `*` (`http://localhost:*`). A request with any other `Origin` header gets `403`; requests without one (desktop and server-side clients) are not affected.                                                |
+| `MCP_DOCS_ENABLED`       | `docs.enabled`       | `true` by default: `search_docs` indexes `https://www.jhipster.tech/sitemap.xml` at startup and every 24 hours, one page at a time.                                                                                                                                                                       |
 
 Other settings: `rate-limits.*` (the numbers above), `docs.base-url`, `docs.max-pages`, `docs.refresh-interval`,
 `client-metadata.*` (timeouts and size of client ID metadata documents), `access-token-time-to-live` (1 hour) and

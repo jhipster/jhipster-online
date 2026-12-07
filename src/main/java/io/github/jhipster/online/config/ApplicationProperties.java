@@ -280,6 +280,34 @@ public class ApplicationProperties {
         private final Docs docs = new Docs();
 
         /**
+         * Browser origins (such as {@code https://app.example}) allowed to call {@code /mcp}, on top of the issuer's own
+         * origin. A request with any other Origin header is refused (DNS rebinding protection); requests without an
+         * Origin header, as non-browser clients send them, are not affected. A trailing {@code :*} allows any port.
+         */
+        private java.util.List<String> allowedOrigins = new java.util.ArrayList<>();
+
+        public java.util.List<String> getAllowedOrigins() {
+            return allowedOrigins;
+        }
+
+        public void setAllowedOrigins(java.util.List<String> allowedOrigins) {
+            this.allowedOrigins = allowedOrigins;
+        }
+
+        /** Every origin allowed on {@code /mcp}: the issuer's own, then the configured ones. */
+        public java.util.List<String> mcpAllowedOrigins() {
+            java.util.List<String> origins = new java.util.ArrayList<>();
+            java.net.URI issuerUri = java.net.URI.create(issuer);
+            origins.add(issuerUri.getScheme() + "://" + issuerUri.getRawAuthority());
+            allowedOrigins
+                .stream()
+                .map(String::strip)
+                .filter(origin -> !origin.isEmpty() && !origins.contains(origin))
+                .forEach(origins::add);
+            return origins;
+        }
+
+        /**
          * Whether the MCP tools that run a long generation and write to Git (create_app, apply_jdl_to_repo, add_ci_cd)
          * are offered. Off by default: they should open in production only once generation runs in a separate worker
          * with no network egress.

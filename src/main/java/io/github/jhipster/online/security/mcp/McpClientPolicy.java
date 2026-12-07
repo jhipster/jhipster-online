@@ -173,8 +173,10 @@ public class McpClientPolicy {
         if (authenticationMethod != null && !AUTHENTICATION_METHODS.contains(authenticationMethod)) {
             return "token_endpoint_auth_method must be one of " + AUTHENTICATION_METHODS;
         }
-        if (grantTypes != null && !GRANT_TYPES.containsAll(grantTypes)) {
-            return "grant_types must be authorization_code and refresh_token";
+        // Grant types this server does not offer (such as a JWT bearer grant) are ignored, not refused: the client
+        // gets authorization_code and refresh_token only (see apply).
+        if (grantTypes != null && !grantTypes.isEmpty() && !grantTypes.contains(AuthorizationGrantType.AUTHORIZATION_CODE.getValue())) {
+            return "grant_types must include authorization_code";
         }
         if (responseTypes != null && !Set.of("code").containsAll(responseTypes)) {
             return "response_types must be code";

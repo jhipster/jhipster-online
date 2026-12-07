@@ -248,12 +248,15 @@
           var svg = draw(entities, relationships);
           diagram.appendChild(svg);
           // Fit the drawing, labels included, now that it can be measured.
+          // Curved edges and their labels can reach above or left of the boxes: frame what is drawn.
           var box = svg.getBBox();
-          var width = Math.ceil(box.x + box.width + 20);
-          var height = Math.ceil(box.y + box.height + 20);
+          var left = Math.floor(Math.min(0, box.x - 20));
+          var top = Math.floor(Math.min(0, box.y - 20));
+          var width = Math.ceil(box.x + box.width + 20 - left);
+          var height = Math.ceil(box.y + box.height + 20 - top);
           svg.setAttribute('width', width);
           svg.setAttribute('height', height);
-          svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+          svg.setAttribute('viewBox', left + ' ' + top + ' ' + width + ' ' + height);
           reportSize();
         }
 
@@ -423,16 +426,18 @@
           return { x: (to.x - from.x) / len, y: (to.y - from.y) / len };
         }
 
-        function cardinalities(type) {
+        /** The labels at the declaring end and at the other end; the other end is optional unless required. */
+        function cardinalities(type, required) {
+          var one = required ? '1' : '0..1';
           switch (type) {
             case 'one-to-many':
               return ['1', '*'];
             case 'many-to-one':
-              return ['*', '1'];
+              return ['*', one];
             case 'many-to-many':
               return ['*', '*'];
             default:
-              return ['1', '1'];
+              return ['1', one];
           }
         }
 
@@ -506,7 +511,7 @@
             return;
           }
           var label = rel.name + (rel.inverseName ? ' / ' + rel.inverseName : '');
-          var ends = cardinalities(rel.type);
+          var ends = cardinalities(rel.type, rel.required);
           var g = el('g');
           g.appendChild(el('title', {}, rel.from + '.' + rel.name + ' (' + rel.type + ') → ' + rel.to + (rel.inverseName ? '.' + rel.inverseName : '')));
           if (a === b) {

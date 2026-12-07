@@ -44,6 +44,7 @@ import io.modelcontextprotocol.modern.server.transport.HttpServletMcpTransport;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
+import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityValidator;
 import io.modelcontextprotocol.server.transport.HttpServletStatelessServerTransport;
 import io.modelcontextprotocol.server.transport.ServerHttpHeaderValidator;
 import jakarta.servlet.http.HttpServletRequest;
@@ -73,8 +74,6 @@ public class McpServerConfiguration {
 
     static final String SERVER_TITLE = "JHipster Online";
 
-    private static final ServerHttpHeaderValidator ANY_ORIGIN = ServerHttpHeaderValidator.NOOP;
-
     @Bean
     public ServletRegistrationBean<McpEndpointServlet> mcpEndpoint(
         ApplicationProperties applicationProperties,
@@ -87,8 +86,13 @@ public class McpServerConfiguration {
         McpJsonMapper jsonMapper = McpJsonDefaults.getMapper();
         String version = Optional.ofNullable(McpServerConfiguration.class.getPackage().getImplementationVersion()).orElse("dev");
         McpTransportContextExtractor<HttpServletRequest> contextExtractor = request -> callerContext();
+        // A browser page may call /mcp only from an allowed origin (DNS rebinding protection, as the MCP transport
+        // specification requires). Requests without an Origin header, from non-browser clients, pass.
+        ServerHttpHeaderValidator originValidator = DefaultServerTransportSecurityValidator.builder()
+            .allowedOrigins(applicationProperties.getMcp().mcpAllowedOrigins())
+            .build();
 
-        // Revision 2026-07-28. Browser origins are allowed: every call carries a bearer token, never a cookie.
+        // Revision 2026-07-28.
         McpServer modernServer = McpServer.builder()
             .serverInfo(McpSchema.Implementation.builder(SERVER_NAME, version).title(SERVER_TITLE).build())
             .instructions(McpInstructions.TEXT)
@@ -111,7 +115,7 @@ public class McpServerConfiguration {
             .jsonMapper(jsonMapper)
             .endpoint(path)
             .contextExtractor(contextExtractor)
-            .httpHeaderValidator(ANY_ORIGIN)
+            .httpHeaderValidator(originValidator)
             .maxRequestSize(McpEndpointServlet.MAX_BODY_BYTES)
             .build();
 
@@ -120,7 +124,7 @@ public class McpServerConfiguration {
             .jsonMapper(jsonMapper)
             .messageEndpoint(path)
             .contextExtractor(contextExtractor)
-            .httpHeaderValidator(ANY_ORIGIN)
+            .httpHeaderValidator(originValidator)
             .maxRequestSize(McpEndpointServlet.MAX_BODY_BYTES)
             .build();
         McpStatelessSyncServer legacyServer = io.modelcontextprotocol.server.McpServer.sync(legacyTransport)
@@ -193,6 +197,9 @@ public class McpServerConfiguration {
                                 .isError(result.error());
                             if (result.structuredContent() != null) {
                                 builder.structuredContent(result.structuredContent());
+                            }
+                            if (result.meta() != null) {
+                                builder.meta(result.meta());
                             }
                             return McpSyncResponse.result(builder.build());
                         })
@@ -365,6 +372,9 @@ public class McpServerConfiguration {
                                 .isError(result.error());
                         if (result.structuredContent() != null) {
                             builder.structuredContent(result.structuredContent());
+                        }
+                        if (result.meta() != null) {
+                            builder.meta(result.meta());
                         }
                         return builder.build();
                     }

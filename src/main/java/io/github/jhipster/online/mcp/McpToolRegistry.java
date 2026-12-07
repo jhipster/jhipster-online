@@ -92,7 +92,10 @@ public class McpToolRegistry {
         try {
             return tool.handler().call(caller, arguments == null ? Map.of() : arguments);
         } catch (RateLimitExceededException e) {
-            return McpToolResult.error(e.getMessage() + " Retry after " + e.getRetryAfterSeconds() + " seconds.");
+            return McpToolResult.retryLater(
+                e.getMessage() + " Retry after " + e.getRetryAfterSeconds() + " seconds.",
+                e.getRetryAfterSeconds()
+            );
         } catch (IllegalArgumentException e) {
             return McpToolResult.error(e.getMessage());
         } catch (RuntimeException e) {

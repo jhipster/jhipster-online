@@ -57,6 +57,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -105,6 +106,7 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
@@ -301,7 +303,7 @@ public class McpSecurityConfiguration {
                     .clientAuthentication(clientAuthentication ->
                         clientAuthentication
                             .authenticationConverters(converters ->
-                                converters.add(0, new PublicClientRefreshTokenAuthentication.Converter())
+                                converters.add(0, new PublicClientRefreshTokenAuthentication.Converter("/oauth2/revoke"))
                             )
                             .authenticationProviders(providers ->
                                 providers.add(0, new PublicClientRefreshTokenAuthentication.Provider(registeredClientRepository))
@@ -325,6 +327,10 @@ public class McpSecurityConfiguration {
                                     grantTypes.add(AuthorizationGrantType.REFRESH_TOKEN.getValue());
                                 })
                                 .tokenEndpointAuthenticationMethods(methods -> {
+                                    methods.clear();
+                                    methods.addAll(List.of("none", "client_secret_basic", "client_secret_post"));
+                                })
+                                .tokenRevocationEndpointAuthenticationMethods(methods -> {
                                     methods.clear();
                                     methods.addAll(List.of("none", "client_secret_basic", "client_secret_post"));
                                 })
@@ -415,15 +421,17 @@ public class McpSecurityConfiguration {
         RSAKey mcpSigningKey,
         ActiveAuthorizationValidator activeAuthorizationValidator,
         RateLimitService rateLimitService,
-        McpAccessDeniedHandler accessDeniedHandler
+        McpAccessDeniedHandler accessDeniedHandler,
+        org.springframework.beans.factory.ObjectProvider<io.github.jhipster.online.mcp.McpToolRegistry> toolRegistry
     ) {
         String path = properties.getPath();
         String resourceMetadataUrl = resourceMetadataUrl();
-        BearerTokenAuthenticationEntryPoint entryPoint = new BearerTokenAuthenticationEntryPoint();
-        entryPoint.setResourceMetadataParameterResolver(request -> resourceMetadataUrl);
+        BearerTokenAuthenticationEntryPoint bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
+        bearerEntryPoint.setResourceMetadataParameterResolver(request -> resourceMetadataUrl);
+        AuthenticationEntryPoint entryPoint = withScopeHint(bearerEntryPoint, toolRegistry);
         http.securityMatcher(path, path + "/**", PROTECTED_RESOURCE_METADATA_PATH + "/**")
             .csrf(csrf -> csrf.disable())
-            .cors(cors -> cors.configurationSource(publicCorsConfigurationSource()))
+            .cors(cors -> cors.configurationSource(mcpCorsConfigurationSource(path)))
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(authorize ->
                 authorize
@@ -461,6 +469,31 @@ public class McpSecurityConfiguration {
         return http.build();
     }
 
+    /**
+     * Adds {@code scope="..."} to the 401 challenge (MCP authorization, scope selection): the scopes of the tools this
+     * server offers, so a client does not ask for scopes no offered tool uses (such as app:generate while generation is
+     * off). A call that needs more answers 403 insufficient_scope with the scopes to add.
+     */
+    private static AuthenticationEntryPoint withScopeHint(
+        AuthenticationEntryPoint delegate,
+        org.springframework.beans.factory.ObjectProvider<io.github.jhipster.online.mcp.McpToolRegistry> toolRegistry
+    ) {
+        return (request, response, exception) -> {
+            delegate.commence(request, response, exception);
+            String challenge = response.getHeader(HttpHeaders.WWW_AUTHENTICATE);
+            io.github.jhipster.online.mcp.McpToolRegistry registry = toolRegistry.getIfAvailable();
+            if (challenge == null || challenge.contains("scope=") || registry == null || response.isCommitted()) {
+                return;
+            }
+            java.util.Set<String> used = new java.util.HashSet<>();
+            registry.all().forEach(tool -> used.addAll(tool.requiredScopes(java.util.Map.of())));
+            String scopes = McpScopes.ALL.stream().filter(used::contains).collect(java.util.stream.Collectors.joining(" "));
+            if (!scopes.isEmpty()) {
+                response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge + ", scope=\"" + scopes + "\"");
+            }
+        };
+    }
+
     @Bean
     public McpAccessDeniedHandler mcpAccessDeniedHandler() {
         return new McpAccessDeniedHandler(resourceMetadataUrl());
@@ -496,8 +529,37 @@ public class McpSecurityConfiguration {
         return decoder;
     }
 
+    /**
+     * CORS on {@code /mcp}: only the allowed origins (the issuer's and {@code application.mcp.allowed-origins}), like
+     * the transport's Origin check. Its protected resource metadata stays readable from any origin.
+     */
+    private CorsConfigurationSource mcpCorsConfigurationSource(String path) {
+        CorsConfiguration mcp = corsConfiguration();
+        mcp.setAllowedOriginPatterns(null);
+        mcp.setAllowedOrigins(null);
+        for (String origin : properties.mcpAllowedOrigins()) {
+            if (origin.endsWith(":*")) {
+                mcp.addAllowedOriginPattern(origin.substring(0, origin.length() - 2) + ":[*]");
+                mcp.addAllowedOrigin(origin.substring(0, origin.length() - 2));
+            } else {
+                mcp.addAllowedOrigin(origin);
+            }
+        }
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration(path, mcp);
+        source.registerCorsConfiguration(path + "/**", mcp);
+        source.registerCorsConfiguration("/**", corsConfiguration());
+        return source;
+    }
+
     /** MCP clients that run in a browser call these endpoints with fetch; they send no cookies. */
     private static CorsConfigurationSource publicCorsConfigurationSource() {
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", corsConfiguration());
+        return source;
+    }
+
+    private static CorsConfiguration corsConfiguration() {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.addAllowedOriginPattern("*");
         configuration.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
@@ -516,9 +578,7 @@ public class McpSecurityConfiguration {
         configuration.setExposedHeaders(List.of("WWW-Authenticate", "Mcp-Session-Id", "Retry-After"));
         configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", configuration);
-        return source;
+        return configuration;
     }
 
     /** The Deny button of the consent page sends {@value #CONSENT_ACTION}=deny: grant nothing, forget the earlier consent. */

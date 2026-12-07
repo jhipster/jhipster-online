@@ -25,12 +25,21 @@ import java.util.Map;
  * What a tool returns, independent of the MCP protocol revision: a short text for the model and, on
  * success, the structured result matching the tool's output schema.
  */
-public record McpToolResult(String text, Map<String, Object> structuredContent, boolean error) {
+public record McpToolResult(String text, Map<String, Object> structuredContent, boolean error, Map<String, Object> meta) {
+    public McpToolResult(String text, Map<String, Object> structuredContent, boolean error) {
+        this(text, structuredContent, error, null);
+    }
+
     public static McpToolResult ok(String text, Map<String, Object> structuredContent) {
         return new McpToolResult(text, structuredContent, false);
     }
 
     public static McpToolResult error(String text) {
         return new McpToolResult(text, null, true);
+    }
+
+    /** A rate-limit error: the result's {@code _meta.retryAfterSeconds} says when to call again. */
+    public static McpToolResult retryLater(String text, long retryAfterSeconds) {
+        return new McpToolResult(text, null, true, Map.of("retryAfterSeconds", retryAfterSeconds));
     }
 }

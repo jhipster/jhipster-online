@@ -84,6 +84,7 @@ class McpEndpointIT {
         registry.add("application.mcp.docs.enabled", () -> "true");
         registry.add("application.mcp.docs.base-url", () -> "http://127.0.0.1:" + DOCS_SITE.getAddress().getPort());
         registry.add("application.mcp.docs.delay", () -> "0ms");
+        registry.add("application.mcp.allowed-origins", () -> "https://allowed.example, http://127.0.0.1:*");
     }
 
     private static com.sun.net.httpserver.HttpServer docsSite() {
@@ -160,6 +161,56 @@ class McpEndpointIT {
         HttpResponse<String> response = post(null, null, legacyRequest("tools/list", Map.of()), Map.of());
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains("resource_metadata=");
+        // The scopes of the offered tools (generation is on in tests, so all of them)
+        assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains(
+            "scope=\"jdl:read jdl:write git:read git:write app:generate\""
+        );
+    }
+
+    @Test
+    void originHeaderIsValidated() throws Exception {
+        Map<String, Object> body = legacyRequest("tools/list", Map.of());
+        // No Origin header: desktop and server-side clients
+        assertThat(post(token, LEGACY, body, Map.of()).statusCode()).isEqualTo(200);
+        // The issuer's own origin and the configured ones
+        assertThat(post(token, LEGACY, body, Map.of("Origin", "http://localhost")).statusCode()).isEqualTo(200);
+        assertThat(post(token, LEGACY, body, Map.of("Origin", "https://allowed.example")).statusCode()).isEqualTo(200);
+        assertThat(post(token, LEGACY, body, Map.of("Origin", "http://127.0.0.1:5173")).statusCode()).isEqualTo(200);
+        // Any other origin is refused, with or without a token, in both generations
+        assertThat(post(token, LEGACY, body, Map.of("Origin", "https://evil.example")).statusCode()).isEqualTo(403);
+        assertThat(post(null, LEGACY, body, Map.of("Origin", "https://evil.example")).statusCode()).isEqualTo(403);
+        Map<String, Object> modernBody = legacyRequest(
+            "tools/list",
+            Map.of(
+                "_meta",
+                Map.of("io.modelcontextprotocol/protocolVersion", MODERN, "io.modelcontextprotocol/clientCapabilities", Map.of())
+            )
+        );
+        Map<String, String> modernHeaders = Map.of("Mcp-Method", "tools/list", "Origin", "https://evil.example");
+        assertThat(post(token, MODERN, modernBody, modernHeaders).statusCode()).isEqualTo(403);
+        assertThat(post(token, LEGACY, body, Map.of("Origin", "null")).statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void corsPreflightOnlyForAllowedOrigins() throws Exception {
+        HttpResponse<String> refused = preflight("https://evil.example");
+        assertThat(refused.statusCode()).isEqualTo(403);
+        assertThat(refused.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+        HttpResponse<String> allowed = preflight("https://allowed.example");
+        assertThat(allowed.statusCode()).isEqualTo(200);
+        assertThat(allowed.headers().firstValue("Access-Control-Allow-Origin")).contains("https://allowed.example");
+    }
+
+    private HttpResponse<String> preflight(String origin) throws Exception {
+        return http.send(
+            HttpRequest.newBuilder(uri())
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "authorization, content-type, mcp-protocol-version")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .build(),
+            HttpResponse.BodyHandlers.ofString()
+        );
     }
 
     @Test
