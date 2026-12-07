@@ -88,9 +88,30 @@ public class McpServerConfiguration {
         McpTransportContextExtractor<HttpServletRequest> contextExtractor = request -> callerContext();
         // A browser page may call /mcp only from an allowed origin (DNS rebinding protection, as the MCP transport
         // specification requires). Requests without an Origin header, from non-browser clients, pass.
-        ServerHttpHeaderValidator originValidator = DefaultServerTransportSecurityValidator.builder()
+        // Scheme and host are case-insensitive: compare in lower case, as the CORS check in front of /mcp does.
+        ServerHttpHeaderValidator allowedOrigins = DefaultServerTransportSecurityValidator.builder()
             .allowedOrigins(applicationProperties.getMcp().mcpAllowedOrigins())
             .build();
+        ServerHttpHeaderValidator originValidator = headers ->
+            allowedOrigins.validate(
+                new io.modelcontextprotocol.server.transport.HeaderAccessor() {
+                    @Override
+                    public List<String> getHeader(String name) {
+                        List<String> values = headers.getHeader(name);
+                        return values == null || !"Origin".equalsIgnoreCase(name)
+                            ? values
+                            : values
+                                  .stream()
+                                  .map(value -> value.toLowerCase(java.util.Locale.ROOT))
+                                  .toList();
+                    }
+
+                    @Override
+                    public List<String> getHeaderNames() {
+                        return headers.getHeaderNames();
+                    }
+                }
+            );
 
         // Revision 2026-07-28.
         McpServer modernServer = McpServer.builder()

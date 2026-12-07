@@ -175,6 +175,9 @@ class McpEndpointIT {
         // The issuer's own origin and the configured ones
         assertThat(post(token, LEGACY, body, Map.of("Origin", "http://localhost")).statusCode()).isEqualTo(200);
         assertThat(post(token, LEGACY, body, Map.of("Origin", "https://allowed.example")).statusCode()).isEqualTo(200);
+        // Scheme and host are case-insensitive, with or without a token
+        assertThat(post(token, LEGACY, body, Map.of("Origin", "HTTPS://Allowed.Example")).statusCode()).isEqualTo(200);
+        assertThat(post(null, LEGACY, body, Map.of("Origin", "HTTPS://Allowed.Example")).statusCode()).isEqualTo(401);
         assertThat(post(token, LEGACY, body, Map.of("Origin", "http://127.0.0.1:5173")).statusCode()).isEqualTo(200);
         // Any other origin is refused, with or without a token, in both generations
         assertThat(post(token, LEGACY, body, Map.of("Origin", "https://evil.example")).statusCode()).isEqualTo(403);
@@ -595,7 +598,7 @@ class McpEndpointIT {
             Map.of(
                 "jdl",
                 "entity Author { name String required }\nentity Book { title String }\n" +
-                    "relationship OneToMany { Author{books} to Book{author} }\n" +
+                    "relationship OneToMany { Author{books} to Book{author required} }\n" +
                     "relationship ManyToOne { Book{owner(login)} to User with builtInEntity }"
             )
         );
@@ -617,7 +620,10 @@ class McpEndpointIT {
             );
         }
         assertThat(edges).containsExactlyInAnyOrder("Author.books one-to-many Book", "Book.owner many-to-one User");
-        assertThat(structured.path("mermaid").asString()).startsWith("erDiagram").contains("Author ||--o{ Book : \"books / author\"");
+        assertThat(structured.path("mermaid").asString())
+            .startsWith("erDiagram")
+            .contains("Author ||--o{ Book : \"books / author\"")
+            .contains("Book }o--o| User : \"owner\"");
         assertThat(result.path("content").get(0).path("text").asString()).contains("```mermaid");
 
         JsonNode invalid = call(token, "show_jdl_diagram", Map.of("jdl", "entity Book { title Strin required }"));

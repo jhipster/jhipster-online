@@ -82,7 +82,9 @@ public class McpDiagramTools implements McpToolProvider {
                 "inverseName",
                 nullable(string("The relationship's name in to; null when it is unidirectional.")),
                 "required",
-                bool(null),
+                bool("Whether each from has a to."),
+                "inverseRequired",
+                bool("Whether the inverse side, in to, is required: each to has a from."),
                 "builtIn",
                 bool("Whether to is a built-in entity, such as User.")
             ),
@@ -92,6 +94,7 @@ public class McpDiagramTools implements McpToolProvider {
             "to",
             "inverseName",
             "required",
+            "inverseRequired",
             "builtIn"
         );
         return new McpToolDefinition(
@@ -163,6 +166,7 @@ public class McpDiagramTools implements McpToolProvider {
                 edge.put("to", r.otherEntity());
                 edge.put("inverseName", r.inverseName());
                 edge.put("required", r.required());
+                edge.put("inverseRequired", r.inverseRequired());
                 edge.put("builtIn", r.builtIn());
                 relationships.add(edge);
             }
@@ -215,7 +219,7 @@ public class McpDiagramTools implements McpToolProvider {
                 out.append("  ")
                     .append(model.name())
                     .append(' ')
-                    .append(cardinality(r.type(), r.required()))
+                    .append(cardinality(r.type(), r.required(), r.inverseRequired()))
                     .append(' ')
                     .append(r.otherEntity())
                     .append(" : \"")
@@ -226,12 +230,17 @@ public class McpDiagramTools implements McpToolProvider {
         return out.toString();
     }
 
-    /** The Mermaid crow's foot for a relationship seen from its declaring side; required makes the other end mandatory. */
-    private static String cardinality(String type, boolean required) {
+    /**
+     * The Mermaid crow's foot for a relationship seen from its declaring side: required makes the other end mandatory,
+     * inverseRequired the declaring end.
+     */
+    static String cardinality(String type, boolean required, boolean inverseRequired) {
+        String toOne = required ? "||" : "o|";
+        String fromOne = inverseRequired ? "||" : "|o";
         return switch (type) {
-            case "one-to-one" -> required ? "||--||" : "||--o|";
-            case "one-to-many" -> "||--o{";
-            case "many-to-one" -> required ? "}o--||" : "}o--o|";
+            case "one-to-one" -> fromOne + "--" + toOne;
+            case "one-to-many" -> fromOne + "--o{";
+            case "many-to-one" -> "}o--" + toOne;
             case "many-to-many" -> "}o--o{";
             default -> "||--||";
         };

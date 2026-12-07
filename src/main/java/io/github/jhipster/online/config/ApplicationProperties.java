@@ -298,10 +298,11 @@ public class ApplicationProperties {
         public java.util.List<String> mcpAllowedOrigins() {
             java.util.List<String> origins = new java.util.ArrayList<>();
             java.net.URI issuerUri = java.net.URI.create(issuer);
-            origins.add(issuerUri.getScheme() + "://" + issuerUri.getRawAuthority());
+            // Scheme and host are case-insensitive; the /mcp origin check compares in lower case
+            origins.add((issuerUri.getScheme() + "://" + issuerUri.getRawAuthority()).toLowerCase(java.util.Locale.ROOT));
             allowedOrigins
                 .stream()
-                .map(String::strip)
+                .map(origin -> origin.strip().toLowerCase(java.util.Locale.ROOT))
                 .filter(origin -> !origin.isEmpty() && !origins.contains(origin))
                 .forEach(origins::add);
             return origins;

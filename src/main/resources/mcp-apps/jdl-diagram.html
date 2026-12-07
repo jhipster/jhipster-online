@@ -367,8 +367,20 @@
           var boxes = el('g');
           svg.appendChild(edges);
           svg.appendChild(boxes);
+          // Relationships between the same two entities are spread apart so their labels do not overlap.
+          var pairCount = {};
+          var pairIndex = {};
+          function pairKey(rel) {
+            return rel.from < rel.to ? rel.from + '\u0000' + rel.to : rel.to + '\u0000' + rel.from;
+          }
           relationships.forEach(function (rel) {
-            drawEdge(edges, byName[rel.from], byName[rel.to], rel, nodes);
+            pairCount[pairKey(rel)] = (pairCount[pairKey(rel)] || 0) + 1;
+          });
+          relationships.forEach(function (rel) {
+            var key = pairKey(rel);
+            var index = pairIndex[key] || 0;
+            pairIndex[key] = index + 1;
+            drawEdge(edges, byName[rel.from], byName[rel.to], rel, nodes, index, pairCount[key]);
           });
           nodes.forEach(function (n) {
             drawBox(boxes, n);
@@ -426,18 +438,22 @@
           return { x: (to.x - from.x) / len, y: (to.y - from.y) / len };
         }
 
-        /** The labels at the declaring end and at the other end; the other end is optional unless required. */
-        function cardinalities(type, required) {
+        /**
+         * The labels at the declaring end and at the other end: the other end is optional unless required, the declaring
+         * end unless the inverse side is required.
+         */
+        function cardinalities(type, required, inverseRequired) {
           var one = required ? '1' : '0..1';
+          var from = inverseRequired ? '1' : '0..1';
           switch (type) {
             case 'one-to-many':
-              return ['1', '*'];
+              return [from, '*'];
             case 'many-to-one':
               return ['*', one];
             case 'many-to-many':
               return ['*', '*'];
             default:
-              return ['1', one];
+              return [from, one];
           }
         }
 
@@ -506,23 +522,35 @@
           return { x: mid.x + nx * offsets[0], y: mid.y + ny * offsets[0] };
         }
 
-        function drawEdge(parent, a, b, rel, nodes) {
+        function drawEdge(parent, a, b, rel, nodes, index, count) {
           if (!a || !b) {
             return;
           }
           var label = rel.name + (rel.inverseName ? ' / ' + rel.inverseName : '');
-          var ends = cardinalities(rel.type, rel.required);
+          var ends = cardinalities(rel.type, rel.required, rel.inverseRequired);
+          var spread = count > 1 ? (index - (count - 1) / 2) * 70 : 0;
           var g = el('g');
           g.appendChild(el('title', {}, rel.from + '.' + rel.name + ' (' + rel.type + ') → ' + rel.to + (rel.inverseName ? '.' + rel.inverseName : '')));
           if (a === b) {
             var x = a.x + a.w;
-            var y = a.y + HEAD;
-            g.appendChild(el('path', { class: 'edge', d: 'M' + x + ',' + y + ' C' + (x + 50) + ',' + (y - 20) + ' ' + (x + 50) + ',' + (y + 40) + ' ' + x + ',' + (y + 20) }));
-            g.appendChild(el('text', { class: 'edge-label', x: x + 44, y: y + 12 }, label));
+            var y = a.y + HEAD + index * 28;
+            var reach = 50 + index * 30;
+            g.appendChild(el('path', { class: 'edge', d: 'M' + x + ',' + y + ' C' + (x + reach) + ',' + (y - 20) + ' ' + (x + reach) + ',' + (y + 40) + ' ' + x + ',' + (y + 20) }));
+            g.appendChild(el('text', { class: 'edge-label', x: x + reach - 6, y: y + 12 }, label));
             parent.appendChild(g);
             return;
           }
           var c = bend(a, b, nodes);
+          if (spread !== 0) {
+            // The same normal for both directions of the pair, so the edges fan out on either side.
+            var first = a.name < b.name ? a : b;
+            var second = first === a ? b : a;
+            var f = { x: first.x + first.w / 2, y: first.y + first.h / 2 };
+            var s = { x: second.x + second.w / 2, y: second.y + second.h / 2 };
+            var length = Math.hypot(s.x - f.x, s.y - f.y) || 1;
+            var base = c || { x: (f.x + s.x) / 2, y: (f.y + s.y) / 2 };
+            c = { x: base.x - ((s.y - f.y) / length) * spread * 2, y: base.y + ((s.x - f.x) / length) * spread * 2 };
+          }
           var p, q, mid, ua, ub;
           if (c) {
             p = border(a, c.x, c.y);
@@ -541,6 +569,11 @@
           }
           g.appendChild(el('text', { class: 'card', x: p.x + ua.x * 14 - ua.y * 9, y: p.y + ua.y * 14 + ua.x * 9 + 4, 'text-anchor': 'middle' }, ends[0]));
           g.appendChild(el('text', { class: 'card', x: q.x + ub.x * 14 + ub.y * 9, y: q.y + ub.y * 14 - ub.x * 9 + 4, 'text-anchor': 'middle' }, ends[1]));
+          // On an edge too short for its label, the label moves off the line, to the side away from the cardinalities.
+          var room = Math.hypot(q.x - p.x, q.y - p.y);
+          if (room < label.length * 7 + 40) {
+            mid = { x: mid.x + ua.y * 14, y: mid.y - ua.x * 14 };
+          }
           g.appendChild(el('text', { class: 'edge-label', x: mid.x, y: mid.y + 4, 'text-anchor': 'middle' }, label));
           parent.appendChild(g);
         }

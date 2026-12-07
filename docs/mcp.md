@@ -77,8 +77,9 @@ expires (10 minutes by default), so it is for the user only.
 `show_jdl_diagram` names an [MCP App](https://github.com/modelcontextprotocol/ext-apps) view,
 `ui://jhipster-online/jdl-diagram.html`. Clients that support MCP Apps draw the diagram in the conversation; the view
 is self-contained and makes no network request. Other clients show the Mermaid text from the same result. Both show
-whether a relationship is required: the to-one end reads `1` when it is required and `0..1` otherwise (in Mermaid,
-`||` and `o|`).
+whether each side of a relationship is required: an end reads `1` when the relationship is required from the other
+side and `0..1` otherwise (in Mermaid, `||` and `o|`). For a one-to-many, the "one" end is required when the inverse
+field (in the "many" entity) is.
 
 ## Skills
 

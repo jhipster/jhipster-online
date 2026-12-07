@@ -52,15 +52,29 @@ public class McpAuthorizationService {
         this.activeAuthorizationValidator = activeAuthorizationValidator;
     }
 
+    /** How Spring Authorization Server marks a revoked token in its stored metadata. */
+    private static final String INVALIDATED = "%\"metadata.token.invalidated\":true%";
+
     /** The clients this user allowed, with the scopes they hold and when they last got a token. */
     @Transactional(readOnly = true)
     public List<McpClientAuthorization> findForUser(String login) {
+        // Only clients holding a token or a sign-in code that still works: not one whose tokens were all revoked (at the
+        // revocation endpoint, or after a refresh token replay) or expired, nor one whose code expired unused.
+        Timestamp now = Timestamp.from(java.time.Instant.now());
         return jdbcTemplate.query(
             "select rc.id, rc.client_id, rc.client_name, c.authorities, " +
                 "(select max(a.access_token_issued_at) from oauth2_authorization a " +
                 "where a.registered_client_id = c.registered_client_id and a.principal_name = c.principal_name) as last_used " +
                 "from oauth2_authorization_consent c join oauth2_registered_client rc on rc.id = c.registered_client_id " +
-                "where c.principal_name = ? order by rc.client_name",
+                "where c.principal_name = ? and exists (select 1 from oauth2_authorization a " +
+                "where a.registered_client_id = c.registered_client_id and a.principal_name = c.principal_name and (" +
+                "(a.refresh_token_value is not null and a.refresh_token_expires_at > ? and " +
+                "(a.refresh_token_metadata is null or a.refresh_token_metadata not like ?)) or " +
+                "(a.access_token_value is not null and a.access_token_expires_at > ? and " +
+                "(a.access_token_metadata is null or a.access_token_metadata not like ?)) or " +
+                "(a.authorization_code_value is not null and a.authorization_code_expires_at > ? and " +
+                "(a.authorization_code_metadata is null or a.authorization_code_metadata not like ?)))) " +
+                "order by rc.client_name",
             (rs, rowNum) -> {
                 Timestamp lastUsed = rs.getTimestamp("last_used");
                 return new McpClientAuthorization(
@@ -76,7 +90,13 @@ public class McpAuthorizationService {
                     lastUsed != null ? lastUsed.toInstant() : null
                 );
             },
-            login
+            login,
+            now,
+            INVALIDATED,
+            now,
+            INVALIDATED,
+            now,
+            INVALIDATED
         );
     }
 

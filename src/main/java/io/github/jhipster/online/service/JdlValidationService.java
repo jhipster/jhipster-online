@@ -28,6 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -124,7 +125,15 @@ public class JdlValidationService {
     }
 
     /** One entity as the generator understood it. */
-    public record EntityModel(String name, List<Field> fields, List<Relationship> relationships) {}
+    /**
+     * @param requiredInverses the inverse (right) sides of relationships declared by other entities that are required
+     *     here, as {@code <relationship name>@<other entity, lower case>}
+     */
+    public record EntityModel(String name, List<Field> fields, List<Relationship> relationships, Set<String> requiredInverses) {
+        public EntityModel(String name, List<Field> fields, List<Relationship> relationships) {
+            this(name, fields, relationships, Set.of());
+        }
+    }
 
     public record Field(String name, String type, boolean required) {}
 
@@ -132,7 +141,23 @@ public class JdlValidationService {
      * A relationship from its owning side. {@code otherEntity} is the other entity's name as declared
      * (such as {@code User} for the built-in entity); {@code inverseName} is null when it is unidirectional.
      */
-    public record Relationship(String name, String type, String otherEntity, String inverseName, boolean required, boolean builtIn) {}
+    /**
+     * @param required whether this side is required: each entity here has an other entity
+     * @param inverseRequired whether the inverse side, in the other entity, is required: each other entity has one here
+     */
+    public record Relationship(
+        String name,
+        String type,
+        String otherEntity,
+        String inverseName,
+        boolean required,
+        boolean builtIn,
+        boolean inverseRequired
+    ) {
+        public Relationship(String name, String type, String otherEntity, String inverseName, boolean required, boolean builtIn) {
+            this(name, type, otherEntity, inverseName, required, builtIn, false);
+        }
+    }
 
     /**
      * Validates the JDL.
@@ -249,8 +274,16 @@ public class JdlValidationService {
             );
         }
         List<Relationship> relationships = new ArrayList<>();
+        Set<String> requiredInverses = new HashSet<>();
         for (JsonNode relationship : json.path("relationships")) {
             if ("right".equals(relationship.path("relationshipSide").asString("left"))) {
+                if (hasRule(relationship.path("relationshipValidateRules"))) {
+                    requiredInverses.add(
+                        relationship.path("relationshipName").asString("") +
+                            "@" +
+                            relationship.path("otherEntityName").asString("").toLowerCase(Locale.ROOT)
+                    );
+                }
                 continue;
             }
             JsonNode inverse = relationship.path("otherEntityRelationshipName");
@@ -265,7 +298,7 @@ public class JdlValidationService {
                 )
             );
         }
-        return new EntityModel(name, fields, relationships);
+        return new EntityModel(name, fields, relationships, Set.copyOf(requiredInverses));
     }
 
     private static boolean hasRule(JsonNode rules) {
@@ -298,10 +331,15 @@ public class JdlValidationService {
                         other.toLowerCase(Locale.ROOT),
                         other.isEmpty() ? other : Character.toUpperCase(other.charAt(0)) + other.substring(1)
                     );
-                    return new Relationship(r.name(), r.type(), name, r.inverseName(), r.required(), r.builtIn());
+                    EntityModel otherModel = models.get(name);
+                    boolean inverseRequired =
+                        r.inverseName() != null &&
+                        otherModel != null &&
+                        otherModel.requiredInverses().contains(r.inverseName() + "@" + model.name().toLowerCase(Locale.ROOT));
+                    return new Relationship(r.name(), r.type(), name, r.inverseName(), r.required(), r.builtIn(), inverseRequired);
                 })
                 .toList();
-            resolved.add(new EntityModel(model.name(), List.copyOf(model.fields()), relationships));
+            resolved.add(new EntityModel(model.name(), List.copyOf(model.fields()), relationships, model.requiredInverses()));
         }
         return List.copyOf(resolved);
     }

@@ -35,7 +35,7 @@ class McpDiagramToolsTest {
             new EntityModel(
                 "Author",
                 List.of(new Field("name", "String", true)),
-                List.of(new Relationship("books", "one-to-many", "Book", "author", false, false))
+                List.of(new Relationship("books", "one-to-many", "Book", "author", false, false, true))
             ),
             new EntityModel(
                 "Book",
@@ -66,9 +66,9 @@ class McpDiagramToolsTest {
               Author ||--o{ Book : "books / author"
               Book }o--o| User : "owner"
               Book }o--o{ Tag : "tags / books"
-              Book ||--o| Cover : "cover"
+              Book |o--o| Cover : "cover"
               Book }o--|| Publisher : "publisher"
-              Book ||--|| Isbn : "isbn"
+              Book |o--|| Isbn : "isbn"
             """
         );
     }
@@ -79,5 +79,13 @@ class McpDiagramToolsTest {
         assertThat(app.html()).contains("ui/initialize").doesNotContain("<script src");
         assertThat(app.size()).isPositive();
         assertThat(McpApps.toolMeta(app.uri())).containsEntry("ui/resourceUri", app.uri());
+    }
+
+    @Test
+    void theDeclaringEndIsOptionalUnlessTheInverseSideIsRequired() {
+        assertThat(McpDiagramTools.cardinality("one-to-many", false, false)).isEqualTo("|o--o{");
+        assertThat(McpDiagramTools.cardinality("one-to-many", false, true)).isEqualTo("||--o{");
+        assertThat(McpDiagramTools.cardinality("one-to-one", true, true)).isEqualTo("||--||");
+        assertThat(McpDiagramTools.cardinality("many-to-one", false, false)).isEqualTo("}o--o|");
     }
 }

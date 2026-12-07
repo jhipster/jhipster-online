@@ -161,6 +161,9 @@ class McpAuthorizationIT {
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     @Test
     void registrationKeepsOnlyMcpScopes() throws Exception {
         JsonNode client = register("jdl:read openid admin");
@@ -333,6 +336,29 @@ class McpAuthorizationIT {
         mockMvc
             .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
             .andExpect(status().isUnauthorized());
+        // The assistant leaves the AI assistants page.
+        String websiteToken = websiteToken();
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.clientId == '" + clientId + "')]").isEmpty());
+        // One holding a sign-in code is listed (and can be revoked) until the code expires unused.
+        authorizationCode(otherClientId, "jdl:read", Pkce.create(), login());
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken))
+            .andExpect(jsonPath("$[?(@.clientId == '" + otherClientId + "')]").isNotEmpty());
+        String otherId = registeredClientRepository.findByClientId(otherClientId).getId();
+        // (Connections do not auto-commit here: write in a transaction.)
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update(
+                "update oauth2_authorization set authorization_code_expires_at = ? where registered_client_id = ?",
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60)),
+                otherId
+            )
+        );
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken))
+            .andExpect(jsonPath("$[?(@.clientId == '" + otherClientId + "')]").isEmpty());
     }
 
     @Test

@@ -69,7 +69,7 @@ class JdlValidationServiceModelTest {
             new Relationship("lines", "many-to-many", "OrderLine", "books", false, false)
         );
         assertThat(resolved.get(0).relationships()).containsExactly(
-            new Relationship("books", "one-to-many", "Book", "author", true, false)
+            new Relationship("books", "one-to-many", "Book", "author", true, false, true)
         );
     }
 }
