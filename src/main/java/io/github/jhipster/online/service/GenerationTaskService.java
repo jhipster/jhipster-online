@@ -76,7 +76,16 @@ public class GenerationTaskService {
 
     private final Map<String, StringBuilder> pendingLogs = new ConcurrentHashMap<>();
 
-    private final Map<String, Object> locks = new ConcurrentHashMap<>();
+    /** Number of locks that serialize changes to tasks: a task always uses the same one, and no lock is ever removed. */
+    static final int LOCK_STRIPES = 64;
+
+    private final Object[] locks = new Object[LOCK_STRIPES];
+
+    {
+        for (int i = 0; i < LOCK_STRIPES; i++) {
+            locks[i] = new Object();
+        }
+    }
 
     public GenerationTaskService(GenerationTaskRepository repository, PlatformTransactionManager transactionManager) {
         this.repository = repository;
@@ -193,7 +202,6 @@ public class GenerationTaskService {
                 if (failures >= MAX_FLUSH_FAILURES) {
                     LOG.error("Dropping the pending log of task {} after {} failed writes", id, failures, e);
                     pendingLogs.remove(id);
-                    locks.remove(id);
                     flushFailures.remove(id);
                 } else {
                     LOG.warn("Unable to write the log of task {}", id, e);
@@ -203,7 +211,7 @@ public class GenerationTaskService {
     }
 
     /**
-     * Deletes tasks older than {@link #RETENTION}. Runs every hour.
+     * Marks tasks left queued or running for more than {@link #STALE_AFTER} as failed. Runs every 10 minutes.
      */
     @Scheduled(fixedDelay = 600_000, initialDelay = 60_000)
     public void failStaleTasks() {
@@ -216,6 +224,9 @@ public class GenerationTaskService {
         }
     }
 
+    /**
+     * Deletes tasks older than {@link #RETENTION}. Runs every hour.
+     */
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 60_000)
     public void deleteOldTasks() {
         Integer deleted = transactionTemplate.execute(status -> repository.deleteCreatedBefore(Instant.now().minus(RETENTION)));
@@ -234,7 +245,7 @@ public class GenerationTaskService {
      * Changes to one task are serialized in this JVM; a concurrent write from another instance is retried.
      */
     private void update(String id, Consumer<GenerationTask> change) {
-        synchronized (locks.computeIfAbsent(id, key -> new Object())) {
+        synchronized (lockFor(id)) {
             for (int attempt = 1; ; attempt++) {
                 String pending = takePending(id);
                 try {
@@ -260,13 +271,13 @@ public class GenerationTaskService {
                 } catch (RuntimeException e) {
                     restorePending(id, pending);
                     throw e;
-                } finally {
-                    if (!pendingLogs.containsKey(id)) {
-                        locks.remove(id);
-                    }
                 }
             }
         }
+    }
+
+    private Object lockFor(String id) {
+        return locks[Math.floorMod(id.hashCode(), LOCK_STRIPES)];
     }
 
     private String takePending(String id) {
