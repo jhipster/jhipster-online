@@ -31,6 +31,7 @@ import java.util.function.Function;
  * @param readOnly whether the tool changes nothing outside Online's own database
  * @param argumentScopes scopes the access token must also grant for these arguments (for instance a
  *     repository target), on top of {@code requiredScopes}
+ * @param meta the tool's {@code _meta}, such as the MCP App it renders in; null for none
  */
 public record McpToolDefinition(
     String name,
@@ -41,11 +42,28 @@ public record McpToolDefinition(
     Set<String> requiredScopes,
     boolean readOnly,
     Handler handler,
-    Function<Map<String, Object>, Set<String>> argumentScopes
+    Function<Map<String, Object>, Set<String>> argumentScopes,
+    Map<String, Object> meta
 ) {
     public McpToolDefinition {
         requiredScopes = Set.copyOf(requiredScopes);
         argumentScopes = argumentScopes == null ? arguments -> Set.of() : argumentScopes;
+        meta = meta == null ? null : Map.copyOf(meta);
+    }
+
+    /** A tool without {@code _meta}. */
+    public McpToolDefinition(
+        String name,
+        String title,
+        String description,
+        Map<String, Object> inputSchema,
+        Map<String, Object> outputSchema,
+        Set<String> requiredScopes,
+        boolean readOnly,
+        Handler handler,
+        Function<Map<String, Object>, Set<String>> argumentScopes
+    ) {
+        this(name, title, description, inputSchema, outputSchema, requiredScopes, readOnly, handler, argumentScopes, null);
     }
 
     /** A tool whose scopes do not depend on its arguments. */
@@ -59,7 +77,7 @@ public record McpToolDefinition(
         boolean readOnly,
         Handler handler
     ) {
-        this(name, title, description, inputSchema, outputSchema, requiredScopes, readOnly, handler, null);
+        this(name, title, description, inputSchema, outputSchema, requiredScopes, readOnly, handler, null, null);
     }
 
     /** Every scope a call with these arguments needs. Arguments of the wrong shape add no scope: the handler rejects them. */

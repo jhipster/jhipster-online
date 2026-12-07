@@ -27,9 +27,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -65,6 +69,9 @@ public class JdlValidationService {
 
     /** An application block, once comments are removed: not inside braces of a relationship ({@code A{application}}). */
     private static final Pattern APPLICATION_BLOCK = Pattern.compile("(?<![\\w{,.])application\\s*\\{");
+
+    /** An entity declaration, once comments are removed. */
+    private static final Pattern ENTITY_DECLARATION = Pattern.compile("(?<![\\w.])entity\\s+[A-Za-z]");
 
     private static final Pattern COMMENTS = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
 
@@ -108,8 +115,24 @@ public class JdlValidationService {
         List<String> errors,
         List<String> warnings,
         List<Application> applications,
-        List<String> entities
-    ) {}
+        List<String> entities,
+        List<EntityModel> models
+    ) {
+        public Result(boolean valid, List<String> errors, List<String> warnings, List<Application> applications, List<String> entities) {
+            this(valid, errors, warnings, applications, entities, List.of());
+        }
+    }
+
+    /** One entity as the generator understood it. */
+    public record EntityModel(String name, List<Field> fields, List<Relationship> relationships) {}
+
+    public record Field(String name, String type, boolean required) {}
+
+    /**
+     * A relationship from its owning side. {@code otherEntity} is the other entity's name as declared
+     * (such as {@code User} for the built-in entity); {@code inverseName} is null when it is unidirectional.
+     */
+    public record Relationship(String name, String type, String otherEntity, String inverseName, boolean required, boolean builtIn) {}
 
     /**
      * Validates the JDL.
@@ -169,13 +192,20 @@ public class JdlValidationService {
             }
             List<Application> applications = new ArrayList<>();
             Set<String> entities = new TreeSet<>();
+            Map<String, EntityModel> models = new TreeMap<>();
             try (Stream<Path> files = Files.walk(root, 2)) {
                 for (Path yoRc : files
                     .filter(path -> path.getFileName().toString().equals(".yo-rc.json"))
                     .sorted()
                     .toList()) {
-                    List<String> appEntities = entityNames(yoRc.getParent().resolve(".jhipster"));
+                    Path jhipsterDir = yoRc.getParent().resolve(".jhipster");
+                    List<String> appEntities = entityNames(jhipsterDir);
                     entities.addAll(appEntities);
+                    for (String name : appEntities) {
+                        if (!models.containsKey(name)) {
+                            models.put(name, readModel(objectMapper.readTree(jhipsterDir.resolve(name + ".json").toFile()), name));
+                        }
+                    }
                     if (!placeholder) {
                         JsonNode config = objectMapper.readTree(yoRc.toFile()).path("generator-jhipster");
                         if (config.has("baseName")) {
@@ -190,7 +220,12 @@ public class JdlValidationService {
                     }
                 }
             }
-            return new Result(true, List.of(), warnings, applications, List.copyOf(entities));
+            if (!placeholder && entities.isEmpty() && ENTITY_DECLARATION.matcher(COMMENTS.matcher(jdl).replaceAll(" ")).find()) {
+                warnings.add(
+                    "No application includes the entities, so none is generated: add `entities *` (or the entity names) to an application block."
+                );
+            }
+            return new Result(true, List.of(), warnings, applications, List.copyOf(entities), resolveNames(models));
         } finally {
             try {
                 FileUtils.deleteDirectory(workingDir);
@@ -198,6 +233,77 @@ public class JdlValidationService {
                 log.warn("Could not delete the JDL validation folder {}", workingDir, e);
             }
         }
+    }
+
+    /** Reads an entity from its {@code .jhipster/<Name>.json}, keeping the relationships of the side that declares them. */
+    static EntityModel readModel(JsonNode json, String fallbackName) {
+        String name = json.path("name").asString(fallbackName);
+        List<Field> fields = new ArrayList<>();
+        for (JsonNode field : json.path("fields")) {
+            fields.add(
+                new Field(
+                    field.path("fieldName").asString(""),
+                    field.path("fieldType").asString(""),
+                    hasRule(field.path("fieldValidateRules"))
+                )
+            );
+        }
+        List<Relationship> relationships = new ArrayList<>();
+        for (JsonNode relationship : json.path("relationships")) {
+            if ("right".equals(relationship.path("relationshipSide").asString("left"))) {
+                continue;
+            }
+            JsonNode inverse = relationship.path("otherEntityRelationshipName");
+            relationships.add(
+                new Relationship(
+                    relationship.path("relationshipName").asString(""),
+                    relationship.path("relationshipType").asString(""),
+                    relationship.path("otherEntityName").asString(""),
+                    inverse.isString() && !inverse.asString().isBlank() ? inverse.asString() : null,
+                    hasRule(relationship.path("relationshipValidateRules")),
+                    relationship.path("relationshipWithBuiltInEntity").asBoolean(false)
+                )
+            );
+        }
+        return new EntityModel(name, fields, relationships);
+    }
+
+    private static boolean hasRule(JsonNode rules) {
+        if (rules.isString()) {
+            return "required".equals(rules.asString());
+        }
+        for (JsonNode rule : rules) {
+            if ("required".equals(rule.asString(""))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The generator writes {@code otherEntityName} with a lower-case first letter: gives each relationship
+     * the other entity's declared name, or the name with an upper-case first letter for a built-in entity.
+     */
+    static List<EntityModel> resolveNames(Map<String, EntityModel> models) {
+        Map<String, String> declared = new HashMap<>();
+        models.keySet().forEach(name -> declared.put(name.toLowerCase(Locale.ROOT), name));
+        List<EntityModel> resolved = new ArrayList<>();
+        for (EntityModel model : models.values()) {
+            List<Relationship> relationships = model
+                .relationships()
+                .stream()
+                .map(r -> {
+                    String other = r.otherEntity();
+                    String name = declared.getOrDefault(
+                        other.toLowerCase(Locale.ROOT),
+                        other.isEmpty() ? other : Character.toUpperCase(other.charAt(0)) + other.substring(1)
+                    );
+                    return new Relationship(r.name(), r.type(), name, r.inverseName(), r.required(), r.builtIn());
+                })
+                .toList();
+            resolved.add(new EntityModel(model.name(), List.copyOf(model.fields()), relationships));
+        }
+        return List.copyOf(resolved);
     }
 
     static boolean hasApplicationBlock(String jdl) {

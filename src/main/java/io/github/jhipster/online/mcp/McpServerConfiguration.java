@@ -215,21 +215,35 @@ public class McpServerConfiguration {
                     .openWorldHint(false)
                     .build()
             )
+            .meta(tool.meta())
             .build();
     }
 
     private static McpSyncResourceRepository modernResources(SkillCatalog catalog) {
-        List<McpSchema.Resource> resources = catalog
-            .files()
-            .stream()
-            .map(file ->
-                McpSchema.Resource.builder(file.uri(), resourceName(catalog, file))
-                    .description(description(catalog, file))
-                    .mimeType(file.mimeType())
-                    .size(file.size())
+        List<McpSchema.Resource> resources = new java.util.ArrayList<>(
+            catalog
+                .files()
+                .stream()
+                .map(file ->
+                    McpSchema.Resource.builder(file.uri(), resourceName(catalog, file))
+                        .description(description(catalog, file))
+                        .mimeType(file.mimeType())
+                        .size(file.size())
+                        .build()
+                )
+                .toList()
+        );
+        for (McpApps.App app : McpApps.all()) {
+            resources.add(
+                McpSchema.Resource.builder(app.uri(), app.name())
+                    .title(app.title())
+                    .description(app.description())
+                    .mimeType(McpApps.MIME_TYPE)
+                    .size(app.size())
+                    .meta(app.meta())
                     .build()
-            )
-            .toList();
+            );
+        }
         return new McpSyncResourceRepository() {
             @Override
             public ResourcesPage list(io.modelcontextprotocol.modern.server.McpRequestContext ctx, String cursor) {
@@ -238,6 +252,25 @@ public class McpServerConfiguration {
 
             @Override
             public McpSyncResource find(io.modelcontextprotocol.modern.server.McpRequestContext ctx, String uri) {
+                Optional<McpApps.App> app = McpApps.find(uri);
+                if (app.isPresent()) {
+                    McpApps.App found = app.get();
+                    return McpSyncResource.of((context, request) ->
+                        McpSyncResponse.result(
+                            McpSchema.ReadResourceResult.builder(
+                                List.of(
+                                    McpSchema.TextResourceContents.builder(found.uri(), found.html())
+                                        .mimeType(McpApps.MIME_TYPE)
+                                        .meta(found.meta())
+                                        .build()
+                                )
+                            )
+                                .ttlMs(CACHE_TTL_MS)
+                                .cacheScope(CacheScope.PUBLIC)
+                                .build()
+                        )
+                    );
+                }
                 return catalog
                     .file(uri)
                     .map(file ->
@@ -322,6 +355,7 @@ public class McpServerConfiguration {
                                 null
                             )
                         )
+                        .meta(tool.meta())
                         .build(),
                     (context, request) -> {
                         McpToolResult result = registry.call(tool, caller(context), request.arguments());
@@ -340,6 +374,41 @@ public class McpServerConfiguration {
     }
 
     private static List<McpStatelessServerFeatures.SyncResourceSpecification> legacyResources(SkillCatalog catalog) {
+        List<McpStatelessServerFeatures.SyncResourceSpecification> specifications = new java.util.ArrayList<>(
+            legacySkillResources(catalog)
+        );
+        for (McpApps.App app : McpApps.all()) {
+            specifications.add(
+                new McpStatelessServerFeatures.SyncResourceSpecification(
+                    new io.modelcontextprotocol.spec.McpSchema.Resource(
+                        app.uri(),
+                        app.name(),
+                        app.title(),
+                        app.description(),
+                        McpApps.MIME_TYPE,
+                        app.size(),
+                        null,
+                        app.meta()
+                    ),
+                    (context, request) ->
+                        new io.modelcontextprotocol.spec.McpSchema.ReadResourceResult(
+                            List.of(
+                                new io.modelcontextprotocol.spec.McpSchema.TextResourceContents(
+                                    app.uri(),
+                                    McpApps.MIME_TYPE,
+                                    app.html(),
+                                    app.meta()
+                                )
+                            ),
+                            null
+                        )
+                )
+            );
+        }
+        return specifications;
+    }
+
+    private static List<McpStatelessServerFeatures.SyncResourceSpecification> legacySkillResources(SkillCatalog catalog) {
         return catalog
             .files()
             .stream()

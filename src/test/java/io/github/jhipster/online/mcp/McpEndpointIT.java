@@ -176,7 +176,9 @@ class McpEndpointIT {
             // Generation is enabled in the test configuration.
             "create_app",
             "apply_jdl_to_repo",
-            "add_ci_cd"
+            "add_ci_cd",
+            "upgrade_advisor",
+            "show_jdl_diagram"
         );
         assertThat(names(legacy("tools/list", Map.of()).path("tools"))).containsExactlyInAnyOrderElementsOf(expected);
         JsonNode modernTools = modern("tools/list", Map.of(), null);
@@ -260,6 +262,71 @@ class McpEndpointIT {
         JsonNode prompt = legacy("prompts/get", Map.of("name", "jdl"));
         String text = prompt.path("messages").get(0).path("content").path("text").asString();
         assertThat(text).contains("validate_jdl").doesNotStartWith("---");
+    }
+
+    // --- MCP Apps ---
+
+    @Test
+    void jdlDiagramIsAnMcpAppInBothGenerations() throws Exception {
+        String uri = "ui://jhipster-online/jdl-diagram.html";
+        for (JsonNode tools : List.of(legacy("tools/list", Map.of()).path("tools"), modern("tools/list", Map.of(), null).path("tools"))) {
+            JsonNode diagram = null;
+            for (JsonNode tool : tools) {
+                if (tool.path("name").asString().equals("show_jdl_diagram")) {
+                    diagram = tool;
+                }
+                if (!tool.path("name").asString().equals("show_jdl_diagram")) {
+                    assertThat(tool.has("_meta")).as(tool.path("name").asString()).isFalse();
+                }
+            }
+            assertThat(diagram).isNotNull();
+            assertThat(diagram.path("_meta").path("ui").path("resourceUri").asString()).isEqualTo(uri);
+            assertThat(diagram.path("_meta").path("ui/resourceUri").asString()).isEqualTo(uri);
+            assertThat(diagram.path("annotations").path("readOnlyHint").asBoolean()).isTrue();
+        }
+        for (JsonNode resources : List.of(
+            legacy("resources/list", Map.of()).path("resources"),
+            modern("resources/list", Map.of(), null).path("resources")
+        )) {
+            JsonNode app = null;
+            for (JsonNode resource : resources) {
+                if (resource.path("uri").asString().equals(uri)) {
+                    app = resource;
+                }
+            }
+            assertThat(app).as(resources.toString()).isNotNull();
+            assertThat(app.path("mimeType").asString()).isEqualTo("text/html;profile=mcp-app");
+            assertThat(app.path("_meta").path("ui").path("prefersBorder").asBoolean()).isTrue();
+        }
+        JsonNode modernRead = modern("resources/read", Map.of("uri", uri), uri).path("contents").get(0);
+        JsonNode legacyRead = legacy("resources/read", Map.of("uri", uri)).path("contents").get(0);
+        for (JsonNode contents : List.of(modernRead, legacyRead)) {
+            assertThat(contents.path("mimeType").asString()).isEqualTo("text/html;profile=mcp-app");
+            assertThat(contents.path("text").asString())
+                .startsWith("<!doctype html>")
+                .contains("ui/initialize", "ui/notifications/tool-result")
+                .doesNotContain("<script src", "<link ", "https://");
+        }
+    }
+
+    @Test
+    void upgradeAdvisorInBothGenerations() throws Exception {
+        String yoRc = "{\"generator-jhipster\": {\"baseName\": \"shop\", \"jhipsterVersion\": \"8.7.3\"}}";
+        JsonNode upgrade = modernCall(token, "upgrade_advisor", Map.of("yoRc", yoRc));
+        assertThat(upgrade.path("isError").asBoolean(false)).as(upgrade.toString()).isFalse();
+        assertThat(upgrade.path("structuredContent").path("status").asString()).isEqualTo("upgrade");
+        assertThat(upgrade.path("structuredContent").path("versionSource").asString()).isEqualTo(".yo-rc.json");
+
+        JsonNode unknown = call(token, "upgrade_advisor", Map.of("yoRc", "{\"generator-jhipster\": {\"baseName\": \"shop\"}}"));
+        assertThat(unknown.path("isError").asBoolean(false)).as(unknown.toString()).isFalse();
+        assertThat(unknown.path("structuredContent").path("status").asString()).isEqualTo("unknown");
+        assertThat(unknown.path("structuredContent").path("currentVersion").isNull()).isTrue();
+        assertThat(unknown.path("structuredContent").path("versionSource").isNull()).isTrue();
+
+        JsonNode modernUnknown = modernCall(token, "upgrade_advisor", Map.of("yoRc", "{\"generator-jhipster\": {}}"));
+        assertThat(modernUnknown.path("isError").asBoolean(false)).as(modernUnknown.toString()).isFalse();
+
+        assertThat(call(token, "upgrade_advisor", Map.of("yoRc", "{")).path("isError").asBoolean()).isTrue();
     }
 
     // --- scopes ---
@@ -397,6 +464,53 @@ class McpEndpointIT {
         assertThat(invalid.path("isError").asBoolean(false)).isFalse();
         assertThat(invalid.path("structuredContent").path("valid").asBoolean()).isFalse();
         assertThat(invalid.path("structuredContent").path("errors").toString()).contains("Strin").doesNotContain("/tmp/");
+    }
+
+    @Test
+    void showJdlDiagram() throws Exception {
+        assumeTrue(JHIPSTER_CMD != null && !JHIPSTER_CMD.isBlank(), "JHIPSTER_CMD not set");
+        JsonNode result = modernCall(
+            token,
+            "show_jdl_diagram",
+            Map.of(
+                "jdl",
+                "entity Author { name String required }\nentity Book { title String }\n" +
+                    "relationship OneToMany { Author{books} to Book{author} }\n" +
+                    "relationship ManyToOne { Book{owner(login)} to User with builtInEntity }"
+            )
+        );
+        JsonNode structured = result.path("structuredContent");
+        assertThat(structured.path("valid").asBoolean()).as(result.toString()).isTrue();
+        assertThat(names(structured.path("entities"))).containsExactly("Author", "Book");
+        JsonNode author = structured.path("entities").get(0);
+        assertThat(author.path("fields").get(0).path("required").asBoolean()).isTrue();
+        List<String> edges = new ArrayList<>();
+        for (JsonNode r : structured.path("relationships")) {
+            edges.add(
+                r.path("from").asString() +
+                    "." +
+                    r.path("name").asString() +
+                    " " +
+                    r.path("type").asString() +
+                    " " +
+                    r.path("to").asString()
+            );
+        }
+        assertThat(edges).containsExactlyInAnyOrder("Author.books one-to-many Book", "Book.owner many-to-one User");
+        assertThat(structured.path("mermaid").asString()).startsWith("erDiagram").contains("Author ||--o{ Book : \"books / author\"");
+        assertThat(result.path("content").get(0).path("text").asString()).contains("```mermaid");
+
+        JsonNode invalid = call(token, "show_jdl_diagram", Map.of("jdl", "entity Book { title Strin required }"));
+        assertThat(invalid.path("isError").asBoolean(false)).as(invalid.toString()).isFalse();
+        assertThat(invalid.path("structuredContent").path("valid").asBoolean()).isFalse();
+        assertThat(invalid.path("structuredContent").path("mermaid").isNull()).isTrue();
+        JsonNode noEntities = call(
+            token,
+            "show_jdl_diagram",
+            Map.of("jdl", "application { config { baseName shop, packageName com.example.shop } }\nentity Product { name String }")
+        );
+        assertThat(noEntities.path("structuredContent").path("entities").size()).isZero();
+        assertThat(noEntities.path("structuredContent").path("warnings").toString()).contains("entities *");
     }
 
     @Test

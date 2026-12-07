@@ -707,7 +707,7 @@ public class McpReadTools implements McpToolProvider {
     }
 
     /** What to tell the caller when the generator could not run, without server details. */
-    private static String generatorUnavailable(IOException e) {
+    static String generatorUnavailable(IOException e) {
         if (e instanceof io.github.jhipster.online.service.GeneratorQueue.GeneratorBusyException) {
             return "The generator is busy. Retry in a minute.";
         }
