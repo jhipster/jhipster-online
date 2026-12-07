@@ -37,6 +37,7 @@ import io.github.jhipster.online.security.mcp.McpRegisteredClientRepository;
 import io.github.jhipster.online.security.mcp.McpScopes;
 import io.github.jhipster.online.security.mcp.McpSigningKeys;
 import io.github.jhipster.online.security.mcp.PublicClientRefreshTokenAuthentication;
+import io.github.jhipster.online.security.mcp.RefreshTokenReplayGuard;
 import io.github.jhipster.online.security.mcp.ResourceIndicatorFilter;
 import io.github.jhipster.online.security.mcp.TransactionalAuthorizationStores;
 import io.github.jhipster.online.service.RateLimitService;
@@ -200,10 +201,15 @@ public class McpSecurityConfiguration {
     public OAuth2AuthorizationService authorizationService(
         JdbcTemplate jdbcTemplate,
         RegisteredClientRepository registeredClientRepository,
-        PlatformTransactionManager transactionManager
+        PlatformTransactionManager transactionManager,
+        ActiveAuthorizationValidator activeAuthorizationValidator
     ) {
         return TransactionalAuthorizationStores.of(
-            new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository),
+            new RefreshTokenReplayGuard(
+                new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository),
+                jdbcTemplate,
+                activeAuthorizationValidator::evict
+            ),
             new TransactionTemplate(transactionManager)
         );
     }

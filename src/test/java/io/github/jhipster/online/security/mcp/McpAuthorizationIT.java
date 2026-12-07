@@ -216,15 +216,7 @@ class McpAuthorizationIT {
         JsonNode refreshedTokens = JSON.readTree(refreshed.getResponse().getContentAsString());
         String newRefreshToken = refreshedTokens.get("refresh_token").asString();
         assertThat(newRefreshToken).isNotEqualTo(tokens.refreshToken());
-        mockMvc
-            .perform(
-                post("/oauth2/token")
-                    .param("grant_type", "refresh_token")
-                    .param("refresh_token", tokens.refreshToken())
-                    .param("client_id", clientId)
-            )
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        // (Using the old refresh token again revokes the grant: see replayedRefreshTokenRevokesTheWholeGrant.)
 
         // The account page lists the client, and revoking it kills its tokens.
         String websiteToken = websiteToken();
@@ -251,6 +243,48 @@ class McpAuthorizationIT {
                     .param("client_id", clientId)
             )
             .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void replayedRefreshTokenRevokesTheWholeGrant() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        MvcResult refreshed = mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode current = JSON.readTree(refreshed.getResponse().getContentAsString());
+        String currentAccessToken = current.get("access_token").asString();
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + currentAccessToken)).andExpect(status().isOk());
+
+        // Someone uses the rotated refresh token again: refused, and the grant it belonged to is revoked.
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", current.get("refresh_token").asString())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        // The access token of that grant stops working at once.
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + currentAccessToken))
+            .andExpect(status().isUnauthorized());
     }
 
     @Test
