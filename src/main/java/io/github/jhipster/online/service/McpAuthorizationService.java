@@ -145,7 +145,7 @@ public class McpAuthorizationService {
 
     /**
      * Removes authorizations whose tokens all expired more than a day ago, and clients that no user allowed and that
-     * were registered (or last fetched) more than {@value #UNUSED_CLIENT_RETENTION_DAYS} days ago.
+     * were registered (or first fetched) more than {@value #UNUSED_CLIENT_RETENTION_DAYS} days ago.
      */
     @Scheduled(cron = "0 15 * * * ?")
     @Transactional
