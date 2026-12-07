@@ -22,25 +22,35 @@ package io.github.jhipster.online.security.mcp;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import io.github.jhipster.online.config.ApplicationProperties;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
@@ -53,8 +63,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * The URL comes from an unauthenticated request, so the fetch is guarded: HTTPS only, no address that is private,
  * loopback, link-local or multicast, no redirects, no proxy, an overall deadline, a size limit, a few downloads at a
- * time, and a short memory of failures. Known gap: the host is resolved for the check and again for the connection, so
- * a DNS server that changes its answer in between (DNS rebinding) could still reach a private address.
+ * time, and a short memory of failures. The host is resolved once and the connection goes to the address that was
+ * checked, so a DNS server cannot change its answer in between (DNS rebinding); TLS still checks the certificate
+ * against the host name.
  */
 public class ClientMetadataDocumentFetcher {
 
@@ -62,7 +73,10 @@ public class ClientMetadataDocumentFetcher {
 
     private final ApplicationProperties.Mcp.ClientMetadata properties;
 
-    private final HttpClient httpClient;
+    private final SSLSocketFactory sslSocketFactory;
+
+    /** Bytes of the status line and headers accepted from a metadata server. */
+    static final int MAX_HEADER_BYTES = 16 * 1024;
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
@@ -84,12 +98,13 @@ public class ClientMetadataDocumentFetcher {
         .build();
 
     public ClientMetadataDocumentFetcher(ApplicationProperties.Mcp.ClientMetadata properties) {
+        this(properties, (SSLSocketFactory) SSLSocketFactory.getDefault());
+    }
+
+    /** With the TLS socket factory to use: tests pass one that trusts their own certificate. */
+    ClientMetadataDocumentFetcher(ApplicationProperties.Mcp.ClientMetadata properties, SSLSocketFactory sslSocketFactory) {
         this.properties = properties;
-        this.httpClient = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .proxy(HttpClient.Builder.NO_PROXY)
-            .connectTimeout(properties.getTimeout())
-            .build();
+        this.sslSocketFactory = sslSocketFactory;
     }
 
     /** Whether this client ID is a URL this fetcher handles, rather than an ID this server issued. */
@@ -122,66 +137,206 @@ public class ClientMetadataDocumentFetcher {
 
     private byte[] download(String clientId) {
         URI uri = checkUrl(clientId);
+        InetAddress address = resolve(uri.getHost());
         if (!concurrentFetches.tryAcquire()) {
             throw new InvalidClientMetadataException("too many client metadata documents are being fetched, retry later");
         }
-        HttpRequest request = HttpRequest.newBuilder(uri)
-            .timeout(properties.getTimeout())
-            .header("Accept", "application/json")
-            .GET()
-            .build();
-        InputStream[] body = new InputStream[1];
-        // The request timeout only covers the response headers: close the body at the deadline so a server that
-        // sends it slowly cannot hold this thread.
-        ScheduledFuture<?> deadline = WATCHDOG.schedule(
-            () -> {
-                InputStream in;
-                synchronized (body) {
-                    in = body[0];
-                }
-                if (in != null) {
-                    try {
-                        in.close();
-                    } catch (IOException ignored) {
-                        // closing is best effort
-                    }
-                }
-            },
-            properties.getTimeout().toMillis(),
-            TimeUnit.MILLISECONDS
-        );
         try {
-            HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            synchronized (body) {
-                body[0] = response.body();
+            return get(uri, address);
+        } finally {
+            concurrentFetches.release();
+        }
+    }
+
+    /**
+     * Resolves the host once. The connection then goes to this very address, so the host cannot answer the check
+     * with a public address and the connection with a private one (DNS rebinding).
+     */
+    private InetAddress resolve(String host) {
+        String bare = bareHost(host);
+        InetAddress[] addresses;
+        try {
+            addresses = InetAddress.getAllByName(bare);
+        } catch (UnknownHostException e) {
+            throw new InvalidClientMetadataException("the host of client_id could not be resolved", e);
+        }
+        if (!properties.isAllowInsecure()) {
+            for (InetAddress address : addresses) {
+                if (!isPublic(address)) {
+                    throw new InvalidClientMetadataException("the host of client_id resolves to an address that is not public");
+                }
             }
+        }
+        return addresses[0];
+    }
+
+    /**
+     * A GET of {@code uri} over HTTP/1.1 on a connection to {@code address}: TLS checks the certificate against the
+     * host of {@code uri}, not the address. No proxy, no redirect, and the whole exchange ends at the timeout.
+     */
+    byte[] get(URI uri, InetAddress address) {
+        boolean https = "https".equalsIgnoreCase(uri.getScheme());
+        String host = bareHost(uri.getHost());
+        int port = uri.getPort() != -1 ? uri.getPort() : https ? 443 : 80;
+        int timeout = (int) Math.max(1, properties.getTimeout().toMillis());
+        Socket raw = new Socket(Proxy.NO_PROXY);
+        // Socket timeouts bound each read; the watchdog bounds the whole exchange, so a server that trickles its
+        // answer cannot hold this thread.
+        ScheduledFuture<?> deadline = WATCHDOG.schedule(() -> closeQuietly(raw), timeout, TimeUnit.MILLISECONDS);
+        try {
+            raw.connect(new InetSocketAddress(address, port), timeout);
+            raw.setSoTimeout(timeout);
+            Socket socket = raw;
+            if (https) {
+                SSLSocket ssl = (SSLSocket) sslSocketFactory.createSocket(raw, host, port, true);
+                SSLParameters parameters = ssl.getSSLParameters();
+                parameters.setEndpointIdentificationAlgorithm("HTTPS");
+                if (!isIpLiteral(host)) {
+                    parameters.setServerNames(List.of(new SNIHostName(host)));
+                }
+                ssl.setSSLParameters(parameters);
+                ssl.startHandshake();
+                socket = ssl;
+            }
+            String path = uri.getRawPath() + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
+            String hostHeader = (host.contains(":") ? "[" + host + "]" : host) + (uri.getPort() == -1 ? "" : ":" + port);
+            String request =
+                "GET " +
+                path +
+                " HTTP/1.1\r\nHost: " +
+                hostHeader +
+                "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nUser-Agent: JHipster-Online\r\nConnection: close\r\n\r\n";
+            OutputStream out = socket.getOutputStream();
+            out.write(request.getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            InputStream in = new BufferedInputStream(socket.getInputStream());
+            String statusLine = readLine(in);
+            String[] status = statusLine.split(" ", 3);
+            if (status.length < 2 || !status[0].startsWith("HTTP/1.")) {
+                throw new InvalidClientMetadataException("the client metadata server did not answer in HTTP/1.1");
+            }
+            Map<String, String> headers = new HashMap<>();
+            int headerBytes = 0;
+            for (String line = readLine(in); !line.isEmpty(); line = readLine(in)) {
+                headerBytes += line.length();
+                if (headerBytes > MAX_HEADER_BYTES) {
+                    throw new InvalidClientMetadataException("the client metadata server sent too many headers");
+                }
+                int colon = line.indexOf(':');
+                if (colon > 0) {
+                    headers.put(line.substring(0, colon).strip().toLowerCase(Locale.ROOT), line.substring(colon + 1).strip());
+                }
+            }
+            if (!"200".equals(status[1])) {
+                throw new InvalidClientMetadataException("the client metadata document returned HTTP " + status[1]);
+            }
+            byte[] bytes = headers.getOrDefault("transfer-encoding", "").toLowerCase(Locale.ROOT).contains("chunked")
+                ? readChunked(in)
+                : readBody(in, headers.get("content-length"));
             if (deadline.isDone()) {
-                response.body().close();
                 throw new InvalidClientMetadataException("the client metadata document took too long to download");
             }
-            try (InputStream in = response.body()) {
-                if (response.statusCode() != 200) {
-                    throw new InvalidClientMetadataException("the client metadata document returned HTTP " + response.statusCode());
-                }
-                byte[] bytes = in.readNBytes(properties.getMaxBytes() + 1);
-                if (deadline.isDone()) {
-                    throw new InvalidClientMetadataException("the client metadata document took too long to download");
-                }
-                if (bytes.length > properties.getMaxBytes()) {
-                    throw new InvalidClientMetadataException(
-                        "the client metadata document is larger than " + properties.getMaxBytes() + " bytes"
-                    );
-                }
-                return bytes;
-            }
+            return bytes;
         } catch (IOException e) {
-            throw new InvalidClientMetadataException("the client metadata document could not be fetched", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            if (deadline.isDone()) {
+                throw new InvalidClientMetadataException("the client metadata document took too long to download", e);
+            }
             throw new InvalidClientMetadataException("the client metadata document could not be fetched", e);
         } finally {
             deadline.cancel(false);
-            concurrentFetches.release();
+            closeQuietly(raw);
+        }
+    }
+
+    private byte[] readBody(InputStream in, String contentLength) throws IOException {
+        if (contentLength != null) {
+            long length;
+            try {
+                length = Long.parseLong(contentLength);
+            } catch (NumberFormatException e) {
+                throw new InvalidClientMetadataException("the client metadata server sent an invalid Content-Length");
+            }
+            if (length > properties.getMaxBytes()) {
+                throw tooLarge();
+            }
+            byte[] bytes = in.readNBytes((int) length);
+            if (bytes.length != length) {
+                throw new IOException("the connection closed before the end of the document");
+            }
+            return bytes;
+        }
+        byte[] bytes = in.readNBytes(properties.getMaxBytes() + 1);
+        if (bytes.length > properties.getMaxBytes()) {
+            throw tooLarge();
+        }
+        return bytes;
+    }
+
+    private byte[] readChunked(InputStream in) throws IOException {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        while (true) {
+            String sizeLine = readLine(in);
+            int semicolon = sizeLine.indexOf(';');
+            long size;
+            try {
+                size = Long.parseLong((semicolon >= 0 ? sizeLine.substring(0, semicolon) : sizeLine).strip(), 16);
+            } catch (NumberFormatException e) {
+                throw new InvalidClientMetadataException("the client metadata server sent an invalid chunk");
+            }
+            if (size == 0) {
+                return body.toByteArray();
+            }
+            if (size < 0 || body.size() + size > properties.getMaxBytes()) {
+                throw tooLarge();
+            }
+            byte[] chunk = in.readNBytes((int) size);
+            if (chunk.length != size) {
+                throw new IOException("the connection closed in the middle of a chunk");
+            }
+            body.write(chunk);
+            readLine(in);
+        }
+    }
+
+    private InvalidClientMetadataException tooLarge() {
+        return new InvalidClientMetadataException("the client metadata document is larger than " + properties.getMaxBytes() + " bytes");
+    }
+
+    /** One CRLF- or LF-terminated line in ISO-8859-1, at most {@value #MAX_HEADER_BYTES} bytes. */
+    private static String readLine(InputStream in) throws IOException {
+        StringBuilder line = new StringBuilder();
+        while (true) {
+            int b = in.read();
+            if (b == -1) {
+                throw new IOException("the connection closed in the middle of the headers");
+            }
+            if (b == '\n') {
+                int end = line.length();
+                if (end > 0 && line.charAt(end - 1) == '\r') {
+                    line.setLength(end - 1);
+                }
+                return line.toString();
+            }
+            line.append((char) b);
+            if (line.length() > MAX_HEADER_BYTES) {
+                throw new InvalidClientMetadataException("the client metadata server sent a line that is too long");
+            }
+        }
+    }
+
+    private static String bareHost(String host) {
+        return host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+    }
+
+    private static boolean isIpLiteral(String host) {
+        return host.contains(":") || host.matches("[0-9.]+");
+    }
+
+    private static void closeQuietly(Socket socket) {
+        try {
+            socket.close();
+        } catch (IOException ignored) {
+            // closing is best effort
         }
     }
 
@@ -251,24 +406,7 @@ public class ClientMetadataDocumentFetcher {
         if (uri.getRawPath() == null || uri.getRawPath().isEmpty() || uri.getRawPath().equals("/")) {
             throw new InvalidClientMetadataException("client_id must be a URL with a path");
         }
-        if (!properties.isAllowInsecure()) {
-            checkPublicHost(uri.getHost());
-        }
         return uri;
-    }
-
-    private static void checkPublicHost(String host) {
-        InetAddress[] addresses;
-        try {
-            addresses = InetAddress.getAllByName(host);
-        } catch (UnknownHostException e) {
-            throw new InvalidClientMetadataException("the host of client_id could not be resolved", e);
-        }
-        for (InetAddress address : addresses) {
-            if (!isPublic(address)) {
-                throw new InvalidClientMetadataException("the host of client_id resolves to an address that is not public");
-            }
-        }
     }
 
     static boolean isPublic(InetAddress address) {

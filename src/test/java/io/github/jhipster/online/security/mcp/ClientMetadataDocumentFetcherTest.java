@@ -1,0 +1,182 @@
+/**
+ * Copyright 2017-2024 the original author or authors from the JHipster project.
+ *
+ * This file is part of the JHipster Online project, see https://github.com/jhipster/jhipster-online
+ * for more information.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.github.jhipster.online.security.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
+import io.github.jhipster.online.config.ApplicationProperties;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** The fetcher connects to the address it checked, never to a second resolution of the host name. */
+class ClientMetadataDocumentFetcherTest {
+
+    private static final String DOCUMENT = "{\"client_id\":\"x\"}";
+
+    private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
+
+    private final List<String> hostHeaders = new CopyOnWriteArrayList<>();
+
+    private static ApplicationProperties.Mcp.ClientMetadata properties() {
+        ApplicationProperties.Mcp.ClientMetadata properties = new ApplicationProperties.Mcp.ClientMetadata();
+        properties.setTimeout(Duration.ofSeconds(2));
+        properties.setMaxBytes(1024);
+        return properties;
+    }
+
+    private void handle(HttpExchange exchange, int status, String body, boolean chunked) throws IOException {
+        hostHeaders.add(exchange.getRequestHeaders().getFirst("Host"));
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(status, chunked ? 0 : bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    private HttpServer server(int status, String body, boolean chunked) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(LOOPBACK, 0), 0);
+        server.createContext("/", exchange -> handle(exchange, status, body, chunked));
+        server.start();
+        return server;
+    }
+
+    @Test
+    void connectsToThePinnedAddressAndSendsTheHostName() throws Exception {
+        HttpServer server = server(200, DOCUMENT, false);
+        try {
+            int port = server.getAddress().getPort();
+            // metadata.invalid never resolves: the request can only reach the server through the pinned address.
+            byte[] body = new ClientMetadataDocumentFetcher(properties()).get(
+                URI.create("http://metadata.invalid:" + port + "/client.json"),
+                LOOPBACK
+            );
+            assertThat(new String(body, StandardCharsets.UTF_8)).isEqualTo(DOCUMENT);
+            assertThat(hostHeaders).containsExactly("metadata.invalid:" + port);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void readsChunkedBodiesAndEnforcesTheLimits() throws Exception {
+        HttpServer chunked = server(200, DOCUMENT, true);
+        HttpServer large = server(200, "x".repeat(2000), false);
+        HttpServer largeChunked = server(200, "x".repeat(2000), true);
+        HttpServer notFound = server(404, "", false);
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(properties());
+        try {
+            assertThat(new String(fetcher.get(uri(chunked), LOOPBACK), StandardCharsets.UTF_8)).isEqualTo(DOCUMENT);
+            assertThatThrownBy(() -> fetcher.get(uri(large), LOOPBACK)).hasMessageContaining("larger than 1024 bytes");
+            assertThatThrownBy(() -> fetcher.get(uri(largeChunked), LOOPBACK)).hasMessageContaining("larger than 1024 bytes");
+            assertThatThrownBy(() -> fetcher.get(uri(notFound), LOOPBACK)).hasMessageContaining("HTTP 404");
+        } finally {
+            for (HttpServer s : List.of(chunked, large, largeChunked, notFound)) {
+                s.stop(0);
+            }
+        }
+    }
+
+    @Test
+    void refusesHostsThatResolveToPrivateAddresses() {
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(properties());
+        assertThatThrownBy(() -> fetcher.fetch("https://localhost/client.json", "id")).hasMessageContaining("not public");
+    }
+
+    @Test
+    void checksTheCertificateAgainstTheHostNameNotTheAddress(@TempDir Path dir) throws Exception {
+        Path keystore = dir.resolve("server.p12");
+        Process keytool = new ProcessBuilder(
+            Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+            "-genkeypair",
+            "-alias",
+            "server",
+            "-keyalg",
+            "EC",
+            "-dname",
+            "CN=metadata.test",
+            "-ext",
+            "SAN=dns:metadata.test",
+            "-validity",
+            "2",
+            "-storetype",
+            "PKCS12",
+            "-keystore",
+            keystore.toString(),
+            "-storepass",
+            "changeit"
+        )
+            .redirectErrorStream(true)
+            .start();
+        assertThat(keytool.waitFor()).as(new String(keytool.getInputStream().readAllBytes(), StandardCharsets.UTF_8)).isZero();
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        try (FileInputStream in = new FileInputStream(keystore.toFile())) {
+            store.load(in, "changeit".toCharArray());
+        }
+        KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keys.init(store, "changeit".toCharArray());
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(store);
+        SSLContext serverContext = SSLContext.getInstance("TLS");
+        serverContext.init(keys.getKeyManagers(), null, null);
+        SSLContext clientContext = SSLContext.getInstance("TLS");
+        clientContext.init(null, trust.getTrustManagers(), null);
+
+        HttpsServer server = HttpsServer.create(new InetSocketAddress(LOOPBACK, 0), 0);
+        server.setHttpsConfigurator(new HttpsConfigurator(serverContext));
+        server.createContext("/", exchange -> handle(exchange, 200, DOCUMENT, false));
+        server.start();
+        try {
+            int port = server.getAddress().getPort();
+            ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(properties(), clientContext.getSocketFactory());
+            byte[] body = fetcher.get(URI.create("https://metadata.test:" + port + "/client.json"), LOOPBACK);
+            assertThat(new String(body, StandardCharsets.UTF_8)).isEqualTo(DOCUMENT);
+            assertThatThrownBy(() -> fetcher.get(URI.create("https://other.test:" + port + "/client.json"), LOOPBACK)).hasMessageContaining(
+                "could not be fetched"
+            );
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static URI uri(HttpServer server) {
+        return URI.create("http://metadata.invalid:" + server.getAddress().getPort() + "/client.json");
+    }
+}
