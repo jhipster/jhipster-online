@@ -57,6 +57,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -120,6 +122,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import tech.jhipster.config.JHipsterConstants;
 
 /**
  * Security of the MCP endpoint: an OAuth 2.1 authorization server (Spring Authorization Server), the login and
@@ -154,11 +157,27 @@ public class McpSecurityConfiguration {
     }
 
     @Bean
-    public RSAKey mcpSigningKey() {
+    public RSAKey mcpSigningKey(Environment environment) {
+        return signingKey(properties, environment);
+    }
+
+    /**
+     * The key that signs MCP access tokens. In production it must be configured: a key made at startup would sign
+     * out every MCP client at each restart and differ from one instance to the next, so the application refuses to
+     * start without one.
+     */
+    static RSAKey signingKey(ApplicationProperties.Mcp properties, Environment environment) {
         if (StringUtils.isBlank(properties.getSigningKey())) {
+            if (environment.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_PRODUCTION))) {
+                throw new IllegalStateException(
+                    "application.mcp.signing-key (environment variable MCP_SIGNING_KEY) must be set in production: " +
+                        "a PKCS#8 PEM RSA private key, the same on every instance. " +
+                        "Generate one with: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072"
+                );
+            }
             LOG.warn(
                 "application.mcp.signing-key is not set: generating a key, so MCP access tokens stop working on restart " +
-                    "and are not shared between instances. Set it in production."
+                    "and are not shared between instances. It is required in production."
             );
             return McpSigningKeys.generate();
         }

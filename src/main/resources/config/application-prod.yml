@@ -148,6 +148,8 @@ application:
     # Public URL of this server: the OAuth issuer, and the MCP resource is <issuer>/mcp
     issuer: ${MCP_ISSUER:${jhipster.mail.base-url}}
     # PKCS#8 PEM RSA private key (2048 bits or more) that signs MCP access tokens; the same on every instance.
+    # Required: in the prod profile the application does not start without it. Set the MCP_SIGNING_KEY environment
+    # variable (the whole PEM, line breaks included) and keep it out of Git. See "MCP signing key" in the README.
     # Generate one with: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072
     signing-key: ${MCP_SIGNING_KEY:}
     # Extra browser origins allowed to call /mcp, comma separated (the issuer's origin is always allowed).
