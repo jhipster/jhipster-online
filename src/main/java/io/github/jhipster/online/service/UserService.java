@@ -279,8 +279,15 @@ public class UserService {
             .map(user -> {
                 this.clearUserCaches(user);
                 String previousLogin = user.getLogin();
-                user.setLogin(userDTO.getLogin().toLowerCase());
-                if (!user.getLogin().equals(previousLogin)) {
+                String login = userDTO.getLogin().toLowerCase();
+                if (!login.equals(previousLogin)) {
+                    // Lock the row as RateLimitService.reserveTask does, before the login changes: a task being
+                    // created for the old login commits first and is renamed below, and one created after the rename
+                    // finds no user with the old login
+                    userRepository.findOneForUpdateByLogin(previousLogin);
+                }
+                user.setLogin(login);
+                if (!login.equals(previousLogin)) {
                     // MCP grants are keyed by login: a later account with the old login must not inherit them
                     mcpAuthorizationService.revokeAll(previousLogin);
                     // Generation tasks are keyed by login too: they follow the user, with their quota
@@ -311,7 +318,8 @@ public class UserService {
     }
 
     public void deleteUser(String login) {
-        userRepository.findOneByLogin(login).ifPresent(user -> {
+        // Locked as in updateUser, so that no generation task is created for this login while it is deleted
+        userRepository.findOneForUpdateByLogin(login).ifPresent(user -> {
             for (JdlMetadata jdlMetadata : jdlMetadataService.findAllForUser(user)) {
                 jdlService.deleteAllForJdlMetadata(jdlMetadata.getId());
             }
