@@ -89,7 +89,8 @@ public class GitService {
 
     public void commit(Git git, File workingDir, String message) throws GitAPIException {
         log.debug("Commiting all files to repository {}", workingDir);
-        git.commit().setCommitter("JHipster Bot", "jhipster-bot@jhipster.tech").setMessage(message).call();
+        // Never signed: the server has no signing key, and a signing setting in its Git config would fail every commit.
+        git.commit().setCommitter("JHipster Bot", "jhipster-bot@jhipster.tech").setSign(false).setMessage(message).call();
     }
 
     public void push(Git git, File workingDir, User user, String organization, String applicationName, GitProvider gitProvider)
@@ -123,6 +124,27 @@ public class GitService {
         return git;
     }
 
+    /**
+     * Clones only the last commit of the default branch, for changes that open a pull request.
+     */
+    public Git cloneShallow(User user, File workingDir, String organization, String applicationName, GitProvider gitProvider)
+        throws GitAPIException {
+        String host =
+            gitProvider == GitProvider.GITLAB ? applicationProperties.getGitlab().getHost() : applicationProperties.getGithub().getHost();
+        return Git.cloneRepository()
+            .setURI(host + "/" + organization + "/" + applicationName + ".git")
+            .setDirectory(workingDir)
+            .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+            .setCloneAllBranches(false)
+            .setDepth(1)
+            .call();
+    }
+
+    /** Pushes one branch to origin. */
+    public void pushBranch(Git git, User user, GitProvider gitProvider, String branchName) throws GitAPIException {
+        git.push().setRemote("origin").add(branchName).setCredentialsProvider(getCredentialProvider(user, gitProvider)).call();
+    }
+
     public void createBranch(Git git, String branchName) throws GitAPIException {
         git.checkout().setName(branchName).setCreateBranch(true).call();
 
@@ -137,13 +159,19 @@ public class GitService {
         File workingDir = new File(applicationProperties.getTmpFolder() + "/jhipster/applications/");
         if (workingDir.exists()) {
             File[] files = workingDir.listFiles();
-            long tenMinutesAgo = System.currentTimeMillis() - 10 * 60_000;
+            long now = System.currentTimeMillis();
+            long tenMinutesAgo = now - 10 * 60_000;
+            // A zip is the download of an MCP task: it lives as long as its link.
+            long zipsBefore = now - Math.max(10 * 60_000, applicationProperties.getMcp().getDownloadTimeToLive().toMillis()) - 60_000;
             for (File file : files == null ? new File[0] : files) {
-                if (!file.getName().endsWith(".zip") && isActive(file.getName())) {
+                String name = file.getName();
+                boolean zip = name.endsWith(".zip");
+                String taskId = zip ? name.substring(0, name.length() - ".zip".length()) : name;
+                if (!zip && isActive(taskId)) {
                     // A task waiting for the generator, or running a long clone, does not touch its folder.
                     continue;
                 }
-                if (file.lastModified() < tenMinutesAgo) {
+                if (file.lastModified() < (zip ? zipsBefore : tenMinutesAgo)) {
                     log.info("Removing directory '{}'", file.getAbsolutePath());
                     FileUtils.deleteQuietly(file);
                 }

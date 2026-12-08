@@ -164,7 +164,7 @@ public class GitlabService implements GitProviderService {
                 .filter(p -> p.getOwner() != null && p.getOwner().getId().equals(myself.getId()))
                 .collect(Collectors.toList());
 
-            List<String> projects = projectList.stream().map(GitlabProject::getName).collect(Collectors.toList());
+            List<String> projects = projectList.stream().map(GitlabProject::getPath).collect(Collectors.toList());
             gitCompany.setGitProjects(projects);
         } catch (IOException e) {
             log.error("Could not sync GitLab repositories for user `{}`: {}", user.getLogin(), e.getMessage());
@@ -174,17 +174,23 @@ public class GitlabService implements GitProviderService {
         // Sync the projects from the user's groups
         Set<GitCompany> updatedGitlabCompanies = new HashSet<>();
         gitlab.getGroups().forEach(group -> {
-            log.debug("Syncing organization `{}`", group.getName());
+            // The full path (parent/child), not the display name: it is what clone and API URLs use.
+            String groupPath = group.getFullPath() != null ? group.getFullPath() : group.getPath();
+            if (groupPath == null || groupPath.length() > 50) {
+                log.warn("Skipping GitLab group `{}`: its path is longer than 50 characters", group.getName());
+                return;
+            }
+            log.debug("Syncing organization `{}`", groupPath);
             GitCompany company;
             Optional<GitCompany> currentGitlabCompany = currentGitlabCompanies
                 .stream()
-                .filter(g -> g.getName().equals(group.getName()))
+                .filter(g -> g.getName().equals(groupPath))
                 .findFirst();
 
             if (!currentGitlabCompany.isPresent()) {
-                log.debug("Saving new company `{}`", group.getName());
+                log.debug("Saving new company `{}`", groupPath);
                 company = new GitCompany();
-                company.setName(group.getName());
+                company.setName(groupPath);
                 company.setUser(user);
                 company.setGitProvider(GitProvider.GITLAB.getValue());
                 gitCompanyRepository.save(company);
@@ -195,7 +201,7 @@ public class GitlabService implements GitProviderService {
             updatedGitlabCompanies.add(company);
             try {
                 List<GitlabProject> projectList = gitlab.getGroupProjects(group);
-                List<String> projects = projectList.stream().map(GitlabProject::getName).collect(Collectors.toList());
+                List<String> projects = projectList.stream().map(GitlabProject::getPath).collect(Collectors.toList());
                 company.setGitProjects(projects);
             } catch (Exception e) {
                 log.error("Could not sync GitLab repositories for user `{}`: {}", user.getLogin(), e.getMessage());
@@ -251,6 +257,24 @@ public class GitlabService implements GitProviderService {
         }
     }
 
+    /**
+     * Creates an empty project for the user or one of their groups, and returns its web URL.
+     */
+    public String createRepository(User user, String group, String repositoryName, boolean privateRepository) throws IOException {
+        GitlabAPI gitlab = getConnection(user);
+        String visibility = privateRepository ? "private" : "public";
+        GitlabProject project;
+        if (group.equals(user.getGitlabUser())) {
+            GitlabProject request = new GitlabProject();
+            request.setName(repositoryName);
+            request.setVisibility(visibility);
+            project = gitlab.createProject(request);
+        } else {
+            project = gitlab.createProjectForGroup(repositoryName, gitlab.getGroup(group), null, visibility);
+        }
+        return project.getWebUrl();
+    }
+
     @Override
     public int createPullRequest(User user, String group, String repositoryName, String title, String branchName, String body)
         throws IOException {
@@ -259,6 +283,23 @@ public class GitlabService implements GitProviderService {
         GitlabProject gitlabProject = gitlab.getProject(group, repositoryName);
         int projectId = gitlabProject.getId();
         GitlabMergeRequest mergeRequest = gitlab.createMergeRequest(projectId, branchName, gitlabProject.getDefaultBranch(), null, title);
+        if (body != null && !body.isBlank()) {
+            try {
+                // The creation call of this client takes no description.
+                gitlab.updateMergeRequest(
+                    projectId,
+                    mergeRequest.getIid(),
+                    gitlabProject.getDefaultBranch(),
+                    null,
+                    title,
+                    body,
+                    null,
+                    null
+                );
+            } catch (IOException e) {
+                log.warn("Could not set the description of merge request {}: {}", mergeRequest.getIid(), e.getMessage());
+            }
+        }
         log.info("Merge Request created!");
         return mergeRequest.getIid();
     }

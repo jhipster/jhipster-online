@@ -99,6 +99,8 @@ public class SecurityConfiguration {
                     .requestMatchers("/api/account/reset-password/link").hasAuthority(AuthoritiesConstants.ADMIN)
                     .requestMatchers("/api/crash-reports/*").permitAll()
                     .requestMatchers("/api/download-application").permitAll()
+                    // MCP download links are signed and expire: the link is the credential
+                    .requestMatchers(HttpMethod.GET, "/api/mcp/downloads/*").permitAll()
                     .requestMatchers("/api/s/link/*").authenticated()
                     .requestMatchers(HttpMethod.GET, "/api/s/**").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/s/**").permitAll()

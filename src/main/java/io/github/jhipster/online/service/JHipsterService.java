@@ -153,6 +153,15 @@ public class JHipsterService {
         this.runJHipster(generationId, workingDir, queueWaitSeconds, DEFAULT_OPTIONS);
     }
 
+    /**
+     * Generates applications from {@code jdlFile} in an empty folder. Deployment blocks are ignored, so a JDL
+     * cannot make the generator write deployment folders.
+     */
+    public void generateFromJdl(String generationId, File workingDir, String jdlFile) throws IOException {
+        this.logsService.addLog(generationId, "Running `jhipster jdl " + jdlFile + "`");
+        this.runJHipster(generationId, workingDir, Long.MAX_VALUE, DEFAULT_OPTIONS, "jdl", jdlFile, "--ignore-deployments");
+    }
+
     public void runImportJdl(String generationId, File workingDir, String jdlFileName) throws IOException {
         this.logsService.addLog(generationId, "Running `jhipster import-jdl`");
         this.runJHipster(generationId, workingDir, Long.MAX_VALUE, DEFAULT_OPTIONS, "import-jdl", jdlFileName + ".jh");

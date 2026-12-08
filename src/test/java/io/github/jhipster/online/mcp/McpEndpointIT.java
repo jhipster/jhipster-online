@@ -161,8 +161,10 @@ class McpEndpointIT {
         HttpResponse<String> response = post(null, null, legacyRequest("tools/list", Map.of()), Map.of());
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains("resource_metadata=");
-        // The scopes of the offered tools
-        assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains("scope=\"jdl:read jdl:write git:read\"");
+        // The scopes of the offered tools (generation is on in tests, so all of them)
+        assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains(
+            "scope=\"jdl:read jdl:write git:read git:write app:generate\""
+        );
     }
 
     @Test
@@ -263,6 +265,10 @@ class McpEndpointIT {
             "save_jdl_model",
             "list_git_repositories",
             "get_task",
+            // Generation is enabled in the test configuration.
+            "create_app",
+            "apply_jdl_to_repo",
+            "add_ci_cd",
             "upgrade_advisor",
             "show_jdl_diagram",
             // Enabled in this test against a local stand-in site.

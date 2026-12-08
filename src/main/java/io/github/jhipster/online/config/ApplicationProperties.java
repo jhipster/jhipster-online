@@ -308,6 +308,43 @@ public class ApplicationProperties {
             return origins;
         }
 
+        /**
+         * Whether the MCP tools that run a long generation and write to Git (create_app, apply_jdl_to_repo, add_ci_cd)
+         * are offered. Off by default: they should open in production only once generation runs in a separate worker
+         * with no network egress.
+         */
+        private boolean generationEnabled = false;
+
+        /** HMAC key of the download links of generated applications. When empty, a random key is used per process. */
+        private String downloadKey;
+
+        /** How long a download link of a generated application stays valid. */
+        private Duration downloadTimeToLive = Duration.ofMinutes(10);
+
+        public boolean isGenerationEnabled() {
+            return generationEnabled;
+        }
+
+        public void setGenerationEnabled(boolean generationEnabled) {
+            this.generationEnabled = generationEnabled;
+        }
+
+        public String getDownloadKey() {
+            return downloadKey;
+        }
+
+        public void setDownloadKey(String downloadKey) {
+            this.downloadKey = downloadKey;
+        }
+
+        public Duration getDownloadTimeToLive() {
+            return downloadTimeToLive;
+        }
+
+        public void setDownloadTimeToLive(Duration downloadTimeToLive) {
+            this.downloadTimeToLive = downloadTimeToLive;
+        }
+
         public String getIssuer() {
             return issuer;
         }

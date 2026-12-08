@@ -155,6 +155,10 @@ application:
     # variable (the whole PEM, line breaks included) and keep it out of Git. See "MCP signing key" in the README.
     # Generate one with: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072
     signing-key: ${MCP_SIGNING_KEY:}
+    # create_app, apply_jdl_to_repo and add_ci_cd: keep off until generation runs in a worker without network egress
+    generation-enabled: ${MCP_GENERATION_ENABLED:false}
+    # HMAC key of the 10-minute download links of generated applications; the same on every instance
+    download-key: ${MCP_DOWNLOAD_KEY:}
     # Extra browser origins allowed to call /mcp, comma separated (the issuer's origin is always allowed).
     # Requests without an Origin header (desktop and server-side clients) are not affected.
     allowed-origins: ${MCP_ALLOWED_ORIGINS:}

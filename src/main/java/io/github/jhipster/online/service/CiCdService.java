@@ -121,7 +121,7 @@ public class CiCdService {
                 this.logsService.addLog(
                     ciCdId,
                     "Pull Request created at " +
-                        applicationProperties.getGitlab().getHost() +
+                        githubService.getHost() +
                         "/" +
                         organizationName +
                         "/" +
