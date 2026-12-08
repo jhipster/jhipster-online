@@ -28,6 +28,11 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -114,6 +119,87 @@ class GenerationTaskServiceIT {
 
         service.flushAll();
         assertThat(repository.findById(id).orElseThrow().getLog()).isEqualTo("buffered\n");
+    }
+
+    /**
+     * Lines appended while flushes run must all be written once, in order: an append must never land in a buffer that
+     * a flush already took.
+     */
+    @Test
+    void noLogLineIsLostWhileFlushing() throws Exception {
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        AtomicBoolean appending = new AtomicBoolean(true);
+        ExecutorService flusher = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> flushes = flusher.submit(() -> {
+                while (appending.get()) {
+                    service.flushAll();
+                }
+            });
+            int lines = 3000;
+            StringBuilder expected = new StringBuilder();
+            for (int i = 0; i < lines; i++) {
+                service.appendLog(id, "line " + i);
+                expected.append("line ").append(i).append('\n');
+            }
+            appending.set(false);
+            flushes.get(30, TimeUnit.SECONDS);
+
+            assertThat(service.findForUser(id, "alice").orElseThrow().getLog()).isEqualTo(expected.toString());
+        } finally {
+            flusher.shutdownNow();
+        }
+    }
+
+    /**
+     * Appends, flushes, status changes and reads of one task from several threads: the per-task lock serializes the
+     * writes, so none fails on the version check and every line is read exactly once, in order.
+     */
+    @Test
+    void concurrentChangesToOneTaskAreSerialized() throws Exception {
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        int lines = 1000;
+        AtomicBoolean appending = new AtomicBoolean(true);
+        ExecutorService threads = Executors.newFixedThreadPool(3);
+        try {
+            Future<?> flushes = threads.submit(() -> {
+                while (appending.get()) {
+                    service.flushAll();
+                }
+            });
+            Future<?> statusChanges = threads.submit(() -> {
+                while (appending.get()) {
+                    service.markRunning(id);
+                }
+            });
+            Future<String> reads = threads.submit(() -> {
+                StringBuilder read = new StringBuilder();
+                while (appending.get()) {
+                    String text = service.readNewLogs(id);
+                    if (text != null) {
+                        read.append(text);
+                    }
+                }
+                return read.toString();
+            });
+            StringBuilder expected = new StringBuilder();
+            for (int i = 0; i < lines; i++) {
+                service.appendLog(id, "line " + i);
+                expected.append("line ").append(i).append('\n');
+            }
+            appending.set(false);
+            flushes.get(30, TimeUnit.SECONDS);
+            statusChanges.get(30, TimeUnit.SECONDS);
+            String read = reads.get(30, TimeUnit.SECONDS);
+            String rest = service.readNewLogs(id);
+
+            assertThat(read + (rest == null ? "" : rest)).isEqualTo(expected.toString());
+            assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.RUNNING);
+        } finally {
+            threads.shutdownNow();
+        }
     }
 
     @Test

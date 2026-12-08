@@ -131,6 +131,28 @@ class UserServiceIT {
 
     @Test
     @Transactional
+    void assertThatDeletingTheUserDetachesTheirGenerationTasks() {
+        userRepository.saveAndFlush(user);
+        GenerationTask task = new GenerationTask();
+        task.setId("task-of-deleted-johndoe");
+        task.setUserLogin(DEFAULT_LOGIN);
+        task.setTool("create_app");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        generationTaskRepository.saveAndFlush(task);
+
+        userService.deleteUser(DEFAULT_LOGIN);
+        generationTaskRepository.flush();
+
+        // A new account that registers the same login does not own the task, and it does not count against its quota
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-deleted-johndoe", DEFAULT_LOGIN)).isEmpty();
+        assertThat(
+            generationTaskRepository.countByUserLoginAndCreatedDateAfter(DEFAULT_LOGIN, Instant.now().minus(1, ChronoUnit.DAYS))
+        ).isZero();
+        assertThat(generationTaskRepository.findById("task-of-deleted-johndoe")).isPresent();
+    }
+
+    @Test
+    @Transactional
     void assertThatUserMustExistToResetPassword() {
         userRepository.saveAndFlush(user);
         Optional<User> maybeUser = userService.requestPasswordReset("invalid.login@localhost");

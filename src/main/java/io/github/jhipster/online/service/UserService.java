@@ -315,6 +315,9 @@ public class UserService {
             if (gitlabService.isEnabled()) {
                 gitlabService.deleteAllOrganizationsUser(user);
             }
+            // Generation tasks are keyed by login: a later account with the same login must not inherit them, nor
+            // their quota and downloads, during the retention
+            generationTaskRepository.detachUserLogin(user.getLogin());
             userRepository.delete(user);
             this.clearUserCaches(user);
             log.debug("Deleted User: {}", user);
