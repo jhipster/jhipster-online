@@ -10,6 +10,8 @@ metadata:
 
 JHipster Online clones the repository, runs `jhipster ci-cd` with the chosen provider on a new branch and opens a pull request (a merge request on GitLab). It writes pipeline configuration only: it builds nothing and pushes no image.
 
+This needs the `add_ci_cd` and `get_task` tools, which an operator can turn off. If this server does not offer them, tell the user to use the CI/CD page of the JHipster Online website, or to run `jhipster ci-cd` in a local copy of the project.
+
 ## 1. Pick the repository and the provider
 
 `list_git_repositories` lists the organizations and repositories JHipster Online can reach. If no account is linked, it returns the page where the user links one.

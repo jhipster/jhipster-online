@@ -10,6 +10,8 @@ metadata:
 
 A new application is generated from one JDL holding an `application` block and, optionally, the entities. Writing the JDL first lets the user review the whole design before anything is generated. JHipster Online runs the generator; you never need a shell.
 
+Generating needs the `create_app` and `get_task` tools, which an operator can turn off. If this server does not offer them, you can still do steps 1 and 2: then give the user the validated JDL (saved with `save_jdl_model` if they want) and tell them to generate it on their machine with `jhipster jdl <file>` or the JHipster plugin.
+
 ## 1. Ask only what changes the stack
 
 Infer what you can from the request and use JHipster's defaults for the rest. Ask the user, in one message, only about choices that are hard to change later and that the request does not settle:
