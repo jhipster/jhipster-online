@@ -23,7 +23,10 @@ import static org.mockito.Mockito.when;
 
 import io.github.jhipster.online.JhonlineApp;
 import io.github.jhipster.online.config.Constants;
+import io.github.jhipster.online.domain.GenerationTask;
 import io.github.jhipster.online.domain.User;
+import io.github.jhipster.online.domain.enums.GenerationTaskStatus;
+import io.github.jhipster.online.repository.GenerationTaskRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.service.dto.UserDTO;
 import java.time.Instant;
@@ -45,6 +48,7 @@ import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.data.auditing.DateTimeProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import tech.jhipster.security.RandomUtil;
 
@@ -78,6 +82,12 @@ class UserServiceIT {
     @Autowired
     private AuditingHandler auditingHandler;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private GenerationTaskRepository generationTaskRepository;
+
     @Mock
     private DateTimeProvider dateTimeProvider;
 
@@ -97,6 +107,26 @@ class UserServiceIT {
 
         when(dateTimeProvider.getNow()).thenReturn(Optional.of(LocalDateTime.now()));
         auditingHandler.setDateTimeProvider(dateTimeProvider);
+    }
+
+    @Test
+    @Transactional
+    void assertThatChangingTheLoginKeepsTheGenerationTasksOfTheUser() {
+        userRepository.saveAndFlush(user);
+        GenerationTask task = new GenerationTask();
+        task.setId("task-of-johndoe");
+        task.setUserLogin(DEFAULT_LOGIN);
+        task.setTool("create_app");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        generationTaskRepository.saveAndFlush(task);
+
+        UserDTO renamed = new UserDTO(user);
+        renamed.setLogin("janedoe");
+        userService.updateUser(renamed);
+        generationTaskRepository.flush();
+
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-johndoe", "janedoe")).isPresent();
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-johndoe", DEFAULT_LOGIN)).isEmpty();
     }
 
     @Test

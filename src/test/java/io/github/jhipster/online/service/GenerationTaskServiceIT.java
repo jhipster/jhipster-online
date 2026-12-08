@@ -1,0 +1,134 @@
+/**
+ * Copyright 2017-2024 the original author or authors from the JHipster project.
+ *
+ * This file is part of the JHipster Online project, see https://github.com/jhipster/jhipster-online
+ * for more information.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.jhipster.online.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.jhipster.online.IntegrationTest;
+import io.github.jhipster.online.domain.GenerationTask;
+import io.github.jhipster.online.domain.enums.GenerationTaskStatus;
+import io.github.jhipster.online.repository.GenerationTaskRepository;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+@IntegrationTest
+class GenerationTaskServiceIT {
+
+    @Autowired
+    private GenerationTaskService service;
+
+    @Autowired
+    private LogsService logsService;
+
+    @Autowired
+    private GenerationTaskRepository repository;
+
+    @AfterEach
+    void cleanUp() {
+        repository.deleteAll();
+    }
+
+    @Test
+    void websiteFlowCreatesItsTaskAndReadsOnlyNewLines() {
+        String id = UUID.randomUUID().toString();
+        logsService.addLog(id, "Creating `.yo-rc.json` file");
+        logsService.addLog(id, "Running JHipster");
+
+        assertThat(logsService.getLogs(id)).isEqualTo("Creating `.yo-rc.json` file\nRunning JHipster\n");
+        assertThat(logsService.getLogs(id)).isNull();
+
+        logsService.addLog(id, LogsService.GENERATION_FINISHED);
+        assertThat(logsService.getLogs(id)).isEqualTo("Generation finished\n");
+
+        GenerationTask task = repository.findById(id).orElseThrow();
+        assertThat(task.getTool()).isEqualTo(GenerationTaskService.WEBSITE_TOOL);
+        assertThat(task.getUserLogin()).isNull();
+        assertThat(task.getStatus()).isEqualTo(GenerationTaskStatus.SUCCEEDED);
+        assertThat(task.getFinishedDate()).isNotNull();
+    }
+
+    @Test
+    void failedFlowIsMarkedFailed() {
+        String id = UUID.randomUUID().toString();
+        logsService.addLog(id, "Error during generation: boom");
+        logsService.addLog(id, LogsService.GENERATION_FAILED);
+
+        assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.FAILED);
+    }
+
+    @Test
+    void readingAnUnknownTaskCreatesNothing() {
+        String id = UUID.randomUUID().toString();
+        assertThat(logsService.getLogs(id)).isNull();
+        assertThat(repository.findById(id)).isEmpty();
+    }
+
+    @Test
+    void ownedTaskIsVisibleToItsOwnerOnly() {
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        service.appendLog(id, "line");
+        service.markRunning(id);
+
+        GenerationTask task = service.findForUser(id, "alice").orElseThrow();
+        assertThat(task.getStatus()).isEqualTo(GenerationTaskStatus.RUNNING);
+        assertThat(task.getLog()).isEqualTo("line\n");
+        assertThat(service.findForUser(id, "bob")).isEmpty();
+        assertThat(service.findForUser(id, null)).isEmpty();
+        assertThat(service.countActiveTasks("alice")).isEqualTo(1);
+
+        service.markSucceeded(id, Map.of("pullRequestUrl", "https://github.com/o/r/pull/1"));
+        task = service.findForUser(id, "alice").orElseThrow();
+        assertThat(task.getStatus()).isEqualTo(GenerationTaskStatus.SUCCEEDED);
+        assertThat(task.getResult()).contains("\"pullRequestUrl\":\"https://github.com/o/r/pull/1\"");
+        assertThat(service.countActiveTasks("alice")).isZero();
+        assertThat(service.countTasksSince("alice", Instant.now().minus(1, ChronoUnit.HOURS))).isEqualTo(1);
+    }
+
+    @Test
+    void scheduledFlushWritesBufferedLines() {
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        service.appendLog(id, "buffered");
+
+        service.flushAll();
+        assertThat(repository.findById(id).orElseThrow().getLog()).isEqualTo("buffered\n");
+    }
+
+    @Test
+    void oldTasksAreDeleted() {
+        String oldId = UUID.randomUUID().toString();
+        String recentId = UUID.randomUUID().toString();
+        service.create(oldId, "alice", "create_app");
+        service.create(recentId, "alice", "create_app");
+        GenerationTask old = repository.findById(oldId).orElseThrow();
+        old.setCreatedDate(Instant.now().minus(GenerationTaskService.RETENTION).minus(1, ChronoUnit.HOURS));
+        repository.saveAndFlush(old);
+
+        service.deleteOldTasks();
+
+        assertThat(repository.findById(oldId)).isEmpty();
+        assertThat(repository.findById(recentId)).isPresent();
+    }
+}

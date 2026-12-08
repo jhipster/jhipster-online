@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -74,6 +75,8 @@ public class JHipsterService {
      * {@code --skip-git}, uses worker threads, and loads a native addon through {@code unrs-resolver}.
      */
     private static final String NODE_PERMISSION = "--permission";
+    // Heap cap of a generator process, so that one generation cannot take all the instance's memory.
+    private static final String NODE_MAX_HEAP = "--max-old-space-size=";
     private static final String NODE_ALLOW_FS_READ = "--allow-fs-read=";
     private static final String NODE_ALLOW_FS_WRITE = "--allow-fs-write=";
     private static final List<String> NODE_EXTRA_PERMISSIONS = List.of("--allow-child-process", "--allow-worker", "--allow-addons");
@@ -106,9 +109,25 @@ public class JHipsterService {
 
     private final Integer timeout;
 
+    private final GeneratorQueue generatorQueue;
+
+    private final int maxHeapMb;
+
     public JHipsterService(LogsService logsService, ApplicationProperties applicationProperties, Executor taskExecutor) {
+        this(logsService, applicationProperties, taskExecutor, new GeneratorQueue(applicationProperties.getJhipsterCmd()));
+    }
+
+    @Autowired
+    public JHipsterService(
+        LogsService logsService,
+        ApplicationProperties applicationProperties,
+        Executor taskExecutor,
+        GeneratorQueue generatorQueue
+    ) {
         this.logsService = logsService;
         this.taskExecutor = taskExecutor;
+        this.generatorQueue = generatorQueue;
+        this.maxHeapMb = applicationProperties.getJhipsterCmd().getMaxHeapMb();
 
         jhipsterCommand = applicationProperties.getJhipsterCmd().getCmd();
         nodeCommand = applicationProperties.getJhipsterCmd().getNodeCmd();
@@ -132,12 +151,13 @@ public class JHipsterService {
             this.logsService.addLog(generationId, "Continuous Integration system not supported, aborting");
             throw new IllegalArgumentException("Invalid Continuous Integration system");
         }
-        this.logsService.addLog(generationId, "Running `jhipster ci-cd`");
-        // The ci-cd command does not accept --skip-git.
+        this.logsService.addLog(generationId, "Running `jhipster ci-cd " + ciCdTool.command() + "`");
+        // The ci-cd command does not accept --skip-git. JHipster 9 takes the provider as an argument
+        // (--autoconfigure-<tool> is gone), and --defaults skips the optional integrations it would ask about.
         List<String> options = DEFAULT_OPTIONS.stream()
             .filter(option -> !SKIP_GIT.equals(option))
             .collect(Collectors.toList());
-        this.runJHipster(generationId, workingDir, options, "ci-cd", "--autoconfigure-" + ciCdTool.command());
+        this.runJHipster(generationId, workingDir, options, "ci-cd", ciCdTool.command(), "--defaults");
     }
 
     /**
@@ -152,7 +172,13 @@ public class JHipsterService {
             Map<String, String> environment = TEMPORARY_DIR_VARIABLES.stream().collect(
                 Collectors.toMap(variable -> variable, variable -> temporaryDir.toString())
             );
-            this.runProcess(generationId, workingDir, environment, command.toArray(new String[0]));
+            try (
+                GeneratorQueue.Permit permit = generatorQueue.acquire(ahead ->
+                    this.logsService.addLog(generationId, "Waiting for a free generator (" + ahead + " in the queue)")
+                )
+            ) {
+                this.runProcess(generationId, workingDir, environment, command.toArray(new String[0]));
+            }
         } finally {
             FileUtils.deleteDirectory(temporaryDir.toFile());
         }
@@ -180,6 +206,7 @@ public class JHipsterService {
 
         List<String> command = new ArrayList<>();
         command.add(nodeCommand);
+        command.add(NODE_MAX_HEAP + maxHeapMb);
         command.add(NODE_PERMISSION);
         command.add(NODE_ALLOW_FS_READ + generatorRoot);
         command.add(NODE_ALLOW_FS_READ + globalYoRc);
@@ -273,29 +300,67 @@ public class JHipsterService {
 
     void runProcess(String generationId, File workingDir, Map<String, String> environment, String... command) throws IOException {
         log.info("Running command: \"{}\" in directory:  \"{}\"", command, workingDir);
-        ProcessBuilder processBuilder = new ProcessBuilder()
-            .directory(workingDir)
-            .command(command)
-            .redirectError(ProcessBuilder.Redirect.DISCARD);
+        ProcessBuilder processBuilder =
+            new ProcessBuilder()
+                .directory(workingDir)
+                .command(command)
+                // The generator prints its errors on stderr: keep them in the log.
+                .redirectErrorStream(true);
         processBuilder.environment().putAll(environment);
+        // The heap flag on the command line only covers the main node process; this covers the ones it starts.
+        processBuilder.environment().putIfAbsent("NODE_OPTIONS", NODE_MAX_HEAP + maxHeapMb);
+        // Node.js repeats a warning about each permission flag in every process: noise in the user's log.
+        processBuilder.environment().putIfAbsent("NODE_NO_WARNINGS", "1");
+        // A generator that asks a question fails at once instead of waiting for the timeout.
+        processBuilder.environment().put("CI", "true");
         Process p = processBuilder.start();
+        p.getOutputStream().close();
 
-        taskExecutor.execute(() -> {
-            try {
-                p.waitFor(timeout, TimeUnit.SECONDS);
-                p.destroyForcibly();
-            } catch (InterruptedException e) {
-                log.error("Unable to execute process successfully.", e);
-                Thread.currentThread().interrupt();
-            }
-        });
+        java.util.concurrent.atomic.AtomicBoolean timedOut = new java.util.concurrent.atomic.AtomicBoolean();
+        // Its own thread: on the shared async executor, the watchdog could wait in the queue behind other jobs
+        // while the generator runs with no time limit.
+        Thread.ofVirtual()
+            .name("generator-watchdog-" + generationId)
+            .start(() -> {
+                try {
+                    // Only a process still running is killed: destroying one that has exited closes its output
+                    // stream while the lines it printed last are still being read.
+                    if (!p.waitFor(timeout, TimeUnit.SECONDS)) {
+                        timedOut.set(true);
+                        p.descendants().forEach(ProcessHandle::destroyForcibly);
+                        p.destroyForcibly();
+                    }
+                } catch (InterruptedException e) {
+                    log.error("Unable to execute process successfully.", e);
+                    Thread.currentThread().interrupt();
+                }
+            });
 
         BufferedReader input = new BufferedReader(new InputStreamReader(p.getInputStream()));
         String line;
-        while ((line = input.readLine()) != null) {
-            log.debug(line);
-            this.logsService.addLog(generationId, line);
+        try (input) {
+            while ((line = input.readLine()) != null) {
+                log.debug(line);
+                this.logsService.addLog(generationId, line);
+            }
+        } catch (IOException e) {
+            if (!timedOut.get()) {
+                throw e;
+            }
         }
-        input.close();
+        int exitCode;
+        try {
+            exitCode = p.waitFor();
+        } catch (InterruptedException e) {
+            p.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while running the generator", e);
+        }
+        if (timedOut.get()) {
+            throw new IOException("The generator took longer than " + timeout + " seconds and was stopped");
+        }
+        if (exitCode != 0) {
+            throw new IOException("The generator failed with exit code " + exitCode);
+        }
     }
 }

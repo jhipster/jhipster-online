@@ -21,7 +21,12 @@ package io.github.jhipster.online.service;
 import static io.github.jhipster.online.service.GeneratorService.*;
 import static java.util.Arrays.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import io.github.jhipster.online.config.ApplicationProperties;
@@ -30,11 +35,14 @@ import io.github.jhipster.online.domain.enums.GitProvider;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -43,6 +51,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.zeroturnaround.zip.ZipUtil;
 
 @ExtendWith({ SpringExtension.class, MockitoExtension.class })
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -75,16 +84,68 @@ class GeneratorServiceTest {
     @Test
     void generateZippedApplication() throws IOException {
         final String cwd = buildCwdPath();
+        doAnswer(invocation -> {
+            FileUtils.writeStringToFile(new File(cwd, "README.md"), "generated", StandardCharsets.UTF_8);
+            return null;
+        })
+            .when(jHipsterService)
+            .generateApplication(applicationId, new File(cwd));
 
-        final String expected = cwd + ".zip";
-        final String expectedYoRcPath = cwd + FILE_SEPARATOR + ".yo-rc.json";
+        final byte[] result = generatorService.generateZippedApplication(applicationId, applicationConfiguration);
 
-        final String result = generatorService.generateZippedApplication(applicationId, applicationConfiguration);
+        File zip = writeTemp(result);
+        assertThat(new String(ZipUtil.unpackEntry(zip, ".yo-rc.json"), StandardCharsets.UTF_8)).isEqualTo(applicationConfiguration);
+        assertThat(ZipUtil.containsEntry(zip, "README.md")).isTrue();
+        InOrder inOrder = inOrder(logsService);
+        inOrder.verify(logsService).addLog(applicationId, "Creating `.yo-rc.json` file");
+        inOrder.verify(logsService).addLog(applicationId, LogsService.GENERATION_FINISHED);
+        assertThat(new File(cwd)).doesNotExist();
+        assertThat(new File(cwd + ".zip")).doesNotExist();
+    }
 
-        assertThat(result).isEqualTo(expected);
-        verify(logsService).addLog(applicationId, "Creating `.yo-rc.json` file");
-        verify(jHipsterService).generateApplication(applicationId, new File(cwd));
-        assertThat(new File(expectedYoRcPath)).isFile().hasContent(applicationConfiguration);
+    @Test
+    void generateZippedApplicationEndsItsTaskWhenGenerationFails() throws IOException {
+        final String cwd = buildCwdPath();
+        doThrow(new IOException("generator failed")).when(jHipsterService).generateApplication(applicationId, new File(cwd));
+
+        assertThatThrownBy(() -> generatorService.generateZippedApplication(applicationId, applicationConfiguration)).isInstanceOf(
+            IOException.class
+        );
+
+        verify(logsService).addLog(applicationId, LogsService.GENERATION_FAILED);
+        verify(logsService, never()).addLog(applicationId, LogsService.GENERATION_FINISHED);
+        assertThat(new File(cwd)).doesNotExist();
+    }
+
+    @Test
+    void generateZippedApplicationIsReturnedWhenItsTaskCannotBeEnded() throws IOException {
+        final String cwd = buildCwdPath();
+        doThrow(new IllegalStateException("database down")).when(logsService).addLog(applicationId, LogsService.GENERATION_FINISHED);
+
+        final byte[] result = generatorService.generateZippedApplication(applicationId, applicationConfiguration);
+
+        assertThat(result).isNotEmpty();
+        assertThat(new File(cwd)).doesNotExist();
+        assertThat(new File(cwd + ".zip")).doesNotExist();
+    }
+
+    @Test
+    void generateZippedApplicationKeepsItsErrorWhenItsTaskCannotBeEnded() throws IOException {
+        final String cwd = buildCwdPath();
+        doThrow(new IOException("generator failed")).when(jHipsterService).generateApplication(applicationId, new File(cwd));
+        doThrow(new IllegalStateException("database down")).when(logsService).addLog(applicationId, LogsService.GENERATION_FAILED);
+
+        assertThatThrownBy(() -> generatorService.generateZippedApplication(applicationId, applicationConfiguration)).hasMessage(
+            "generator failed"
+        );
+        assertThat(new File(cwd)).doesNotExist();
+    }
+
+    private static File writeTemp(byte[] content) throws IOException {
+        File file = File.createTempFile("generated", ".zip");
+        file.deleteOnExit();
+        FileUtils.writeByteArrayToFile(file, content);
+        return file;
     }
 
     @Test

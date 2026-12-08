@@ -44,8 +44,11 @@ public class GitService {
 
     private final ApplicationProperties applicationProperties;
 
-    public GitService(ApplicationProperties applicationProperties) {
+    private final GenerationTaskService generationTaskService;
+
+    public GitService(ApplicationProperties applicationProperties, GenerationTaskService generationTaskService) {
         this.applicationProperties = applicationProperties;
+        this.generationTaskService = generationTaskService;
     }
 
     public void pushNewApplicationToGit(User user, File workingDir, String organization, String applicationName, GitProvider gitProvider)
@@ -134,13 +137,26 @@ public class GitService {
         File workingDir = new File(applicationProperties.getTmpFolder() + "/jhipster/applications/");
         if (workingDir.exists()) {
             File[] files = workingDir.listFiles();
-            Long tenMinutesAgo = System.currentTimeMillis() - 10 * 60_000;
-            for (File file : files) {
+            long tenMinutesAgo = System.currentTimeMillis() - 10 * 60_000;
+            for (File file : files == null ? new File[0] : files) {
+                if (!file.getName().endsWith(".zip") && isActive(file.getName())) {
+                    // A task waiting for the generator, or running a long clone, does not touch its folder.
+                    continue;
+                }
                 if (file.lastModified() < tenMinutesAgo) {
                     log.info("Removing directory '{}'", file.getAbsolutePath());
                     FileUtils.deleteQuietly(file);
                 }
             }
+        }
+    }
+
+    private boolean isActive(String taskId) {
+        try {
+            return generationTaskService.isActive(taskId);
+        } catch (RuntimeException e) {
+            log.warn("Could not read task {}: {}", taskId, e.getMessage());
+            return true;
         }
     }
 
