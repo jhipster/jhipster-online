@@ -323,6 +323,9 @@ public class UserService {
                 gitlabService.deleteAllOrganizationsUser(user);
             }
             mcpAuthorizationService.revokeAll(user.getLogin());
+            // Generation tasks are keyed by login: a later account with the same login must not inherit them, nor
+            // their quota and downloads, during the retention
+            generationTaskRepository.detachUserLogin(user.getLogin());
             userRepository.delete(user);
             this.clearUserCaches(user);
             log.debug("Deleted User: {}", user);

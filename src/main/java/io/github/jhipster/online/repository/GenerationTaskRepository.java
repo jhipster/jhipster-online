@@ -53,6 +53,11 @@ public interface GenerationTaskRepository extends JpaRepository<GenerationTask, 
     @Query("update GenerationTask t set t.userLogin = :newLogin, t.version = t.version + 1 where t.userLogin = :oldLogin")
     int renameUserLogin(@Param("oldLogin") String oldLogin, @Param("newLogin") String newLogin);
 
+    /** Detaches the tasks of a deleted user: they keep running, but no user owns them or counts them any more. */
+    @Modifying
+    @Query("update GenerationTask t set t.userLogin = null, t.version = t.version + 1 where t.userLogin = :login")
+    int detachUserLogin(@Param("login") String login);
+
     @Modifying
     @Query("delete from GenerationTask t where t.createdDate < :before")
     int deleteCreatedBefore(@Param("before") Instant before);
