@@ -1,0 +1,601 @@
+<!doctype html>
+<!--
+ Copyright 2017-2024 the original author or authors from the JHipster project.
+ Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+
+ MCP App (SEP-1865) for the show_jdl_diagram tool: draws its structuredContent as an SVG.
+ Self-contained: no outside script, style, font or request.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JDL entity diagram</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --fg: #1f2328;
+        --muted: #59636e;
+        --box: #f6f8fa;
+        --head: #3e8acc;
+        --head-fg: #ffffff;
+        --line: #8c959f;
+        --err: #cf222e;
+      }
+      :root[data-theme='dark'] {
+        --bg: #0d1117;
+        --fg: #e6edf3;
+        --muted: #9198a1;
+        --box: #161b22;
+        --head: #2f6fa8;
+        --head-fg: #ffffff;
+        --line: #6e7681;
+        --err: #ff7b72;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      main {
+        padding: 12px;
+      }
+      #status {
+        color: var(--muted);
+      }
+      #errors {
+        color: var(--err);
+        margin: 0;
+        padding-left: 20px;
+      }
+      #diagram {
+        overflow: auto;
+      }
+      svg text {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+      }
+      .box {
+        fill: var(--box);
+        stroke: var(--line);
+      }
+      .builtin {
+        stroke-dasharray: 4 3;
+      }
+      .head {
+        fill: var(--head);
+      }
+      .head-text {
+        fill: var(--head-fg);
+        font-weight: 600;
+      }
+      .field {
+        fill: var(--fg);
+      }
+      .type {
+        fill: var(--muted);
+      }
+      .edge {
+        stroke: var(--line);
+        fill: none;
+        stroke-width: 1.4;
+      }
+      .edge-label,
+      .card {
+        font-size: 11px;
+        paint-order: stroke;
+        stroke: var(--bg);
+        stroke-width: 4px;
+        stroke-linejoin: round;
+      }
+      .edge-label {
+        fill: var(--muted);
+      }
+      .card {
+        fill: var(--fg);
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div id="status">Waiting for the JDL…</div>
+      <ul id="errors" hidden></ul>
+      <div id="diagram"></div>
+    </main>
+    <script>
+      (function () {
+        'use strict';
+        var SVG = 'http://www.w3.org/2000/svg';
+        var CHAR = 7.3; // width of one monospace character at 12px
+        var ROW = 18;
+        var HEAD = 24;
+        var PAD = 10;
+        var GAP_X = 130;
+        var GAP_Y = 90;
+        var nextId = 1;
+        var pending = Object.create(null);
+        var initialized = false;
+
+        function send(message) {
+          window.parent.postMessage(Object.assign({ jsonrpc: '2.0' }, message), '*');
+        }
+        function request(method, params) {
+          var id = nextId++;
+          send({ id: id, method: method, params: params });
+          return new Promise(function (resolve, reject) {
+            pending[id] = { resolve: resolve, reject: reject };
+          });
+        }
+        function notify(method, params) {
+          send({ method: method, params: params });
+        }
+
+        window.addEventListener('message', function (event) {
+          if (event.source !== window.parent) {
+            return;
+          }
+          var data = event.data;
+          if (!data || data.jsonrpc !== '2.0') {
+            return;
+          }
+          if (data.id !== undefined && data.method === undefined && pending[data.id]) {
+            var call = pending[data.id];
+            delete pending[data.id];
+            if (data.error) {
+              call.reject(data.error);
+            } else {
+              call.resolve(data.result);
+            }
+            return;
+          }
+          if (data.method === 'ui/notifications/tool-input') {
+            setStatus('Checking the JDL…');
+          } else if (data.method === 'ui/notifications/tool-result') {
+            render(data.params || {});
+          } else if (data.method === 'ui/notifications/tool-cancelled') {
+            setStatus('The diagram was cancelled.');
+          } else if (data.method === 'ui/notifications/host-context-changed') {
+            applyContext(data.params || {});
+          } else if (data.method === 'ui/resource-teardown' || data.method === 'ping') {
+            send({ id: data.id, result: {} });
+          } else if (data.id !== undefined && data.method !== undefined) {
+            send({ id: data.id, error: { code: -32601, message: 'Method not found' } });
+          }
+        });
+
+        function applyContext(context) {
+          if (context.theme === 'dark' || context.theme === 'light') {
+            document.documentElement.setAttribute('data-theme', context.theme);
+          }
+        }
+
+        function setStatus(text) {
+          document.getElementById('status').textContent = text;
+        }
+
+        function reportSize() {
+          if (!initialized) {
+            return;
+          }
+          // The content's own size: the document's scroll size never drops below the frame's.
+          var box = document.querySelector('main').getBoundingClientRect();
+          var diagram = document.getElementById('diagram');
+          notify('ui/notifications/size-changed', {
+            width: Math.ceil(Math.max(box.width, diagram.scrollWidth + 24)),
+            height: Math.ceil(box.height),
+          });
+        }
+
+        function el(name, attrs, text) {
+          var node = document.createElementNS(SVG, name);
+          Object.keys(attrs || {}).forEach(function (key) {
+            node.setAttribute(key, attrs[key]);
+          });
+          if (text !== undefined) {
+            node.textContent = text;
+          }
+          return node;
+        }
+
+        function render(result) {
+          var data = result.structuredContent;
+          var errors = document.getElementById('errors');
+          var diagram = document.getElementById('diagram');
+          errors.replaceChildren();
+          diagram.replaceChildren();
+          errors.hidden = true;
+          if (!data || result.isError) {
+            var text = (result.content || [])
+              .filter(function (c) {
+                return c.type === 'text';
+              })
+              .map(function (c) {
+                return c.text;
+              })
+              .join('\n');
+            setStatus(text || 'The tool returned no diagram.');
+            reportSize();
+            return;
+          }
+          if (!data.valid) {
+            setStatus('The JDL is not valid:');
+            (data.errors || []).forEach(function (message) {
+              var li = document.createElement('li');
+              li.textContent = message;
+              errors.appendChild(li);
+            });
+            errors.hidden = false;
+            reportSize();
+            return;
+          }
+          var entities = data.entities || [];
+          var relationships = data.relationships || [];
+          if (!entities.length) {
+            setStatus('The JDL declares no entity to draw.' + ((data.warnings || []).length ? ' ' + data.warnings.join(' ') : ''));
+            reportSize();
+            return;
+          }
+          setStatus(
+            entities.length +
+              (entities.length === 1 ? ' entity, ' : ' entities, ') +
+              relationships.length +
+              (relationships.length === 1 ? ' relationship' : ' relationships')
+          );
+          var svg = draw(entities, relationships);
+          diagram.appendChild(svg);
+          // Fit the drawing, labels included, now that it can be measured.
+          // Curved edges and their labels can reach above or left of the boxes: frame what is drawn.
+          var box = svg.getBBox();
+          var left = Math.floor(Math.min(0, box.x - 20));
+          var top = Math.floor(Math.min(0, box.y - 20));
+          var width = Math.ceil(box.x + box.width + 20 - left);
+          var height = Math.ceil(box.y + box.height + 20 - top);
+          svg.setAttribute('width', width);
+          svg.setAttribute('height', height);
+          svg.setAttribute('viewBox', left + ' ' + top + ' ' + width + ' ' + height);
+          reportSize();
+        }
+
+        /** Orders the entities so that related ones sit near each other: breadth-first from the most connected. */
+        function order(nodes, relationships) {
+          var degree = Object.create(null);
+          var links = Object.create(null);
+          nodes.forEach(function (n) {
+            degree[n.name] = 0;
+            links[n.name] = [];
+          });
+          relationships.forEach(function (r) {
+            if (r.from !== r.to && links[r.from] && links[r.to]) {
+              degree[r.from]++;
+              degree[r.to]++;
+              links[r.from].push(r.to);
+              links[r.to].push(r.from);
+            }
+          });
+          var left = nodes.slice().sort(function (a, b) {
+            return degree[b.name] - degree[a.name] || (a.name < b.name ? -1 : 1);
+          });
+          var seen = Object.create(null);
+          var out = [];
+          left.forEach(function (start) {
+            if (seen[start.name]) {
+              return;
+            }
+            var queue = [start.name];
+            seen[start.name] = true;
+            while (queue.length) {
+              var name = queue.shift();
+              out.push(name);
+              links[name].forEach(function (other) {
+                if (!seen[other]) {
+                  seen[other] = true;
+                  queue.push(other);
+                }
+              });
+            }
+          });
+          var byName = Object.create(null);
+          nodes.forEach(function (n) {
+            byName[n.name] = n;
+          });
+          return out.map(function (name) {
+            return byName[name];
+          });
+        }
+
+        function draw(entities, relationships) {
+          var nodes = entities.map(function (e) {
+            return { name: e.name, fields: e.fields || [], builtIn: false };
+          });
+          var known = Object.create(null);
+          nodes.forEach(function (n) {
+            known[n.name] = true;
+          });
+          relationships.forEach(function (r) {
+            if (!known[r.to]) {
+              known[r.to] = true;
+              nodes.push({ name: r.to, fields: [], builtIn: true });
+            }
+          });
+          nodes = order(nodes, relationships);
+          nodes.forEach(function (n) {
+            var longest = n.name.length + 2;
+            n.fields.forEach(function (f) {
+              longest = Math.max(longest, f.name.length + f.type.length + (f.required ? 3 : 1));
+            });
+            n.w = Math.max(140, Math.ceil(longest * CHAR) + 2 * PAD);
+            n.h = HEAD + Math.max(1, n.fields.length) * ROW + PAD / 2;
+          });
+          var columns = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(nodes.length))));
+          var colWidth = [];
+          var rowHeight = [];
+          nodes.forEach(function (n, i) {
+            var c = i % columns;
+            var r = Math.floor(i / columns);
+            colWidth[c] = Math.max(colWidth[c] || 0, n.w);
+            rowHeight[r] = Math.max(rowHeight[r] || 0, n.h);
+          });
+          var x0 = [20];
+          for (var c = 1; c < columns; c++) {
+            x0[c] = x0[c - 1] + colWidth[c - 1] + GAP_X;
+          }
+          var y0 = [20];
+          for (var r = 1; r < rowHeight.length; r++) {
+            y0[r] = y0[r - 1] + rowHeight[r - 1] + GAP_Y;
+          }
+          var byName = Object.create(null);
+          nodes.forEach(function (n, i) {
+            n.x = x0[i % columns] + (colWidth[i % columns] - n.w) / 2;
+            n.y = y0[Math.floor(i / columns)];
+            byName[n.name] = n;
+          });
+          var width = x0[columns - 1] + colWidth[columns - 1] + 60;
+          var height = y0[rowHeight.length - 1] + rowHeight[rowHeight.length - 1] + 40;
+          var svg = el('svg', {
+            xmlns: SVG,
+            width: width,
+            height: height,
+            viewBox: '0 0 ' + width + ' ' + height,
+            role: 'img',
+            'aria-label': 'Entity diagram',
+          });
+          var edges = el('g');
+          var boxes = el('g');
+          svg.appendChild(edges);
+          svg.appendChild(boxes);
+          // Relationships between the same two entities are spread apart so their labels do not overlap.
+          var pairCount = {};
+          var pairIndex = {};
+          function pairKey(rel) {
+            return rel.from < rel.to ? rel.from + '\u0000' + rel.to : rel.to + '\u0000' + rel.from;
+          }
+          relationships.forEach(function (rel) {
+            pairCount[pairKey(rel)] = (pairCount[pairKey(rel)] || 0) + 1;
+          });
+          relationships.forEach(function (rel) {
+            var key = pairKey(rel);
+            var index = pairIndex[key] || 0;
+            pairIndex[key] = index + 1;
+            drawEdge(edges, byName[rel.from], byName[rel.to], rel, nodes, index, pairCount[key]);
+          });
+          nodes.forEach(function (n) {
+            drawBox(boxes, n);
+          });
+          return svg;
+        }
+
+        function drawBox(parent, n) {
+          var g = el('g');
+          var title = el('title', {}, n.builtIn ? n.name + ' (built-in entity)' : n.name);
+          g.appendChild(title);
+          g.appendChild(el('rect', { class: 'box' + (n.builtIn ? ' builtin' : ''), x: n.x, y: n.y, width: n.w, height: n.h, rx: 6 }));
+          g.appendChild(el('path', { class: 'head', d: headPath(n) }));
+          g.appendChild(el('text', { class: 'head-text', x: n.x + PAD, y: n.y + 16 }, n.name));
+          if (!n.fields.length) {
+            g.appendChild(el('text', { class: 'type', x: n.x + PAD, y: n.y + HEAD + 13 }, n.builtIn ? 'built-in' : 'no fields'));
+          }
+          n.fields.forEach(function (f, i) {
+            var y = n.y + HEAD + 13 + i * ROW;
+            g.appendChild(el('text', { class: 'field', x: n.x + PAD, y: y }, f.name + (f.required ? ' *' : '')));
+            g.appendChild(el('text', { class: 'type', x: n.x + n.w - PAD, y: y, 'text-anchor': 'end' }, f.type));
+          });
+          parent.appendChild(g);
+        }
+
+        function headPath(n) {
+          var r = 6;
+          return (
+            'M' + n.x + ',' + (n.y + HEAD) +
+            ' V' + (n.y + r) +
+            ' Q' + n.x + ',' + n.y + ' ' + (n.x + r) + ',' + n.y +
+            ' H' + (n.x + n.w - r) +
+            ' Q' + (n.x + n.w) + ',' + n.y + ' ' + (n.x + n.w) + ',' + (n.y + r) +
+            ' V' + (n.y + HEAD) + ' Z'
+          );
+        }
+
+        /** Where the segment from the box's center toward (tx, ty) leaves the box. */
+        function border(n, tx, ty) {
+          var cx = n.x + n.w / 2;
+          var cy = n.y + n.h / 2;
+          var dx = tx - cx;
+          var dy = ty - cy;
+          if (!dx && !dy) {
+            return { x: cx, y: cy };
+          }
+          var sx = dx ? n.w / 2 / Math.abs(dx) : Infinity;
+          var sy = dy ? n.h / 2 / Math.abs(dy) : Infinity;
+          var s = Math.min(sx, sy);
+          return { x: cx + dx * s, y: cy + dy * s };
+        }
+
+        function unit(from, to) {
+          var len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+          return { x: (to.x - from.x) / len, y: (to.y - from.y) / len };
+        }
+
+        /**
+         * The labels at the declaring end and at the other end: the other end is optional unless required, the declaring
+         * end unless the inverse side is required.
+         */
+        function cardinalities(type, required, inverseRequired) {
+          var one = required ? '1' : '0..1';
+          var from = inverseRequired ? '1' : '0..1';
+          switch (type) {
+            case 'one-to-many':
+              return [from, '*'];
+            case 'many-to-one':
+              return ['*', one];
+            case 'many-to-many':
+              return ['*', '*'];
+            default:
+              return [from, one];
+          }
+        }
+
+        /** Whether the segment p-q crosses the box n (Liang-Barsky clipping), boxes a little enlarged. */
+        function crosses(p, q, n) {
+          var m = 6;
+          var t0 = 0;
+          var t1 = 1;
+          var dx = q.x - p.x;
+          var dy = q.y - p.y;
+          var checks = [
+            [-dx, p.x - (n.x - m)],
+            [dx, n.x + n.w + m - p.x],
+            [-dy, p.y - (n.y - m)],
+            [dy, n.y + n.h + m - p.y],
+          ];
+          for (var i = 0; i < checks.length; i++) {
+            var pk = checks[i][0];
+            var qk = checks[i][1];
+            if (pk === 0) {
+              if (qk < 0) {
+                return false;
+              }
+            } else {
+              var t = qk / pk;
+              if (pk < 0) {
+                t0 = Math.max(t0, t);
+              } else {
+                t1 = Math.min(t1, t);
+              }
+              if (t0 > t1) {
+                return false;
+              }
+            }
+          }
+          return true;
+        }
+
+        /** A control point that bends the edge a-b around the boxes in between, or null for a straight line. */
+        function bend(a, b, nodes) {
+          var ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+          var cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+          var others = nodes.filter(function (n) {
+            return n !== a && n !== b;
+          });
+          function clear(p, q) {
+            return !others.some(function (n) {
+              return crosses(p, q, n);
+            });
+          }
+          if (clear(ca, cb)) {
+            return null;
+          }
+          var len = Math.hypot(cb.x - ca.x, cb.y - ca.y) || 1;
+          var nx = -(cb.y - ca.y) / len;
+          var ny = (cb.x - ca.x) / len;
+          var mid = { x: (ca.x + cb.x) / 2, y: (ca.y + cb.y) / 2 };
+          var offsets = [80, -80, 140, -140, 220, -220];
+          for (var i = 0; i < offsets.length; i++) {
+            var c = { x: mid.x + nx * offsets[i], y: mid.y + ny * offsets[i] };
+            // The curve stays within the two segments to its control point.
+            if (clear(ca, c) && clear(c, cb)) {
+              return c;
+            }
+          }
+          return { x: mid.x + nx * offsets[0], y: mid.y + ny * offsets[0] };
+        }
+
+        function drawEdge(parent, a, b, rel, nodes, index, count) {
+          if (!a || !b) {
+            return;
+          }
+          var label = rel.name + (rel.inverseName ? ' / ' + rel.inverseName : '');
+          var ends = cardinalities(rel.type, rel.required, rel.inverseRequired);
+          var spread = count > 1 ? (index - (count - 1) / 2) * 70 : 0;
+          var g = el('g');
+          g.appendChild(el('title', {}, rel.from + '.' + rel.name + ' (' + rel.type + ') → ' + rel.to + (rel.inverseName ? '.' + rel.inverseName : '')));
+          if (a === b) {
+            var x = a.x + a.w;
+            var y = a.y + HEAD + index * 28;
+            var reach = 50 + index * 30;
+            g.appendChild(el('path', { class: 'edge', d: 'M' + x + ',' + y + ' C' + (x + reach) + ',' + (y - 20) + ' ' + (x + reach) + ',' + (y + 40) + ' ' + x + ',' + (y + 20) }));
+            g.appendChild(el('text', { class: 'edge-label', x: x + reach - 6, y: y + 12 }, label));
+            parent.appendChild(g);
+            return;
+          }
+          var c = bend(a, b, nodes);
+          if (spread !== 0) {
+            // The same normal for both directions of the pair, so the edges fan out on either side.
+            var first = a.name < b.name ? a : b;
+            var second = first === a ? b : a;
+            var f = { x: first.x + first.w / 2, y: first.y + first.h / 2 };
+            var s = { x: second.x + second.w / 2, y: second.y + second.h / 2 };
+            var length = Math.hypot(s.x - f.x, s.y - f.y) || 1;
+            var base = c || { x: (f.x + s.x) / 2, y: (f.y + s.y) / 2 };
+            c = { x: base.x - ((s.y - f.y) / length) * spread * 2, y: base.y + ((s.x - f.x) / length) * spread * 2 };
+          }
+          var p, q, mid, ua, ub;
+          if (c) {
+            p = border(a, c.x, c.y);
+            q = border(b, c.x, c.y);
+            g.appendChild(el('path', { class: 'edge', d: 'M' + p.x + ',' + p.y + ' Q' + c.x + ',' + c.y + ' ' + q.x + ',' + q.y }));
+            mid = { x: 0.25 * p.x + 0.5 * c.x + 0.25 * q.x, y: 0.25 * p.y + 0.5 * c.y + 0.25 * q.y };
+            ua = unit(p, c);
+            ub = unit(q, c);
+          } else {
+            p = border(a, b.x + b.w / 2, b.y + b.h / 2);
+            q = border(b, a.x + a.w / 2, a.y + a.h / 2);
+            g.appendChild(el('line', { class: 'edge', x1: p.x, y1: p.y, x2: q.x, y2: q.y }));
+            mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+            ua = unit(p, q);
+            ub = unit(q, p);
+          }
+          g.appendChild(el('text', { class: 'card', x: p.x + ua.x * 14 - ua.y * 9, y: p.y + ua.y * 14 + ua.x * 9 + 4, 'text-anchor': 'middle' }, ends[0]));
+          g.appendChild(el('text', { class: 'card', x: q.x + ub.x * 14 + ub.y * 9, y: q.y + ub.y * 14 - ub.x * 9 + 4, 'text-anchor': 'middle' }, ends[1]));
+          // On an edge too short for its label, the label moves off the line, to the side away from the cardinalities.
+          var room = Math.hypot(q.x - p.x, q.y - p.y);
+          if (room < label.length * 7 + 40) {
+            mid = { x: mid.x + ua.y * 14, y: mid.y - ua.x * 14 };
+          }
+          g.appendChild(el('text', { class: 'edge-label', x: mid.x, y: mid.y + 4, 'text-anchor': 'middle' }, label));
+          parent.appendChild(g);
+        }
+
+        request('ui/initialize', {
+          protocolVersion: '2026-01-26',
+          appInfo: { name: 'jhipster-online-jdl-diagram', version: '1.0.0' },
+          appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
+        }).then(
+          function (result) {
+            applyContext((result && result.hostContext) || {});
+            notify('ui/notifications/initialized', {});
+            initialized = true;
+            if (typeof ResizeObserver === 'function') {
+              new ResizeObserver(reportSize).observe(document.body);
+            }
+          },
+          function () {
+            setStatus('This host could not start the diagram view.');
+          }
+        );
+      })();
+    </script>
+  </body>
+</html>

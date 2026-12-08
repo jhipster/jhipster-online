@@ -1,0 +1,84 @@
+application {
+  config {
+    baseName store
+    applicationType monolith
+    packageName com.example.store
+    authenticationType jwt
+    databaseType sql
+    devDatabaseType h2Disk
+    prodDatabaseType postgresql
+    buildTool gradle
+    clientFramework react
+    enableTranslation true
+    nativeLanguage en
+    languages [en, fr]
+    testFrameworks [cypress]
+  }
+  entities *
+  dto * with mapstruct
+  service * with serviceClass
+}
+
+/** A product sold in the store. */
+entity Product {
+  name String required minlength(2) maxlength(100)
+  description TextBlob
+  price BigDecimal required min(0)
+  stock Integer min(0) max(100000)
+  sku String required unique pattern(/^[A-Z0-9-]+$/)
+  status ProductStatus
+  image ImageBlob
+  releasedOn LocalDate
+  createdAt Instant
+  active Boolean
+  ref UUID
+}
+
+enum ProductStatus {
+  DRAFT, ACTIVE, ARCHIVED (archived)
+}
+
+entity Category {
+  label String required
+}
+
+@ChangelogDate("20240101000000")
+entity Customer {
+  email String required
+}
+
+entity CustomerOrder {
+  placedAt ZonedDateTime required
+  total Double
+  weight Float
+  orderNumber Long
+  delay Duration
+  attachment AnyBlob
+  notes Blob
+}
+
+relationship ManyToOne {
+  Product{category(label) required} to Category{product}
+  CustomerOrder{customer(email)} to Customer
+  Customer{user(login)} to User with builtInEntity
+}
+
+relationship OneToMany {
+  Customer{order} to CustomerOrder{owner}
+}
+
+relationship ManyToMany {
+  CustomerOrder{product(name)} to Product{order}
+}
+
+relationship OneToOne {
+  Customer{profile} to Category
+}
+
+pagination Product, CustomerOrder with pagination
+pagination Category with infinite-scroll
+filter Product
+search Product with no
+readOnly Category
+service Customer with serviceImpl
+dto Category with mapstruct

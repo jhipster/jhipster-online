@@ -93,6 +93,78 @@ public class JdlMetadataService {
     }
 
     /**
+     * Creates a JDL model for the current user, shared by the website and the MCP endpoint.
+     *
+     * @param name the model name; a blank name becomes "New JDL Model"
+     */
+    public JdlMetadata createJdl(String name, String content) {
+        JdlMetadata jdlMetadata = new JdlMetadata();
+        jdlMetadata.setName(name == null || name.isBlank() ? "New JDL Model" : name);
+        return create(jdlMetadata, content);
+    }
+
+    /** A model the user owns, whether or not it is public; empty otherwise. */
+    @Transactional(readOnly = true)
+    public Optional<JdlMetadata> findOwned(String id, String userLogin) {
+        if (id == null || userLogin == null) {
+            return Optional.empty();
+        }
+        return jdlMetadataRepository
+            .findById(id)
+            .filter(jdlMetadata -> jdlMetadata.getUser() != null && userLogin.equals(jdlMetadata.getUser().getLogin()));
+    }
+
+    /** A model the user owns or that is public; empty otherwise. */
+    @Transactional(readOnly = true)
+    public Optional<JdlMetadata> findReadable(String id, String userLogin) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return jdlMetadataRepository
+            .findById(id)
+            .filter(
+                jdlMetadata ->
+                    Boolean.TRUE.equals(jdlMetadata.isIsPublic()) ||
+                    (jdlMetadata.getUser() != null && userLogin != null && userLogin.equals(jdlMetadata.getUser().getLogin()))
+            );
+    }
+
+    /** The JDL text of a model, without any access check. */
+    @Transactional(readOnly = true)
+    public Optional<String> findContent(String id) {
+        return jdlRepository.findOneByJdlMetadataId(id).map(Jdl::getContent);
+    }
+
+    /**
+     * Updates a model the user owns: its content, and its name and visibility when given.
+     *
+     * @return the updated model, or empty when the user does not own it
+     */
+    public Optional<JdlMetadata> updateOwned(String id, String userLogin, String name, String content, Boolean isPublic) {
+        Optional<JdlMetadata> owned = findOwned(id, userLogin);
+        if (owned.isEmpty()) {
+            return Optional.empty();
+        }
+        JdlMetadata jdlMetadata = owned.get();
+        Jdl jdl = jdlRepository.findOneByJdlMetadataId(id).orElseGet(() -> {
+            Jdl created = new Jdl();
+            created.setJdlMetadata(jdlMetadata);
+            return created;
+        });
+        if (name != null && !name.isBlank()) {
+            jdlMetadata.setName(name);
+        }
+        if (isPublic != null) {
+            jdlMetadata.setIsPublic(isPublic);
+        }
+        jdlMetadata.setUpdatedDate(Instant.now());
+        jdlMetadataRepository.save(jdlMetadata);
+        jdl.setContent(content);
+        jdlRepository.save(jdl);
+        return Optional.of(jdlMetadata);
+    }
+
+    /**
      * Save a jdlMetadataDTO.
      *
      * @param jdlMetadataDTO the entity to saveJdlMetadata
