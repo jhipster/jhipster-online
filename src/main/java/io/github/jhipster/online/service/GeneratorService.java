@@ -88,9 +88,14 @@ public class GeneratorService {
             log.info("Zipped application generated in {} ms", watch.getTotalTimeMillis());
             return content;
         } finally {
-            this.logsService.addLog(applicationId, succeeded ? LogsService.GENERATION_FINISHED : LogsService.GENERATION_FAILED);
             FileUtils.deleteQuietly(workingDir);
             FileUtils.deleteQuietly(zip);
+            try {
+                this.logsService.addLog(applicationId, succeeded ? LogsService.GENERATION_FINISHED : LogsService.GENERATION_FAILED);
+            } catch (RuntimeException e) {
+                // The download itself does not depend on its task: never replace its result or its error
+                log.warn("Could not end the task of download {}", applicationId, e);
+            }
         }
     }
 

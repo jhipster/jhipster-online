@@ -117,6 +117,30 @@ class GeneratorServiceTest {
         assertThat(new File(cwd)).doesNotExist();
     }
 
+    @Test
+    void generateZippedApplicationIsReturnedWhenItsTaskCannotBeEnded() throws IOException {
+        final String cwd = buildCwdPath();
+        doThrow(new IllegalStateException("database down")).when(logsService).addLog(applicationId, LogsService.GENERATION_FINISHED);
+
+        final byte[] result = generatorService.generateZippedApplication(applicationId, applicationConfiguration);
+
+        assertThat(result).isNotEmpty();
+        assertThat(new File(cwd)).doesNotExist();
+        assertThat(new File(cwd + ".zip")).doesNotExist();
+    }
+
+    @Test
+    void generateZippedApplicationKeepsItsErrorWhenItsTaskCannotBeEnded() throws IOException {
+        final String cwd = buildCwdPath();
+        doThrow(new IOException("generator failed")).when(jHipsterService).generateApplication(applicationId, new File(cwd));
+        doThrow(new IllegalStateException("database down")).when(logsService).addLog(applicationId, LogsService.GENERATION_FAILED);
+
+        assertThatThrownBy(() -> generatorService.generateZippedApplication(applicationId, applicationConfiguration)).hasMessage(
+            "generator failed"
+        );
+        assertThat(new File(cwd)).doesNotExist();
+    }
+
     private static File writeTemp(byte[] content) throws IOException {
         File file = File.createTempFile("generated", ".zip");
         file.deleteOnExit();
