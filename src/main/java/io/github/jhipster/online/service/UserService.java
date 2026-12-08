@@ -80,6 +80,8 @@ public class UserService {
 
     private final JdlService jdlService;
 
+    private final McpAuthorizationService mcpAuthorizationService;
+
     private final GenerationTaskRepository generationTaskRepository;
 
     public UserService(
@@ -93,8 +95,10 @@ public class UserService {
         GitlabService gitlabService,
         JdlMetadataService jdlMetadataService,
         JdlService jdlService,
+        McpAuthorizationService mcpAuthorizationService,
         GenerationTaskRepository generationTaskRepository
     ) {
+        this.mcpAuthorizationService = mcpAuthorizationService;
         this.generationTaskRepository = generationTaskRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -129,6 +133,7 @@ public class UserService {
                 user.setPassword(passwordEncoder.encode(newPassword));
                 user.setResetKey(null);
                 user.setResetDate(null);
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 this.clearUserCaches(user);
                 return user;
             });
@@ -277,7 +282,9 @@ public class UserService {
                 String previousLogin = user.getLogin();
                 user.setLogin(userDTO.getLogin().toLowerCase());
                 if (!user.getLogin().equals(previousLogin)) {
-                    // Generation tasks are keyed by login: they follow the user
+                    // MCP grants are keyed by login: a later account with the old login must not inherit them
+                    mcpAuthorizationService.revokeAll(previousLogin);
+                    // Generation tasks are keyed by login too: they follow the user, with their quota
                     generationTaskRepository.renameUserLogin(previousLogin, user.getLogin());
                 }
                 user.setFirstName(userDTO.getFirstName());
@@ -316,6 +323,7 @@ public class UserService {
             if (gitlabService.isEnabled()) {
                 gitlabService.deleteAllOrganizationsUser(user);
             }
+            mcpAuthorizationService.revokeAll(user.getLogin());
             // Generation tasks are keyed by login: a later account with the same login must not inherit them, nor
             // their quota and downloads, during the retention
             generationTaskRepository.detachUserLogin(user.getLogin());
@@ -352,6 +360,7 @@ public class UserService {
                 }
                 String encryptedPassword = passwordEncoder.encode(newPassword);
                 user.setPassword(encryptedPassword);
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 this.clearUserCaches(user);
                 log.debug("Changed password for User: {}", user);
             });

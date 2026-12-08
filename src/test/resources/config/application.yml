@@ -125,3 +125,9 @@ application:
     host: https://github.test
   gitlab:
     host: https://gitlab.test
+  mcp:
+    issuer: http://localhost
+    rate-limits:
+      enabled: false
+    client-metadata:
+      allow-insecure: true

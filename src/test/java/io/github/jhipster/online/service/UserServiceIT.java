@@ -111,6 +111,28 @@ class UserServiceIT {
 
     @Test
     @Transactional
+    void assertThatChangingTheLoginRevokesTheMcpGrantsOfTheOldLogin() {
+        userRepository.saveAndFlush(user);
+        String consents = "select count(*) from oauth2_authorization_consent where principal_name = ?";
+        jdbcTemplate.update(
+            "insert into oauth2_authorization_consent (registered_client_id, principal_name, authorities) values (?, ?, ?)",
+            "client",
+            DEFAULT_LOGIN,
+            "SCOPE_jdl:read"
+        );
+
+        UserDTO sameLogin = new UserDTO(user);
+        userService.updateUser(sameLogin);
+        assertThat(jdbcTemplate.queryForObject(consents, Long.class, DEFAULT_LOGIN)).isEqualTo(1L);
+
+        UserDTO renamed = new UserDTO(user);
+        renamed.setLogin("janedoe");
+        userService.updateUser(renamed);
+        assertThat(jdbcTemplate.queryForObject(consents, Long.class, DEFAULT_LOGIN)).isZero();
+    }
+
+    @Test
+    @Transactional
     void assertThatChangingTheLoginKeepsTheGenerationTasksOfTheUser() {
         userRepository.saveAndFlush(user);
         GenerationTask task = new GenerationTask();
