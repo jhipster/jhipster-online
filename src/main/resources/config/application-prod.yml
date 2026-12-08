@@ -158,3 +158,6 @@ application:
     # Extra browser origins allowed to call /mcp, comma separated (the issuer's origin is always allowed).
     # Requests without an Origin header (desktop and server-side clients) are not affected.
     allowed-origins: ${MCP_ALLOWED_ORIGINS:}
+    docs:
+      # search_docs indexes the documentation site's sitemap at startup and every 24 hours
+      enabled: ${MCP_DOCS_ENABLED:true}

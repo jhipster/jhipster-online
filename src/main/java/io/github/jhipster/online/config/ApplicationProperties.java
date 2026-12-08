@@ -277,6 +277,8 @@ public class ApplicationProperties {
 
         private final RateLimits rateLimits = new RateLimits();
 
+        private final Docs docs = new Docs();
+
         /**
          * Browser origins (such as {@code https://app.example}) allowed to call {@code /mcp}, on top of the issuer's own
          * origin. A request with any other Origin header is refused (DNS rebinding protection); requests without an
@@ -361,6 +363,86 @@ public class ApplicationProperties {
 
         public RateLimits getRateLimits() {
             return rateLimits;
+        }
+
+        public Docs getDocs() {
+            return docs;
+        }
+
+        /** Search over the JHipster documentation (search_docs), indexed from the documentation site's sitemap. */
+        public static class Docs {
+
+            private boolean enabled = true;
+
+            /** The documentation site: its sitemap.xml lists the pages, and only pages on its host are indexed. */
+            private String baseUrl = "https://www.jhipster.tech";
+
+            private int maxPages = 600;
+
+            private int maxPageBytes = 1024 * 1024;
+
+            private Duration timeout = Duration.ofSeconds(10);
+
+            /** Pause between two page downloads, to stay gentle with the documentation site. */
+            private Duration delay = Duration.ofMillis(200);
+
+            private Duration refreshInterval = Duration.ofHours(24);
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public void setEnabled(boolean enabled) {
+                this.enabled = enabled;
+            }
+
+            public String getBaseUrl() {
+                return baseUrl;
+            }
+
+            public void setBaseUrl(String baseUrl) {
+                this.baseUrl = baseUrl;
+            }
+
+            public int getMaxPages() {
+                return maxPages;
+            }
+
+            public void setMaxPages(int maxPages) {
+                this.maxPages = maxPages;
+            }
+
+            public int getMaxPageBytes() {
+                return maxPageBytes;
+            }
+
+            public void setMaxPageBytes(int maxPageBytes) {
+                this.maxPageBytes = maxPageBytes;
+            }
+
+            public Duration getTimeout() {
+                return timeout;
+            }
+
+            public void setTimeout(Duration timeout) {
+                this.timeout = timeout;
+            }
+
+            public Duration getDelay() {
+                return delay;
+            }
+
+            public void setDelay(Duration delay) {
+                this.delay = delay;
+            }
+
+            public Duration getRefreshInterval() {
+                return refreshInterval;
+            }
+
+            public void setRefreshInterval(Duration refreshInterval) {
+                this.refreshInterval = refreshInterval;
+            }
         }
 
         /** Client ID Metadata Documents: clients whose client_id is the HTTPS URL of their metadata. */

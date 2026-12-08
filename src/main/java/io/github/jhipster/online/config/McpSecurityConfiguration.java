@@ -60,6 +60,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -484,13 +485,14 @@ public class McpSecurityConfiguration {
         RSAKey mcpSigningKey,
         ActiveAuthorizationValidator activeAuthorizationValidator,
         RateLimitService rateLimitService,
-        McpAccessDeniedHandler accessDeniedHandler
+        McpAccessDeniedHandler accessDeniedHandler,
+        org.springframework.beans.factory.ObjectProvider<io.github.jhipster.online.mcp.McpToolRegistry> toolRegistry
     ) {
         String path = properties.getPath();
         String resourceMetadataUrl = resourceMetadataUrl();
         BearerTokenAuthenticationEntryPoint bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
         bearerEntryPoint.setResourceMetadataParameterResolver(request -> resourceMetadataUrl);
-        AuthenticationEntryPoint entryPoint = bearerEntryPoint;
+        AuthenticationEntryPoint entryPoint = withScopeHint(bearerEntryPoint, toolRegistry);
         http.securityMatcher(path, path + "/**", PROTECTED_RESOURCE_METADATA_PATH + "/**")
             .csrf(csrf -> csrf.disable())
             .cors(cors -> cors.configurationSource(mcpCorsConfigurationSource(path)))
@@ -529,6 +531,31 @@ public class McpSecurityConfiguration {
             .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(entryPoint).accessDeniedHandler(accessDeniedHandler))
             .addFilterAfter(RateLimitFilter.perUser(rateLimitService), BearerTokenAuthenticationFilter.class);
         return http.build();
+    }
+
+    /**
+     * Adds {@code scope="..."} to the 401 challenge (MCP authorization, scope selection): the scopes of the tools this
+     * server offers, so a client does not ask for scopes no offered tool uses (such as app:generate while generation is
+     * off). A call that needs more answers 403 insufficient_scope with the scopes to add.
+     */
+    private static AuthenticationEntryPoint withScopeHint(
+        AuthenticationEntryPoint delegate,
+        org.springframework.beans.factory.ObjectProvider<io.github.jhipster.online.mcp.McpToolRegistry> toolRegistry
+    ) {
+        return (request, response, exception) -> {
+            delegate.commence(request, response, exception);
+            String challenge = response.getHeader(HttpHeaders.WWW_AUTHENTICATE);
+            io.github.jhipster.online.mcp.McpToolRegistry registry = toolRegistry.getIfAvailable();
+            if (challenge == null || challenge.contains("scope=") || registry == null || response.isCommitted()) {
+                return;
+            }
+            java.util.Set<String> used = new java.util.HashSet<>();
+            registry.all().forEach(tool -> used.addAll(tool.requiredScopes(java.util.Map.of())));
+            String scopes = McpScopes.ALL.stream().filter(used::contains).collect(java.util.stream.Collectors.joining(" "));
+            if (!scopes.isEmpty()) {
+                response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge + ", scope=\"" + scopes + "\"");
+            }
+        };
     }
 
     @Bean

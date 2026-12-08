@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -169,6 +170,78 @@ public class JHipsterService {
             .filter(option -> !SKIP_GIT.equals(option))
             .collect(Collectors.toList());
         this.runJHipster(generationId, workingDir, Long.MAX_VALUE, options, "ci-cd", ciCdTool.command(), "--defaults");
+    }
+
+    /** The outcome of {@link #runCaptured}: the exit code (-1 on timeout) and the output, stdout and stderr merged. */
+    public record CapturedRun(int exitCode, boolean timedOut, String output) {}
+
+    /**
+     * Runs a short generator-jhipster command under {@code node --permission} and returns its output,
+     * for answers given synchronously (JDL validation, option descriptions). Unlike generations, the
+     * output goes to the caller, not to the generation logs, and stderr is kept because that is where
+     * the generator prints its errors.
+     *
+     * @param queueWaitSeconds how long to wait for a free generator before failing with "busy"
+     * @param timeoutSeconds how long the process may run
+     * @param maxOutputChars output beyond this size is dropped from the start, keeping the end
+     */
+    public CapturedRun runCaptured(File workingDir, long queueWaitSeconds, long timeoutSeconds, int maxOutputChars, String... args)
+        throws IOException {
+        Path temporaryDir = temporaryDirectory(workingDir);
+        try {
+            List<String> command = jhipsterCommand(workingDir);
+            command.addAll(Arrays.asList(args));
+            try (GeneratorQueue.Permit permit = generatorQueue.acquire(ahead -> {}, queueWaitSeconds)) {
+                ProcessBuilder processBuilder = new ProcessBuilder().directory(workingDir).command(command).redirectErrorStream(true);
+                TEMPORARY_DIR_VARIABLES.forEach(variable -> processBuilder.environment().put(variable, temporaryDir.toString()));
+                processBuilder.environment().putIfAbsent("NODE_OPTIONS", NODE_MAX_HEAP + maxHeapMb);
+                processBuilder.environment().put("CI", "true");
+                Process process = processBuilder.start();
+                process.getOutputStream().close();
+                StringBuilder output = new StringBuilder();
+                Thread reader = Thread.ofVirtual().start(() -> {
+                    try (
+                        BufferedReader input = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+                    ) {
+                        char[] buffer = new char[8192];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            synchronized (output) {
+                                output.append(buffer, 0, read);
+                                if (output.length() > maxOutputChars * 2) {
+                                    output.delete(0, output.length() - maxOutputChars);
+                                }
+                            }
+                        }
+                    } catch (IOException e) {
+                        log.debug("Generator output closed", e);
+                    }
+                });
+                boolean finished;
+                try {
+                    finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+                    if (!finished) {
+                        // The generator starts its own processes (git, keytool): stop them too.
+                        process.descendants().forEach(ProcessHandle::destroyForcibly);
+                        process.destroyForcibly();
+                        process.waitFor(5, TimeUnit.SECONDS);
+                    }
+                    reader.join(Duration.ofSeconds(5));
+                } catch (InterruptedException e) {
+                    process.descendants().forEach(ProcessHandle::destroyForcibly);
+                    process.destroyForcibly();
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while running the generator", e);
+                }
+                String text;
+                synchronized (output) {
+                    text = output.length() > maxOutputChars ? output.substring(output.length() - maxOutputChars) : output.toString();
+                }
+                return new CapturedRun(finished ? process.exitValue() : -1, !finished, text);
+            }
+        } finally {
+            FileUtils.deleteDirectory(temporaryDir.toFile());
+        }
     }
 
     /**
