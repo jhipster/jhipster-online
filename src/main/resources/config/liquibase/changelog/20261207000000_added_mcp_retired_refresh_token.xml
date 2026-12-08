@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        Refresh tokens that were rotated, by SHA-256 hash, until they would have expired: one used again revokes its
+        authorization (see RefreshTokenReplayGuard).
+    -->
+    <changeSet id="20261207000000-1" author="jhipster">
+        <createTable tableName="mcp_retired_refresh_token">
+            <column name="token_hash" type="varchar(64)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="authorization_id" type="varchar(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expires_at" type="datetime">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex indexName="idx_mcp_retired_refresh_token_authorization" tableName="mcp_retired_refresh_token">
+            <column name="authorization_id"/>
+        </createIndex>
+        <createIndex indexName="idx_mcp_retired_refresh_token_expires" tableName="mcp_retired_refresh_token">
+            <column name="expires_at"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

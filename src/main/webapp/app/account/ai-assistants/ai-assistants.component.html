@@ -1,0 +1,50 @@
+<div class="row justify-content-center">
+  <div class="col-md-8">
+    <h2 class="section-title">AI assistants</h2>
+    <p class="text-muted">
+      These assistants (MCP clients such as Claude Code) can use your JHipster Online account. Revoking one signs it out at once; it must
+      ask for your consent again to come back. Changing your password revokes them all.
+    </p>
+
+    <div class="alert alert-success" *ngIf="revoked">
+      <strong>{{ revoked }}</strong> can no longer use your account.
+    </div>
+    <div class="alert alert-danger" *ngIf="error">
+      Your AI assistants could not be loaded or changed.
+      <button type="button" class="btn btn-link p-0 align-baseline" (click)="load()">Retry</button>
+    </div>
+
+    <div *ngIf="loading" class="text-muted">Loading…</div>
+
+    <div *ngIf="!loading && !error && authorizations.length === 0" class="alert alert-info">
+      No AI assistant can use your account. Connect one to <code>/mcp</code> and it will appear here after you approve it.
+    </div>
+
+    <div class="card mb-3" *ngFor="let authorization of authorizations">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start">
+          <div>
+            <h5 class="card-title mb-1">{{ name(authorization) }}</h5>
+            <div class="small text-muted text-break" *ngIf="authorization.clientName">{{ authorization.clientId }}</div>
+            <div class="small text-muted">
+              Last used: {{ authorization.lastUsed ? (authorization.lastUsed | date: 'medium') : 'never' }}
+            </div>
+          </div>
+          <div *ngIf="confirming !== authorization.id">
+            <button type="button" class="btn btn-outline-danger btn-sm" (click)="askRevoke(authorization)">
+              <fa-icon icon="trash-alt"></fa-icon>&nbsp;<span>Revoke</span>
+            </button>
+          </div>
+          <div *ngIf="confirming === authorization.id" class="text-end">
+            <div class="small mb-1">Revoke {{ name(authorization) }}?</div>
+            <button type="button" class="btn btn-danger btn-sm me-1" (click)="revoke(authorization)">Revoke</button>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="cancelRevoke()">Cancel</button>
+          </div>
+        </div>
+        <ul class="mb-0 mt-2">
+          <li *ngFor="let scope of authorization.scopes">{{ scopeLabel(scope) }}</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>

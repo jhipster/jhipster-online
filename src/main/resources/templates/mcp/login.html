@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in to JHipster Online</title>
+    <link rel="icon" href="/favicon.ico" />
+    <style th:replace="~{mcp/style :: style}"></style>
+  </head>
+  <body>
+    <main class="card">
+      <img class="logo" src="/content/images/logo-jhipster.svg" alt="JHipster" />
+      <h1>Sign in to JHipster Online</h1>
+      <p class="muted">An AI assistant wants to use JHipster Online on your behalf. Sign in to review what it asks for.</p>
+      <p class="error" th:if="${param.error}">Wrong login or password, or the account is not activated yet.</p>
+      <form method="post" th:action="@{/login}">
+        <label for="username">Login</label>
+        <input type="text" id="username" name="username" autocomplete="username" required autofocus />
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" required />
+        <button type="submit" class="primary">Sign in</button>
+      </form>
+      <p class="muted small">
+        No account yet? <a href="/account/register">Register</a> on JHipster Online, then come back to your assistant.
+      </p>
+    </main>
+  </body>
+</html>

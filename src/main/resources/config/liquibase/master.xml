@@ -26,4 +26,6 @@
     <include file="config/liquibase/changelog/20201108212700_update_entity_YoRC.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20230216080000_update_column_types.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261206000000_added_entity_GenerationTask.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261206000001_added_oauth2_authorization_server.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261207000000_added_mcp_retired_refresh_token.xml" relativeToChangelogFile="false"/>
 </databaseChangeLog>

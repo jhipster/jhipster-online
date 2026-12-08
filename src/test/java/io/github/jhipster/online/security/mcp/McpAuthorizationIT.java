@@ -1,0 +1,673 @@
+/**
+ * Copyright 2017-2024 the original author or authors from the JHipster project.
+ *
+ * This file is part of the JHipster Online project, see https://github.com/jhipster/jhipster-online
+ * for more information.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.github.jhipster.online.security.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.sun.net.httpserver.HttpServer;
+import io.github.jhipster.online.IntegrationTest;
+import io.github.jhipster.online.service.McpAuthorizationService;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.util.UriComponents;
+import org.springframework.web.util.UriComponentsBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The OAuth 2.1 authorization server and the {@code /mcp} resource server, end to end: registration, login, consent,
+ * PKCE, tokens, refresh rotation, scopes and revocation.
+ */
+@AutoConfigureMockMvc
+@IntegrationTest
+class McpAuthorizationIT {
+
+    private static final String ISSUER = "http://localhost";
+
+    private static final String RESOURCE = "http://localhost/mcp";
+
+    private static final String REDIRECT_URI = "http://127.0.0.1:9999/callback";
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private McpAuthorizationService mcpAuthorizationService;
+
+    @Autowired
+    private JWKSource<SecurityContext> mcpJwkSource;
+
+    @Autowired
+    private RSAKey mcpSigningKey;
+
+    @AfterEach
+    void revokeEverything() {
+        mcpAuthorizationService.revokeAll("user");
+    }
+
+    @Test
+    void authorizationServerMetadata() throws Exception {
+        mockMvc
+            .perform(get("/.well-known/oauth-authorization-server"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.issuer").value(ISSUER))
+            .andExpect(jsonPath("$.authorization_endpoint").value(ISSUER + "/oauth2/authorize"))
+            .andExpect(jsonPath("$.token_endpoint").value(ISSUER + "/oauth2/token"))
+            .andExpect(jsonPath("$.registration_endpoint").value(ISSUER + "/oauth2/register"))
+            .andExpect(jsonPath("$.code_challenge_methods_supported[0]").value("S256"))
+            .andExpect(jsonPath("$.code_challenge_methods_supported.length()").value(1))
+            .andExpect(jsonPath("$.scopes_supported.length()").value(McpScopes.ALL.size()))
+            .andExpect(jsonPath("$.grant_types_supported.length()").value(2))
+            .andExpect(jsonPath("$.authorization_response_iss_parameter_supported").value(true))
+            .andExpect(jsonPath("$.client_id_metadata_document_supported").value(true));
+    }
+
+    @Test
+    void protectedResourceMetadata() throws Exception {
+        mockMvc
+            .perform(get("/.well-known/oauth-protected-resource/mcp"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.resource").value(RESOURCE))
+            .andExpect(jsonPath("$.authorization_servers[0]").value(ISSUER))
+            .andExpect(jsonPath("$.scopes_supported.length()").value(McpScopes.ALL.size()))
+            .andExpect(jsonPath("$.tls_client_certificate_bound_access_tokens").value(false));
+    }
+
+    @Test
+    void mcpWithoutTokenAnswers401WithResourceMetadata() throws Exception {
+        MvcResult result = mockMvc.perform(get("/mcp/test")).andExpect(status().isUnauthorized()).andReturn();
+        assertThat(result.getResponse().getHeader(HttpHeaders.WWW_AUTHENTICATE))
+            .startsWith("Bearer")
+            .contains("resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/mcp\"");
+    }
+
+    @Test
+    void registrationRefusesUnsafeMetadata() throws Exception {
+        mockMvc
+            .perform(
+                post("/oauth2/register").contentType(MediaType.APPLICATION_JSON).content(registration("http://example.com/callback", null))
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_redirect_uri"));
+        mockMvc
+            .perform(
+                post("/oauth2/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        "{\"client_name\":\"x\",\"redirect_uris\":[\"" + REDIRECT_URI + "\"],\"grant_types\":[\"client_credentials\"]}"
+                    )
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_client_metadata"));
+        mockMvc
+            .perform(post("/oauth2/register").contentType(MediaType.APPLICATION_JSON).content("{\"client_name\":\"x\"}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Autowired
+    private org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository registeredClientRepository;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Test
+    void registrationKeepsOnlyMcpScopes() throws Exception {
+        JsonNode client = register("jdl:read openid admin");
+        assertThat(client.get("scope").asString()).isEqualTo("jdl:read");
+        assertThat(client.get("token_endpoint_auth_method").asString()).isEqualTo("none");
+        JsonNode all = register(null);
+        assertThat(all.get("scope").asString().split(" ")).containsExactlyInAnyOrderElementsOf(McpScopes.ALL);
+    }
+
+    @Test
+    void fullFlowWithRefreshRotationAndRevocation() throws Exception {
+        String clientId = register("jdl:read jdl:write").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+
+        JsonNode claims = decodeClaims(tokens.accessToken());
+        JsonNode audience = claims.get("aud");
+        assertThat(audience.isArray() ? audience.get(0).asString() : audience.asString()).isEqualTo(RESOURCE);
+        assertThat(claims.get("iss").asString()).isEqualTo(ISSUER);
+        assertThat(claims.get("sub").asString()).isEqualTo("user");
+        assertThat(claims.has(ActiveAuthorizationValidator.AUTHORIZATION_ID_CLAIM)).isTrue();
+
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.login").value("user"))
+            .andExpect(jsonPath("$.scopes[0]").value("jdl:read"));
+
+        // A scope the token lacks: 403, and the challenge lists what the token has plus what is missing.
+        MvcResult forbidden = mockMvc
+            .perform(get("/mcp/test/write").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isForbidden())
+            .andReturn();
+        assertThat(forbidden.getResponse().getHeader(HttpHeaders.WWW_AUTHENTICATE))
+            .contains("error=\"insufficient_scope\"")
+            .contains("scope=\"jdl:read jdl:write\"")
+            .contains("resource_metadata=");
+
+        // The MCP token is not a website token.
+        mockMvc
+            .perform(get("/api/account").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isUnauthorized());
+
+        // Refresh rotation: a new refresh token, and the old one no longer works.
+        MvcResult refreshed = mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode refreshedTokens = JSON.readTree(refreshed.getResponse().getContentAsString());
+        String newRefreshToken = refreshedTokens.get("refresh_token").asString();
+        assertThat(newRefreshToken).isNotEqualTo(tokens.refreshToken());
+        // (Using the old refresh token again revokes the grant: see replayedRefreshTokenRevokesTheWholeGrant.)
+
+        // The account page lists the client, and revoking it kills its tokens.
+        String websiteToken = websiteToken();
+        MvcResult list = mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].clientId").value(clientId))
+            .andExpect(jsonPath("$[0].scopes[0]").value("jdl:read"))
+            .andReturn();
+        String registeredClientId = JSON.readTree(list.getResponse().getContentAsString()).get(0).get("id").asString();
+        mockMvc
+            .perform(
+                delete("/api/account/mcp-authorizations/" + registeredClientId).header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken)
+            )
+            .andExpect(status().isNoContent());
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + refreshedTokens.get("access_token").asString()))
+            .andExpect(status().isUnauthorized());
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", newRefreshToken)
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void replayedRefreshTokenRevokesTheWholeGrant() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        MvcResult refreshed = mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode current = JSON.readTree(refreshed.getResponse().getContentAsString());
+        String currentAccessToken = current.get("access_token").asString();
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + currentAccessToken)).andExpect(status().isOk());
+
+        // Someone uses the rotated refresh token again: refused, and the grant it belonged to is revoked.
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", current.get("refresh_token").asString())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        // The access token of that grant stops working at once.
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + currentAccessToken))
+            .andExpect(status().isUnauthorized());
+        // And the client leaves the AI assistants page.
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.clientId == '" + clientId + "')]").isEmpty());
+    }
+
+    @Test
+    void publicClientRevokesItsOwnRefreshToken() throws Exception {
+        mockMvc
+            .perform(get("/.well-known/oauth-authorization-server"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.revocation_endpoint_auth_methods_supported").value(org.hamcrest.Matchers.hasItem("none")));
+        String clientId = register("jdl:read").get("client_id").asString();
+        String otherClientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+
+        // Another client cannot revoke it (RFC 7009 2.1: the request is refused), and the token stays valid.
+        mockMvc
+            .perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", otherClientId))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_client"));
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+        // An unknown client is refused.
+        mockMvc
+            .perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", "nobody"))
+            .andExpect(status().isUnauthorized());
+        // Introspection stays closed to public clients.
+        mockMvc
+            .perform(post("/oauth2/introspect").param("token", tokens.accessToken()).param("client_id", clientId))
+            .andExpect(status().isUnauthorized());
+
+        mockMvc
+            .perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", clientId))
+            .andExpect(status().isOk());
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isUnauthorized());
+        // The assistant leaves the AI assistants page.
+        String websiteToken = websiteToken();
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.clientId == '" + clientId + "')]").isEmpty());
+        // One holding a sign-in code is listed (and can be revoked) until the code expires unused.
+        authorizationCode(otherClientId, "jdl:read", Pkce.create(), login());
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken))
+            .andExpect(jsonPath("$[?(@.clientId == '" + otherClientId + "')]").isNotEmpty());
+        String otherId = registeredClientRepository.findByClientId(otherClientId).getId();
+        // (Connections do not auto-commit here: write in a transaction.)
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update(
+                "update oauth2_authorization set authorization_code_expires_at = ? where registered_client_id = ?",
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60)),
+                otherId
+            )
+        );
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken))
+            .andExpect(jsonPath("$[?(@.clientId == '" + otherClientId + "')]").isEmpty());
+    }
+
+    @Test
+    void websiteTokenIsRefusedOnMcp() throws Exception {
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken()))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void tokenForAnotherAudienceIsRefused() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        JsonNode claims = decodeClaims(tokens.accessToken());
+        Instant now = Instant.now();
+        String forged = new NimbusJwtEncoder(mcpJwkSource)
+            .encode(
+                JwtEncoderParameters.from(
+                    JwsHeader.with(SignatureAlgorithm.RS256).keyId(mcpSigningKey.getKeyID()).build(),
+                    JwtClaimsSet.builder()
+                        .issuer(ISSUER)
+                        .subject("user")
+                        .audience(List.of("https://other.example/mcp"))
+                        .issuedAt(now)
+                        .expiresAt(now.plusSeconds(600))
+                        .claim("scope", List.of("jdl:read"))
+                        .claim(ActiveAuthorizationValidator.AUTHORIZATION_ID_CLAIM, claims.get("aid").asString())
+                        .build()
+                )
+            )
+            .getTokenValue();
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + forged)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void pkceIsRequired() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        MockHttpSession session = login();
+        MvcResult result = mockMvc
+            .perform(
+                get("/oauth2/authorize")
+                    .session(session)
+                    .queryParam("response_type", "code")
+                    .queryParam("client_id", clientId)
+                    .queryParam("redirect_uri", REDIRECT_URI)
+                    .queryParam("scope", "jdl:read")
+                    .queryParam("state", "s1")
+            )
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+        UriComponents redirect = UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl()).build();
+        assertThat(redirect.getQueryParams().getFirst("error")).isEqualTo("invalid_request");
+        assertThat(decode(redirect.getQueryParams().getFirst("iss"))).isEqualTo(ISSUER);
+    }
+
+    @Test
+    void codeWithoutVerifierIsRefused() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Pkce pkce = Pkce.create();
+        String code = authorizationCode(clientId, "jdl:read", pkce, login());
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "authorization_code")
+                    .param("code", code)
+                    .param("redirect_uri", REDIRECT_URI)
+                    .param("client_id", clientId)
+                    .param("code_verifier", Pkce.create().verifier())
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+    }
+
+    @Test
+    void anotherResourceIsRefused() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        mockMvc
+            .perform(
+                get("/oauth2/authorize")
+                    .queryParam("response_type", "code")
+                    .queryParam("client_id", clientId)
+                    .queryParam("redirect_uri", REDIRECT_URI)
+                    .queryParam("scope", "jdl:read")
+                    .queryParam("resource", "https://other.example/mcp")
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_target"));
+    }
+
+    @Test
+    void denyingConsentRedirectsWithAccessDenied() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        MockHttpSession session = login();
+        String state = consentState(clientId, "jdl:read", Pkce.create(), session);
+        MvcResult denied = mockMvc
+            .perform(
+                post("/oauth2/authorize")
+                    .session(session)
+                    .param("client_id", clientId)
+                    .param("state", state)
+                    .param("consent_action", "deny")
+            )
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+        UriComponents redirect = UriComponentsBuilder.fromUriString(denied.getResponse().getRedirectedUrl()).build();
+        assertThat(redirect.getQueryParams().getFirst("error")).isEqualTo("access_denied");
+        assertThat(redirect.getQueryParams().getFirst("state")).isEqualTo("client-state");
+    }
+
+    @Test
+    void anonymousUserIsSentToTheLoginPage() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Pkce pkce = Pkce.create();
+        mockMvc
+            .perform(authorizeRequest(clientId, "jdl:read", pkce).header(HttpHeaders.ACCEPT, MediaType.TEXT_HTML_VALUE))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(header().string(HttpHeaders.LOCATION, "/login"));
+        mockMvc.perform(get("/login")).andExpect(status().isOk());
+    }
+
+    @Test
+    void wrongPasswordStaysOnTheLoginPage() throws Exception {
+        mockMvc
+            .perform(post("/login").with(csrf()).param("username", "user").param("password", "wrong"))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(header().string(HttpHeaders.LOCATION, "/login?error"));
+    }
+
+    @Test
+    void clientIdMetadataDocument() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        String clientId = "http://127.0.0.1:" + port + "/client.json";
+        Map<String, byte[]> documents = new HashMap<>();
+        documents.put(
+            "/client.json",
+            (
+                "{\"client_id\":\"" +
+                clientId +
+                "\",\"client_name\":\"Metadata Client\",\"redirect_uris\":[\"" +
+                REDIRECT_URI +
+                "\"]}"
+            ).getBytes(StandardCharsets.UTF_8)
+        );
+        documents.put(
+            "/mismatch.json",
+            ("{\"client_id\":\"https://elsewhere.example/client.json\",\"redirect_uris\":[\"" + REDIRECT_URI + "\"]}").getBytes(
+                StandardCharsets.UTF_8
+            )
+        );
+        server.createContext("/", exchange -> {
+            byte[] body = documents.get(exchange.getRequestURI().getPath());
+            if (body == null) {
+                exchange.sendResponseHeaders(404, -1);
+            } else {
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            Tokens tokens = authorize(clientId, "jdl:read");
+            mockMvc
+                .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.login").value("user"));
+
+            mockMvc
+                .perform(
+                    authorizeRequest("http://127.0.0.1:" + port + "/mismatch.json", "jdl:read", Pkce.create()).header(
+                        HttpHeaders.ACCEPT,
+                        MediaType.TEXT_HTML_VALUE
+                    )
+                )
+                .andExpect(status().isBadRequest());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    // --- helpers ---
+
+    private static String registration(String redirectUri, String scope) {
+        return (
+            "{\"client_name\":\"Test client\",\"redirect_uris\":[\"" +
+            redirectUri +
+            "\"],\"token_endpoint_auth_method\":\"none\"," +
+            "\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\"]" +
+            (scope != null ? ",\"scope\":\"" + scope + "\"" : "") +
+            "}"
+        );
+    }
+
+    private JsonNode register(String scope) throws Exception {
+        MvcResult result = mockMvc
+            .perform(post("/oauth2/register").contentType(MediaType.APPLICATION_JSON).content(registration(REDIRECT_URI, scope)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return JSON.readTree(result.getResponse().getContentAsString());
+    }
+
+    private MockHttpSession login() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        mockMvc
+            .perform(post("/login").session(session).with(csrf()).param("username", "user").param("password", "user"))
+            .andExpect(status().is3xxRedirection());
+        return session;
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder authorizeRequest(
+        String clientId,
+        String scope,
+        Pkce pkce
+    ) {
+        return get("/oauth2/authorize")
+            .queryParam("response_type", "code")
+            .queryParam("client_id", clientId)
+            .queryParam("redirect_uri", REDIRECT_URI)
+            .queryParam("scope", scope)
+            .queryParam("state", "client-state")
+            .queryParam("code_challenge", pkce.challenge())
+            .queryParam("code_challenge_method", "S256")
+            .queryParam("resource", RESOURCE);
+    }
+
+    /** Starts an authorization and returns the state the consent page must send back. */
+    private String consentState(String clientId, String scope, Pkce pkce, MockHttpSession session) throws Exception {
+        MvcResult result = mockMvc
+            .perform(authorizeRequest(clientId, scope, pkce).session(session))
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+        UriComponents consent = UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl()).build();
+        assertThat(consent.getPath()).isEqualTo("/oauth2/consent");
+        String state = decode(consent.getQueryParams().getFirst("state"));
+        mockMvc
+            .perform(
+                get("/oauth2/consent")
+                    .session(session)
+                    .param("client_id", decode(consent.getQueryParams().getFirst("client_id")))
+                    .param("scope", decode(consent.getQueryParams().getFirst("scope")))
+                    .param("state", state)
+            )
+            .andExpect(status().isOk());
+        return state;
+    }
+
+    private String authorizationCode(String clientId, String scope, Pkce pkce, MockHttpSession session) throws Exception {
+        String state = consentState(clientId, scope, pkce, session);
+        var consent = post("/oauth2/authorize").session(session).param("client_id", clientId).param("state", state);
+        for (String s : scope.split(" ")) {
+            consent.param("scope", s);
+        }
+        MvcResult result = mockMvc.perform(consent).andExpect(status().is3xxRedirection()).andReturn();
+        UriComponents redirect = UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl()).build();
+        assertThat(redirect.getHost()).isEqualTo("127.0.0.1");
+        assertThat(redirect.getQueryParams().getFirst("state")).isEqualTo("client-state");
+        assertThat(decode(redirect.getQueryParams().getFirst("iss"))).isEqualTo(ISSUER);
+        return decode(redirect.getQueryParams().getFirst("code"));
+    }
+
+    private Tokens authorize(String clientId, String scope) throws Exception {
+        Pkce pkce = Pkce.create();
+        String code = authorizationCode(clientId, scope, pkce, login());
+        MvcResult result = mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "authorization_code")
+                    .param("code", code)
+                    .param("redirect_uri", REDIRECT_URI)
+                    .param("client_id", clientId)
+                    .param("code_verifier", pkce.verifier())
+                    .param("resource", RESOURCE)
+            )
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode body = JSON.readTree(result.getResponse().getContentAsString());
+        assertThat(body.has("refresh_token")).isTrue();
+        return new Tokens(body.get("access_token").asString(), body.get("refresh_token").asString());
+    }
+
+    private String websiteToken() throws Exception {
+        MvcResult result = mockMvc
+            .perform(
+                post("/api/authenticate").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"user\",\"password\":\"user\"}")
+            )
+            .andExpect(status().isOk())
+            .andReturn();
+        return JSON.readTree(result.getResponse().getContentAsString()).get("id_token").asString();
+    }
+
+    private static JsonNode decodeClaims(String jwt) {
+        return JSON.readTree(Base64.getUrlDecoder().decode(jwt.split("\\.")[1]));
+    }
+
+    private static String decode(String value) {
+        return value == null ? null : URLDecoder.decode(value, StandardCharsets.UTF_8);
+    }
+
+    private record Tokens(String accessToken, String refreshToken) {}
+
+    private record Pkce(String verifier, String challenge) {
+        static Pkce create() throws Exception {
+            byte[] bytes = new byte[32];
+            new SecureRandom().nextBytes(bytes);
+            String verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
+            return new Pkce(verifier, Base64.getUrlEncoder().withoutPadding().encodeToString(digest));
+        }
+    }
+}

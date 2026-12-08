@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Allow access to JHipster Online</title>
+    <link rel="icon" href="/favicon.ico" />
+    <style th:replace="~{mcp/style :: style}"></style>
+  </head>
+  <body>
+    <main class="card">
+      <img class="logo" src="/content/images/logo-jhipster.svg" alt="JHipster" />
+      <h1>Allow <span th:text="${clientName}">the client</span> to use your account?</h1>
+      <p class="muted small">
+        Signed in as <strong th:text="${login}">login</strong>.
+        <span th:if="${metadataDocumentHost != null}">
+          This client is published by <code th:text="${metadataDocumentHost}">host</code>.
+        </span>
+        <span th:if="${metadataDocumentHost == null}">The client chose its own name; check that you started this request.</span>
+      </p>
+      <p class="small" th:if="${redirectHost != null}">
+        If you allow it, you will be sent back to <code th:text="${redirectHost}">redirect</code>.
+      </p>
+
+      <form method="post" action="/oauth2/authorize" id="consent">
+        <input type="hidden" name="client_id" th:value="${clientId}" />
+        <input type="hidden" name="state" th:value="${state}" />
+
+        <p th:if="${!scopes.isEmpty()}"><strong>It asks to:</strong></p>
+        <ul class="scopes">
+          <li th:each="scope : ${scopes}">
+            <input type="checkbox" name="scope" th:value="${scope.name}" th:id="${scope.name}" checked />
+            <label th:for="${scope.name}" style="display: inline; font-weight: normal" th:text="${scope.description}">scope</label>
+            <br />
+            <code class="small" th:text="${scope.name}">scope</code>
+          </li>
+        </ul>
+
+        <p th:if="${!previouslyApprovedScopes.isEmpty()}"><strong>You already allowed it to:</strong></p>
+        <ul class="scopes">
+          <li th:each="scope : ${previouslyApprovedScopes}">
+            <span th:text="${scope.description}">scope</span><br />
+            <code class="small" th:text="${scope.name}">scope</code>
+          </li>
+        </ul>
+
+        <p class="small muted" th:if="${githubUser != null || gitlabUser != null}">
+          Git accounts linked to JHipster Online:
+          <span th:if="${githubUser != null}">GitHub <code th:text="${githubUser}">github</code></span>
+          <span th:if="${gitlabUser != null}">GitLab <code th:text="${gitlabUser}">gitlab</code></span
+          >. The Git scopes act through these accounts.
+        </p>
+
+        <div class="actions">
+          <button type="submit" class="primary">Allow</button>
+        </div>
+      </form>
+      <form method="post" action="/oauth2/authorize">
+        <input type="hidden" name="client_id" th:value="${clientId}" />
+        <input type="hidden" name="state" th:value="${state}" />
+        <input type="hidden" name="consent_action" value="deny" />
+        <div class="actions"><button type="submit">Deny</button></div>
+      </form>
+      <p class="small muted">You can revoke this access at any time from your JHipster Online account settings.</p>
+    </main>
+  </body>
+</html>
