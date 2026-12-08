@@ -80,7 +80,9 @@ public class McpDownloadResource {
             task.get().getStatus() != GenerationTaskStatus.SUCCEEDED ||
             !downloadLinkService.verify(taskId, task.get().getUserLogin(), expires, signature)
         ) {
-            // Same answer for a wrong, expired or unknown link.
+            // Same answer for a wrong, expired or unknown link. Links are signed over the task's owner, so a link made
+            // before the owner's login changed, or before the account was deleted, no longer opens: this is
+            // intended, like the revocation of the user's MCP grants in both cases.
             return ResponseEntity.notFound().build();
         }
         File zip = new File(applicationProperties.getTmpFolder(), "jhipster/applications/" + taskId + ".zip");

@@ -295,6 +295,11 @@ class McpGenerationIT {
             assertThat(get(local.replace(id, UUID.randomUUID().toString())).statusCode()).isEqualTo(404);
             // A link signed for another user does not open this user's task.
             assertThat(get(localUrl(downloadLinkService.create(id, "admin").url())).statusCode()).isEqualTo(404);
+            // Once the owner's login changes, a link made before no longer opens the task, on purpose.
+            new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                jdbcTemplate.update("update generation_task set user_login = ? where id = ?", "renamed-user", id)
+            );
+            assertThat(get(local).statusCode()).isEqualTo(404);
         } finally {
             FileUtils.deleteQuietly(zip);
             FileUtils.deleteQuietly(folder);
