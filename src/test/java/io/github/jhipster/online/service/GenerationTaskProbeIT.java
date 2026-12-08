@@ -73,8 +73,9 @@ class GenerationTaskProbeIT {
         }
         done.set(true);
         flusher.join();
-        service.flushAll();
-        GenerationTask task = repository.findById(id).orElseThrow();
+        // Read through the service, as the website and get_task do: it waits for a flush still in progress on the
+        // scheduler's thread. A second flushAll() would return at once while that flush holds the pending lines.
+        GenerationTask task = service.findForUser(id, "alice").orElseThrow();
         long expected = 0;
         for (int i = 0; i < lines; i++) {
             expected += ("l" + i).length() + 1;
