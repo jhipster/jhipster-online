@@ -68,11 +68,12 @@ public class JHipsterService {
     /**
      * Node.js permission model flags (https://nodejs.org/api/permissions.html).
      *
-     * <p>generator-jhipster is run with {@code node --permission}, so the process can only read the
-     * generator installation and the generation directory, and can only write inside the generation
-     * directory. A user-submitted configuration therefore cannot make the generator write anywhere else.
-     * The remaining flags are required by generator-jhipster itself: it spawns {@code git} even with
-     * {@code --skip-git}, uses worker threads, and loads a native addon through {@code unrs-resolver}.
+     * <p>generator-jhipster is run with {@code node --permission}: the Node.js process can only read the
+     * generator installation and the generation directory, and only write inside the generation directory.
+     * This is defense in depth, not a sandbox: generator-jhipster needs {@code --allow-child-process}
+     * (it spawns {@code git} even with {@code --skip-git}), {@code --allow-worker} and {@code --allow-addons}
+     * (a native addon through {@code unrs-resolver}), and the permission model confines neither non-Node
+     * child processes nor native addons.
      */
     private static final String NODE_PERMISSION = "--permission";
     // Heap cap of a generator process, so that one generation cannot take all the instance's memory.
