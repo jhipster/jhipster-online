@@ -21,8 +21,10 @@ package io.github.jhipster.online.config;
 import static org.springframework.security.config.Customizer.withDefaults;
 
 import io.github.jhipster.online.security.AuthoritiesConstants;
+import io.github.jhipster.online.security.ProblemSecurityHandler;
 import io.github.jhipster.online.security.jwt.IgnoreInvalidBearerTokenFilter;
 import io.github.jhipster.online.web.filter.SpaWebFilter;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -32,14 +34,13 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
-import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.filter.CorsFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
  * Security of the website and its REST API: stateless, with the website's own HS512 JWT.
@@ -56,8 +57,14 @@ public class SecurityConfiguration {
 
     private final CorsFilter corsFilter;
 
-    public SecurityConfiguration(CorsFilter corsFilter) {
+    private final ProblemSecurityHandler problemSecurityHandler;
+
+    public SecurityConfiguration(
+        CorsFilter corsFilter,
+        @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver
+    ) {
         this.corsFilter = corsFilter;
+        this.problemSecurityHandler = new ProblemSecurityHandler(handlerExceptionResolver);
     }
 
     @Bean
@@ -111,9 +118,7 @@ public class SecurityConfiguration {
             )
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .exceptionHandling(exceptions ->
-                exceptions
-                    .authenticationEntryPoint(new BearerTokenAuthenticationEntryPoint())
-                    .accessDeniedHandler(new BearerTokenAccessDeniedHandler())
+                exceptions.authenticationEntryPoint(problemSecurityHandler).accessDeniedHandler(problemSecurityHandler)
             )
             .httpBasic(withDefaults())
             .oauth2ResourceServer(oauth2 -> oauth2.jwt(withDefaults()));

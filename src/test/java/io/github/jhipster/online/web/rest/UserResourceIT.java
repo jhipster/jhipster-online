@@ -188,7 +188,9 @@ class UserResourceIT {
             .andExpect(status().isBadRequest())
             // The Angular client shows its alert from these headers
             .andExpect(header().string("X-jhonlineApp-error", "A new user cannot already have an ID"))
-            .andExpect(header().string("X-jhonlineApp-params", "userManagement"));
+            .andExpect(header().string("X-jhonlineApp-params", "userManagement"))
+            // The problem title keeps the alert's message, as before the upgrade
+            .andExpect(jsonPath("$.title").value("A new user cannot already have an ID"));
 
         // Validate the User in the database
         assertPersistedUsers(users -> assertThat(users).hasSize(databaseSizeBeforeCreate));

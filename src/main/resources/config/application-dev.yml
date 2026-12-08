@@ -20,6 +20,11 @@ logging:
     io.github.jhipster.online: DEBUG
 
 spring:
+  docker:
+    compose:
+      # Used only with the opt-in docker-compose Maven profile (./mvnw -Pdev,docker-compose)
+      file: src/main/docker/mysql.yml
+      lifecycle-management: start-only
   devtools:
     restart:
       enabled: true
