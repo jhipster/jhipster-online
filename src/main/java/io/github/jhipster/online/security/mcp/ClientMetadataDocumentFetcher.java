@@ -48,6 +48,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -162,6 +163,9 @@ public class ClientMetadataDocumentFetcher {
         try {
             addresses = InetAddress.getAllByName(bare);
         } catch (UnknownHostException e) {
+            // Temporary on purpose: Java cannot tell a deleted domain from a DNS server that failed, and refusing
+            // the stored client on a DNS hiccup would sign every user of that assistant out. A lapsed domain keeps
+            // its stored client until the fallback ends (see McpRegisteredClientRepository).
             throw InvalidClientMetadataException.temporary("the host of client_id could not be resolved", e);
         }
         if (!properties.isAllowInsecure()) {
@@ -233,7 +237,7 @@ public class ClientMetadataDocumentFetcher {
             }
             if (!"200".equals(status[1])) {
                 String message = "the client metadata document returned HTTP " + status[1];
-                if (status[1].startsWith("5")) {
+                if (isTemporaryStatus(status[1])) {
                     throw InvalidClientMetadataException.temporary(message, null);
                 }
                 throw new InvalidClientMetadataException(message);
@@ -245,6 +249,13 @@ public class ClientMetadataDocumentFetcher {
                 throw InvalidClientMetadataException.temporary("the client metadata document took too long to download", null);
             }
             return bytes;
+        } catch (SSLHandshakeException e) {
+            if (deadline.isDone()) {
+                throw InvalidClientMetadataException.temporary("the client metadata document took too long to download", e);
+            }
+            // A certificate that does not match the host, or that nobody trusts, is a refusal: the domain may now
+            // belong to someone else.
+            throw new InvalidClientMetadataException("the certificate of the client metadata server was refused", e);
         } catch (IOException e) {
             if (deadline.isDone()) {
                 throw InvalidClientMetadataException.temporary("the client metadata document took too long to download", e);
@@ -254,6 +265,14 @@ public class ClientMetadataDocumentFetcher {
             deadline.cancel(false);
             closeQuietly(raw);
         }
+    }
+
+    /**
+     * Whether an HTTP status says to try again later rather than that the document is refused: a server error, a
+     * request timeout (408), too early (425) or too many requests (429), which a CDN in front of the host can send.
+     */
+    static boolean isTemporaryStatus(String status) {
+        return status.startsWith("5") || "408".equals(status) || "425".equals(status) || "429".equals(status);
     }
 
     private byte[] readBody(InputStream in, String contentLength) throws IOException {

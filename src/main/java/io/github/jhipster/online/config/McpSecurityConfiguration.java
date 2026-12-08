@@ -187,15 +187,14 @@ public class McpSecurityConfiguration {
         PlatformTransactionManager transactionManager
     ) {
         ApplicationProperties.Mcp.ClientMetadata clientMetadata = properties.getClientMetadata();
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         return new McpRegisteredClientRepository(
-            TransactionalAuthorizationStores.of(
-                new JdbcRegisteredClientRepository(jdbcTemplate),
-                new TransactionTemplate(transactionManager)
-            ),
+            TransactionalAuthorizationStores.of(new JdbcRegisteredClientRepository(jdbcTemplate), transactions),
             jdbcTemplate,
             policy,
             clientMetadata.isEnabled() ? new ClientMetadataDocumentFetcher(clientMetadata) : null,
-            clientMetadata.getCacheTimeToLive()
+            clientMetadata.getCacheTimeToLive(),
+            transactions
         );
     }
 

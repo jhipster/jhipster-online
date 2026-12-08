@@ -21,6 +21,7 @@ package io.github.jhipster.online.security.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -36,6 +37,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcOperations;
@@ -43,6 +45,9 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
 class McpRegisteredClientRepositoryTest {
 
@@ -60,6 +65,18 @@ class McpRegisteredClientRepositoryTest {
 
     private JdbcLikeRepository store;
 
+    private JdbcOperations jdbc;
+
+    private final AtomicInteger transactionsRun = new AtomicInteger();
+
+    private final TransactionOperations transactions = new TransactionOperations() {
+        @Override
+        public <T> T execute(TransactionCallback<T> action) {
+            transactionsRun.incrementAndGet();
+            return action.doInTransaction(new SimpleTransactionStatus());
+        }
+    };
+
     @BeforeEach
     void setUp() {
         clock = new MutableClock(start);
@@ -67,7 +84,7 @@ class McpRegisteredClientRepositoryTest {
         when(fetcher.isMetadataUrl(CLIENT_ID)).thenReturn(true);
         when(fetcher.fetch(anyString(), anyString())).thenAnswer(invocation -> client(invocation.getArgument(1), clock.instant()));
         store = new JdbcLikeRepository();
-        JdbcOperations jdbc = mock(JdbcOperations.class);
+        jdbc = mock(JdbcOperations.class);
         when(jdbc.update(anyString(), any(Object[].class))).thenAnswer(invocation -> {
             Object[] args = invocation.getArguments();
             store.setIssuedAt((String) args[2], ((Timestamp) args[1]).toInstant());
@@ -79,6 +96,7 @@ class McpRegisteredClientRepositoryTest {
             new McpClientPolicy(new ApplicationProperties.Mcp()),
             fetcher,
             TTL,
+            transactions,
             clock
         );
     }
@@ -136,6 +154,34 @@ class McpRegisteredClientRepositoryTest {
     }
 
     @Test
+    void savesTheClientAndItsFetchTimeInOneTransaction() {
+        assertThat(repository.findByClientId(CLIENT_ID)).isNotNull();
+        assertThat(transactionsRun).hasValue(1);
+    }
+
+    @Test
+    void usesTheClientThatAConcurrentFirstRequestSaved() {
+        // While this request fetches the document, another one fetches it too and saves the client first, with
+        // another random ID: saving this one then breaks the unique client ID.
+        doAnswer(invocation -> {
+            store.save(client("saved-by-the-other-request", clock.instant()));
+            return client(invocation.getArgument(1), clock.instant());
+        })
+            .when(fetcher)
+            .fetch(anyString(), anyString());
+        assertThat(repository.findByClientId(CLIENT_ID))
+            .isNotNull()
+            .extracting(RegisteredClient::getId)
+            .isEqualTo("saved-by-the-other-request");
+    }
+
+    @Test
+    void aFetchTimeThatMatchesNoRowDoesNotFail() {
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
+        assertThat(repository.findByClientId(CLIENT_ID)).isNotNull();
+    }
+
+    @Test
     void doesNotFetchOtherClients() {
         assertThat(repository.findByClientId("dynamically-registered")).isNull();
         verify(fetcher, never()).fetch(anyString(), anyString());
@@ -159,6 +205,10 @@ class McpRegisteredClientRepositoryTest {
 
         @Override
         public void save(RegisteredClient client) {
+            RegisteredClient sameClientId = findByClientId(client.getClientId());
+            if (sameClientId != null && !sameClientId.getId().equals(client.getId())) {
+                throw new IllegalArgumentException("Registered client must be unique. Found duplicate client identifier");
+            }
             RegisteredClient stored = byId.get(client.getId());
             if (stored != null) {
                 client = RegisteredClient.from(client).clientIdIssuedAt(stored.getClientIdIssuedAt()).build();

@@ -26,9 +26,11 @@ import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Stores MCP clients through a delegate (the JDBC repository) and applies {@link McpClientPolicy} to each one it saves.
@@ -40,6 +42,9 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
  * When a refresh fails for a temporary reason (network error, timeout, HTTP 5xx, too many fetches at once), the stored
  * client is still used for up to {@link #STALE_FALLBACK} after its copy expired, so that a slow or busy metadata host
  * does not sign out a client that already works. A refused document is never replaced by the stored copy.
+ * <p>
+ * The client and its fetch time are written in one transaction. Two first requests for the same new client can both
+ * fetch its document; the one that saves second finds the client the other one saved and uses it.
  */
 public class McpRegisteredClientRepository implements RegisteredClientRepository {
 
@@ -60,6 +65,8 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
 
     private final Clock clock;
 
+    private final TransactionOperations transactions;
+
     /**
      * @param fetcher {@code null} when client ID metadata documents are disabled.
      */
@@ -68,9 +75,10 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
         JdbcOperations jdbc,
         McpClientPolicy policy,
         ClientMetadataDocumentFetcher fetcher,
-        Duration cacheTimeToLive
+        Duration cacheTimeToLive,
+        TransactionOperations transactions
     ) {
-        this(delegate, jdbc, policy, fetcher, cacheTimeToLive, Clock.systemUTC());
+        this(delegate, jdbc, policy, fetcher, cacheTimeToLive, transactions, Clock.systemUTC());
     }
 
     McpRegisteredClientRepository(
@@ -79,6 +87,7 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
         McpClientPolicy policy,
         ClientMetadataDocumentFetcher fetcher,
         Duration cacheTimeToLive,
+        TransactionOperations transactions,
         Clock clock
     ) {
         this.delegate = delegate;
@@ -87,6 +96,7 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
         this.fetcher = fetcher;
         this.cacheTimeToLive = cacheTimeToLive;
         this.clock = clock;
+        this.transactions = transactions;
     }
 
     @Override
@@ -121,8 +131,28 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
             LOG.info("Refused client ID metadata document {}: {}", clientId, e.getMessage());
             return null;
         }
-        save(fetched);
-        jdbc.update("update oauth2_registered_client set client_id_issued_at = ? where id = ?", Timestamp.from(now), fetched.getId());
+        try {
+            transactions.executeWithoutResult(status -> {
+                save(fetched);
+                int updated = jdbc.update(
+                    "update oauth2_registered_client set client_id_issued_at = ? where id = ?",
+                    Timestamp.from(now),
+                    fetched.getId()
+                );
+                if (updated != 1) {
+                    LOG.warn("Stored the fetch time of client {} on {} rows instead of 1", clientId, updated);
+                }
+            });
+        } catch (IllegalArgumentException | DataIntegrityViolationException e) {
+            // Another request saved this new client first (the JDBC repository checks that the client ID is unique,
+            // and the database enforces it): use the client it saved.
+            RegisteredClient saved = existing == null ? delegate.findByClientId(clientId) : null;
+            if (saved == null) {
+                throw e;
+            }
+            LOG.debug("Client {} was saved by a concurrent request", clientId);
+            return saved;
+        }
         return delegate.findByClientId(clientId);
     }
 }
