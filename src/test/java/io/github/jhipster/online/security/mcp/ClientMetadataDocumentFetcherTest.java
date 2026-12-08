@@ -140,6 +140,37 @@ class ClientMetadataDocumentFetcherTest {
     }
 
     @Test
+    void rateLimitsAndTimeoutsAreTemporary() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure);
+        for (int status : new int[] { 408, 425, 429, 500, 502 }) {
+            HttpServer server = server(status, "", false);
+            try {
+                assertThatThrownBy(() -> fetcher.fetch(local(server), "id"))
+                    .as("HTTP %d", status)
+                    .isInstanceOfSatisfying(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class, e ->
+                        assertThat(e.isTemporary()).isTrue()
+                    );
+            } finally {
+                server.stop(0);
+            }
+        }
+        for (int status : new int[] { 400, 401, 403, 404, 410 }) {
+            HttpServer server = server(status, "", false);
+            try {
+                assertThatThrownBy(() -> fetcher.fetch(local(server), "id"))
+                    .as("HTTP %d", status)
+                    .isInstanceOfSatisfying(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class, e ->
+                        assertThat(e.isTemporary()).isFalse()
+                    );
+            } finally {
+                server.stop(0);
+            }
+        }
+    }
+
+    @Test
     void refusesHostsThatResolveToPrivateAddresses() {
         ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(properties());
         assertThatThrownBy(() -> fetcher.fetch("https://localhost/client.json", "id")).hasMessageContaining("not public");
@@ -193,9 +224,13 @@ class ClientMetadataDocumentFetcherTest {
             ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(properties(), clientContext.getSocketFactory());
             byte[] body = fetcher.get(URI.create("https://metadata.test:" + port + "/client.json"), LOOPBACK);
             assertThat(new String(body, StandardCharsets.UTF_8)).isEqualTo(DOCUMENT);
-            assertThatThrownBy(() -> fetcher.get(URI.create("https://other.test:" + port + "/client.json"), LOOPBACK)).hasMessageContaining(
-                "could not be fetched"
-            );
+            // A certificate for another host is a refusal, not a temporary failure: the domain may have changed hands
+            assertThatThrownBy(() ->
+                fetcher.get(URI.create("https://other.test:" + port + "/client.json"), LOOPBACK)
+            ).isInstanceOfSatisfying(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class, e -> {
+                assertThat(e).hasMessageContaining("certificate");
+                assertThat(e.isTemporary()).isFalse();
+            });
         } finally {
             server.stop(0);
         }
