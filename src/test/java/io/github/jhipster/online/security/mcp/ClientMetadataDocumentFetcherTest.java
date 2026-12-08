@@ -115,6 +115,31 @@ class ClientMetadataDocumentFetcherTest {
     }
 
     @Test
+    void tellsTemporaryFailuresFromRefusedDocuments() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure);
+        HttpServer notFound = server(404, "", false);
+        HttpServer unavailable = server(503, "", false);
+        try {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                // The second attempt is answered from the cache of recent failures, which must keep the kind of failure
+                assertThatThrownBy(() -> fetcher.fetch(local(notFound), "id")).isInstanceOfSatisfying(
+                    ClientMetadataDocumentFetcher.InvalidClientMetadataException.class,
+                    e -> assertThat(e.isTemporary()).isFalse()
+                );
+                assertThatThrownBy(() -> fetcher.fetch(local(unavailable), "id")).isInstanceOfSatisfying(
+                    ClientMetadataDocumentFetcher.InvalidClientMetadataException.class,
+                    e -> assertThat(e.isTemporary()).isTrue()
+                );
+            }
+        } finally {
+            notFound.stop(0);
+            unavailable.stop(0);
+        }
+    }
+
+    @Test
     void refusesHostsThatResolveToPrivateAddresses() {
         ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(properties());
         assertThatThrownBy(() -> fetcher.fetch("https://localhost/client.json", "id")).hasMessageContaining("not public");
@@ -174,6 +199,10 @@ class ClientMetadataDocumentFetcherTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    private static String local(HttpServer server) {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + "/client.json";
     }
 
     private static URI uri(HttpServer server) {

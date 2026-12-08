@@ -92,7 +92,7 @@ public class ClientMetadataDocumentFetcher {
     private final Semaphore concurrentFetches = new Semaphore(MAX_CONCURRENT_FETCHES);
 
     /** A document that failed is not fetched again for a minute. */
-    private final Cache<String, String> recentFailures = CacheBuilder.newBuilder()
+    private final Cache<String, InvalidClientMetadataException> recentFailures = CacheBuilder.newBuilder()
         .maximumSize(10_000)
         .expireAfterWrite(Duration.ofMinutes(1))
         .build();
@@ -123,14 +123,14 @@ public class ClientMetadataDocumentFetcher {
      * @throws InvalidClientMetadataException when the document can't be fetched or is not acceptable.
      */
     public RegisteredClient fetch(String clientId, String id) {
-        String recentFailure = recentFailures.getIfPresent(clientId);
+        InvalidClientMetadataException recentFailure = recentFailures.getIfPresent(clientId);
         if (recentFailure != null) {
-            throw new InvalidClientMetadataException(recentFailure);
+            throw new InvalidClientMetadataException(recentFailure.getMessage(), recentFailure.isTemporary());
         }
         try {
             return toRegisteredClient(clientId, id, download(clientId));
         } catch (InvalidClientMetadataException e) {
-            recentFailures.put(clientId, e.getMessage());
+            recentFailures.put(clientId, e);
             throw e;
         }
     }
@@ -138,7 +138,7 @@ public class ClientMetadataDocumentFetcher {
     private byte[] download(String clientId) {
         URI uri = checkUrl(clientId);
         if (!concurrentFetches.tryAcquire()) {
-            throw new InvalidClientMetadataException("too many client metadata documents are being fetched, retry later");
+            throw InvalidClientMetadataException.temporary("too many client metadata documents are being fetched, retry later", null);
         }
         try {
             return get(uri, resolve(uri.getHost()));
@@ -162,7 +162,7 @@ public class ClientMetadataDocumentFetcher {
         try {
             addresses = InetAddress.getAllByName(bare);
         } catch (UnknownHostException e) {
-            throw new InvalidClientMetadataException("the host of client_id could not be resolved", e);
+            throw InvalidClientMetadataException.temporary("the host of client_id could not be resolved", e);
         }
         if (!properties.isAllowInsecure()) {
             for (InetAddress address : addresses) {
@@ -232,20 +232,24 @@ public class ClientMetadataDocumentFetcher {
                 }
             }
             if (!"200".equals(status[1])) {
-                throw new InvalidClientMetadataException("the client metadata document returned HTTP " + status[1]);
+                String message = "the client metadata document returned HTTP " + status[1];
+                if (status[1].startsWith("5")) {
+                    throw InvalidClientMetadataException.temporary(message, null);
+                }
+                throw new InvalidClientMetadataException(message);
             }
             byte[] bytes = headers.getOrDefault("transfer-encoding", "").toLowerCase(Locale.ROOT).contains("chunked")
                 ? readChunked(in)
                 : readBody(in, headers.get("content-length"));
             if (deadline.isDone()) {
-                throw new InvalidClientMetadataException("the client metadata document took too long to download");
+                throw InvalidClientMetadataException.temporary("the client metadata document took too long to download", null);
             }
             return bytes;
         } catch (IOException e) {
             if (deadline.isDone()) {
-                throw new InvalidClientMetadataException("the client metadata document took too long to download", e);
+                throw InvalidClientMetadataException.temporary("the client metadata document took too long to download", e);
             }
-            throw new InvalidClientMetadataException("the client metadata document could not be fetched", e);
+            throw InvalidClientMetadataException.temporary("the client metadata document could not be fetched", e);
         } finally {
             deadline.cancel(false);
             closeQuietly(raw);
@@ -477,15 +481,39 @@ public class ClientMetadataDocumentFetcher {
         return values;
     }
 
-    /** The client ID metadata document can't be used. */
+    /**
+     * The client ID metadata document can't be used. {@link #isTemporary()} tells a failure to reach the document
+     * (network error, timeout, HTTP 5xx, too many fetches at once) from a document that was refused.
+     */
     public static class InvalidClientMetadataException extends RuntimeException {
 
+        private final boolean temporary;
+
         public InvalidClientMetadataException(String message) {
-            super(message);
+            this(message, false);
         }
 
         public InvalidClientMetadataException(String message, Throwable cause) {
             super(message, cause);
+            this.temporary = false;
+        }
+
+        InvalidClientMetadataException(String message, boolean temporary) {
+            super(message);
+            this.temporary = temporary;
+        }
+
+        private InvalidClientMetadataException(String message, Throwable cause, boolean temporary) {
+            super(message, cause);
+            this.temporary = temporary;
+        }
+
+        static InvalidClientMetadataException temporary(String message, Throwable cause) {
+            return new InvalidClientMetadataException(message, cause, true);
+        }
+
+        public boolean isTemporary() {
+            return temporary;
         }
     }
 }

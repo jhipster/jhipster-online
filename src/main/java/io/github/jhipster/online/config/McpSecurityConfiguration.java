@@ -193,6 +193,7 @@ public class McpSecurityConfiguration {
                 new JdbcRegisteredClientRepository(jdbcTemplate),
                 new TransactionTemplate(transactionManager)
             ),
+            jdbcTemplate,
             policy,
             clientMetadata.isEnabled() ? new ClientMetadataDocumentFetcher(clientMetadata) : null,
             clientMetadata.getCacheTimeToLive()

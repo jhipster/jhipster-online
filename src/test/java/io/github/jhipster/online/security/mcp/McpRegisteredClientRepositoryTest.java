@@ -19,6 +19,7 @@
 package io.github.jhipster.online.security.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -28,6 +29,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.github.jhipster.online.config.ApplicationProperties;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,6 +38,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
@@ -55,14 +58,24 @@ class McpRegisteredClientRepositoryTest {
 
     private McpRegisteredClientRepository repository;
 
+    private JdbcLikeRepository store;
+
     @BeforeEach
     void setUp() {
         clock = new MutableClock(start);
         fetcher = mock(ClientMetadataDocumentFetcher.class);
         when(fetcher.isMetadataUrl(CLIENT_ID)).thenReturn(true);
         when(fetcher.fetch(anyString(), anyString())).thenAnswer(invocation -> client(invocation.getArgument(1), clock.instant()));
+        store = new JdbcLikeRepository();
+        JdbcOperations jdbc = mock(JdbcOperations.class);
+        when(jdbc.update(anyString(), any(Object[].class))).thenAnswer(invocation -> {
+            Object[] args = invocation.getArguments();
+            store.setIssuedAt((String) args[2], ((Timestamp) args[1]).toInstant());
+            return 1;
+        });
         repository = new McpRegisteredClientRepository(
-            new JdbcLikeRepository(),
+            store,
+            jdbc,
             new McpClientPolicy(new ApplicationProperties.Mcp()),
             fetcher,
             TTL,
@@ -71,15 +84,15 @@ class McpRegisteredClientRepositoryTest {
     }
 
     @Test
-    void refetchesOncePerTimeToLiveAlthoughTheStoreKeepsTheFirstIssuedAt() {
+    void refetchesOncePerTimeToLiveAndStoresTheFetchTime() {
         assertThat(repository.findByClientId(CLIENT_ID)).isNotNull();
         verify(fetcher, times(1)).fetch(anyString(), anyString());
 
         clock.set(start.plus(Duration.ofMinutes(90)));
         assertThat(repository.findByClientId(CLIENT_ID)).isNotNull();
         verify(fetcher, times(2)).fetch(anyString(), anyString());
+        assertThat(store.findByClientId(CLIENT_ID).getClientIdIssuedAt()).isEqualTo(start.plus(Duration.ofMinutes(90)));
 
-        // The store still says the client was issued at the start; the in-memory time of the last fetch decides
         clock.set(start.plus(Duration.ofMinutes(100)));
         assertThat(repository.findByClientId(CLIENT_ID)).isNotNull();
         assertThat(repository.findByClientId(CLIENT_ID)).isNotNull();
@@ -87,22 +100,36 @@ class McpRegisteredClientRepositoryTest {
     }
 
     @Test
-    void keepsTheStoredClientWhenARefreshFails() {
+    void keepsTheStoredClientWhenARefreshFailsForATemporaryReason() {
         RegisteredClient first = repository.findByClientId(CLIENT_ID);
-        doThrow(new ClientMetadataDocumentFetcher.InvalidClientMetadataException("too many client metadata documents are being fetched"))
+        doThrow(ClientMetadataDocumentFetcher.InvalidClientMetadataException.temporary("the client metadata document took too long", null))
             .when(fetcher)
             .fetch(anyString(), anyString());
 
         clock.set(start.plus(Duration.ofHours(2)));
         assertThat(repository.findByClientId(CLIENT_ID)).isNotNull().extracting(RegisteredClient::getId).isEqualTo(first.getId());
 
-        clock.set(start.plus(McpRegisteredClientRepository.STALE_FALLBACK).plusSeconds(1));
+        clock.set(start.plus(TTL).plus(McpRegisteredClientRepository.STALE_FALLBACK).minusSeconds(1));
+        assertThat(repository.findByClientId(CLIENT_ID)).isNotNull();
+
+        clock.set(start.plus(TTL).plus(McpRegisteredClientRepository.STALE_FALLBACK).plusSeconds(1));
+        assertThat(repository.findByClientId(CLIENT_ID)).isNull();
+    }
+
+    @Test
+    void refusesTheStoredClientWhenItsDocumentIsRefused() {
+        repository.findByClientId(CLIENT_ID);
+        doThrow(new ClientMetadataDocumentFetcher.InvalidClientMetadataException("the client metadata document returned HTTP 404"))
+            .when(fetcher)
+            .fetch(anyString(), anyString());
+
+        clock.set(start.plus(Duration.ofHours(2)));
         assertThat(repository.findByClientId(CLIENT_ID)).isNull();
     }
 
     @Test
     void refusesAnUnknownClientWhoseDocumentCannotBeFetched() {
-        doThrow(new ClientMetadataDocumentFetcher.InvalidClientMetadataException("the client metadata document returned HTTP 404"))
+        doThrow(ClientMetadataDocumentFetcher.InvalidClientMetadataException.temporary("the client metadata server is down", null))
             .when(fetcher)
             .fetch(anyString(), anyString());
         assertThat(repository.findByClientId(CLIENT_ID)).isNull();
@@ -137,6 +164,10 @@ class McpRegisteredClientRepositoryTest {
                 client = RegisteredClient.from(client).clientIdIssuedAt(stored.getClientIdIssuedAt()).build();
             }
             byId.put(client.getId(), client);
+        }
+
+        void setIssuedAt(String id, Instant issuedAt) {
+            byId.put(id, RegisteredClient.from(byId.get(id)).clientIdIssuedAt(issuedAt).build());
         }
 
         @Override

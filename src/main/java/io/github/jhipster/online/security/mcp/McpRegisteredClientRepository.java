@@ -19,14 +19,14 @@
 
 package io.github.jhipster.online.security.mcp;
 
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 
@@ -34,29 +34,29 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
  * Stores MCP clients through a delegate (the JDBC repository) and applies {@link McpClientPolicy} to each one it saves.
  * <p>
  * A client ID that is an HTTPS URL is resolved from its client ID metadata document. The document is fetched again
- * when the stored copy is older than the cache time to live. The time of the last fetch is kept in memory, because
- * the JDBC repository never updates {@code client_id_issued_at}; after a restart, {@code client_id_issued_at} (the
- * time of the first fetch) stands in for it.
+ * when the stored copy is older than the cache time to live. The time of the last successful fetch is kept in
+ * {@code client_id_issued_at}, which this class writes itself because the JDBC repository never updates it.
  * <p>
- * When a refresh fails, the stored client is still used, for up to {@link #STALE_FALLBACK} after the last successful
- * fetch, so that a slow or busy metadata host does not sign out a client that already works.
+ * When a refresh fails for a temporary reason (network error, timeout, HTTP 5xx, too many fetches at once), the stored
+ * client is still used for up to {@link #STALE_FALLBACK} after its copy expired, so that a slow or busy metadata host
+ * does not sign out a client that already works. A refused document is never replaced by the stored copy.
  */
 public class McpRegisteredClientRepository implements RegisteredClientRepository {
 
     private static final Logger LOG = LoggerFactory.getLogger(McpRegisteredClientRepository.class);
 
+    /** How long, after its copy expired, a stored client is still used while refreshes fail for a temporary reason. */
+    static final Duration STALE_FALLBACK = Duration.ofDays(1);
+
     private final RegisteredClientRepository delegate;
+
+    private final JdbcOperations jdbc;
 
     private final McpClientPolicy policy;
 
     private final ClientMetadataDocumentFetcher fetcher;
 
     private final Duration cacheTimeToLive;
-
-    /** How long a stored client is still used after its last successful fetch, while refreshes fail. */
-    static final Duration STALE_FALLBACK = Duration.ofDays(1);
-
-    private final Map<String, Instant> lastFetches = new ConcurrentHashMap<>();
 
     private final Clock clock;
 
@@ -65,21 +65,24 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
      */
     public McpRegisteredClientRepository(
         RegisteredClientRepository delegate,
+        JdbcOperations jdbc,
         McpClientPolicy policy,
         ClientMetadataDocumentFetcher fetcher,
         Duration cacheTimeToLive
     ) {
-        this(delegate, policy, fetcher, cacheTimeToLive, Clock.systemUTC());
+        this(delegate, jdbc, policy, fetcher, cacheTimeToLive, Clock.systemUTC());
     }
 
     McpRegisteredClientRepository(
         RegisteredClientRepository delegate,
+        JdbcOperations jdbc,
         McpClientPolicy policy,
         ClientMetadataDocumentFetcher fetcher,
         Duration cacheTimeToLive,
         Clock clock
     ) {
         this.delegate = delegate;
+        this.jdbc = jdbc;
         this.policy = policy;
         this.fetcher = fetcher;
         this.cacheTimeToLive = cacheTimeToLive;
@@ -103,22 +106,23 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
             return existing;
         }
         Instant now = clock.instant();
-        Instant lastFetch = existing == null ? null : lastFetches.getOrDefault(clientId, existing.getClientIdIssuedAt());
+        Instant lastFetch = existing == null ? null : existing.getClientIdIssuedAt();
         if (lastFetch != null && lastFetch.plus(cacheTimeToLive).isAfter(now)) {
             return existing;
         }
+        RegisteredClient fetched;
         try {
-            RegisteredClient fetched = fetcher.fetch(clientId, existing != null ? existing.getId() : UUID.randomUUID().toString());
-            save(fetched);
-            lastFetches.put(clientId, now);
-            return delegate.findByClientId(clientId);
+            fetched = fetcher.fetch(clientId, existing != null ? existing.getId() : UUID.randomUUID().toString());
         } catch (ClientMetadataDocumentFetcher.InvalidClientMetadataException e) {
-            if (lastFetch != null && lastFetch.plus(STALE_FALLBACK).isAfter(now)) {
+            if (e.isTemporary() && lastFetch != null && lastFetch.plus(cacheTimeToLive).plus(STALE_FALLBACK).isAfter(now)) {
                 LOG.warn("Could not refresh client ID metadata document {}, using the stored copy: {}", clientId, e.getMessage());
                 return existing;
             }
             LOG.info("Refused client ID metadata document {}: {}", clientId, e.getMessage());
             return null;
         }
+        save(fetched);
+        jdbc.update("update oauth2_registered_client set client_id_issued_at = ? where id = ?", Timestamp.from(now), fetched.getId());
+        return delegate.findByClientId(clientId);
     }
 }
