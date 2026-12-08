@@ -2,7 +2,8 @@
 
 JHipster Online serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint at `/mcp`. An AI assistant
 connected to it can design a JDL model with the user, check it with the real JHipster generator, save it to the
-user's account. The user needs no local JHipster, Node.js or Java install.
+user's account, and (when the server enables it) generate an application or open pull requests with entity and CI/CD
+changes. The user needs no local JHipster, Node.js or Java install.
 
 This page is for users and for whoever runs a JHipster Online server.
 
@@ -22,7 +23,7 @@ themselves. Their registration must include the `authorization_code` grant; othe
 `jwt-bearer`) are ignored, and every client gets `authorization_code` and `refresh_token` only.
 
 A request to `/mcp` without a token gets `401` with a `WWW-Authenticate` header naming the resource metadata and, in
-`scope`, the scopes the offered tools use. A call that needs a scope
+`scope`, the scopes the offered tools use (without `app:generate` while generation is off). A call that needs a scope
 the token lacks gets `403 insufficient_scope` with the scopes to ask for.
 
 ### Scopes
@@ -53,18 +54,25 @@ revoking the refresh token also ends its access token at once. A token issued to
 
 ## Tools
 
-| Tool                    | What it does                                                                                                      |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `validate_jdl`          | Checks JDL with the generator's own parser and returns its errors, or the applications and entities it describes. |
-| `show_jdl_diagram`      | Same check, then the entities and relationships as a diagram (see below) and as a Mermaid `erDiagram`.            |
-| `describe_options`      | Lists a generator's options (`jhipster describe --json`): the keys of a JDL `config { }` block.                   |
-| `search_docs`           | Searches the JHipster documentation (jhipster.tech) and returns matching sections with links.                     |
-| `upgrade_advisor`       | Reads an app's `.yo-rc.json` and `package.json` and lists the steps to upgrade it. Runs nothing.                  |
-| `list_jdl_models`       | Lists the JDL models saved in your account (JDL Studio).                                                          |
-| `get_jdl_model`         | Reads one of them.                                                                                                |
-| `save_jdl_model`        | Creates or updates one of them.                                                                                   |
-| `list_git_repositories` | Lists the GitHub and GitLab organizations and repositories you linked.                                            |
-| `get_task`              | Reports a long task's status and result.                                                                          |
+| Tool                    | What it does                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `validate_jdl`          | Checks JDL with the generator's own parser and returns its errors, or the applications and entities it describes.  |
+| `show_jdl_diagram`      | Same check, then the entities and relationships as a diagram (see below) and as a Mermaid `erDiagram`.             |
+| `describe_options`      | Lists a generator's options (`jhipster describe --json`): the keys of a JDL `config { }` block.                    |
+| `search_docs`           | Searches the JHipster documentation (jhipster.tech) and returns matching sections with links.                      |
+| `upgrade_advisor`       | Reads an app's `.yo-rc.json` and `package.json` and lists the steps to upgrade it. Runs nothing.                   |
+| `list_jdl_models`       | Lists the JDL models saved in your account (JDL Studio).                                                           |
+| `get_jdl_model`         | Reads one of them.                                                                                                 |
+| `save_jdl_model`        | Creates or updates one of them.                                                                                    |
+| `list_git_repositories` | Lists the GitHub and GitLab organizations and repositories you linked.                                             |
+| `get_task`              | Reports a long task's status and result.                                                                           |
+| `create_app`            | Generates an application from JDL or a `.yo-rc.json`, into a new repository or behind a short-lived download link. |
+| `apply_jdl_to_repo`     | Applies JDL to an existing repository and opens a pull or merge request.                                           |
+| `add_ci_cd`             | Adds a CI/CD pipeline to an existing repository through a pull or merge request.                                   |
+
+`create_app`, `apply_jdl_to_repo` and `add_ci_cd` are listed only when the server enables generation. They return a
+task at once; the assistant polls `get_task` until it ends. A download link works for anyone who has it until it
+expires (10 minutes by default), so it is for the user only.
 
 ### The JDL diagram (MCP Apps)
 
@@ -91,7 +99,8 @@ JHipster plugin; [SOURCE.md](../src/main/resources/mcp-skills/SOURCE.md) records
 ## Limits
 
 Per user: 120 MCP requests a minute, 20 generator calls a minute (every tool that runs the generator to check JDL or
-options: `validate_jdl`, `show_jdl_diagram` and `describe_options`), and for long tasks 1 at a time, 10 an hour and 30 a day. Per IP address: 30 requests a minute to
+options: `validate_jdl`, `show_jdl_diagram`, `describe_options`, and the JDL check of `create_app` and
+`apply_jdl_to_repo`), and for long tasks 1 at a time, 10 an hour and 30 a day. Per IP address: 30 requests a minute to
 the sign-in and token endpoints. Inputs are capped: JDL to check is 256 KB, a saved JDL model 200,000 characters (the
 same limit as JDL Studio), and `.yo-rc.json` 64 KB. A tool call refused by a rate limit is a tool error whose
 `_meta.retryAfterSeconds` says when to try again; HTTP endpoints answer `429` with a `Retry-After` header.
@@ -100,12 +109,14 @@ same limit as JDL Studio), and `.yo-rc.json` 64 KB. A tool call refused by a rat
 
 Settings live under `application.mcp` (see `ApplicationProperties`). In production (`application-prod.yml`):
 
-| Environment variable  | Setting           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| --------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MCP_ISSUER`          | `issuer`          | Public URL of the server, without a trailing slash. Defaults to `jhipster.mail.base-url`. The MCP resource is `<issuer>/mcp`.                                                                                                                                                                                                                                                                                                                                                                                               |
-| `MCP_SIGNING_KEY`     | `signing-key`     | **Required in production**: with the `prod` profile the application does not start without it. PKCS#8 PEM RSA key (the whole PEM, line breaks included) that signs access tokens, the same on every instance. Generate one with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072`; see [MCP signing key](../README.md#mcp-signing-key) for where it goes. In other profiles a key is made at startup: access tokens stop working at restart, while refresh tokens (stored in the database) still get new ones. |
-| `MCP_ALLOWED_ORIGINS` | `allowed-origins` | Browser origins allowed to call `/mcp`, comma separated, besides the issuer's own. A port may be `*` (`http://localhost:*`). A request with any other `Origin` header gets `403`; requests without one (desktop and server-side clients) are not affected.                                                                                                                                                                                                                                                                  |
-| `MCP_DOCS_ENABLED`    | `docs.enabled`    | `true` by default: `search_docs` indexes `https://www.jhipster.tech/sitemap.xml` at startup and every 24 hours, one page at a time.                                                                                                                                                                                                                                                                                                                                                                                         |
+| Environment variable     | Setting              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MCP_ISSUER`             | `issuer`             | Public URL of the server, without a trailing slash. Defaults to `jhipster.mail.base-url`. The MCP resource is `<issuer>/mcp`.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `MCP_SIGNING_KEY`        | `signing-key`        | **Required in production**: with the `prod` profile the application does not start without it. PKCS#8 PEM RSA key (the whole PEM, line breaks included) that signs access tokens, the same on every instance. Generate one with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072`; see [MCP signing key](../README.md#mcp-signing-key) for where it goes. In other profiles a key is made at startup: access tokens stop working at restart, while refresh tokens (stored in the database) still get new ones. |
+| `MCP_GENERATION_ENABLED` | `generation-enabled` | `false` by default. Turn it on only once generation runs in a worker without network access.                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `MCP_DOWNLOAD_KEY`       | `download-key`       | HMAC key of download links. Needed when more than one instance serves downloads.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `MCP_ALLOWED_ORIGINS`    | `allowed-origins`    | Browser origins allowed to call `/mcp`, comma separated, besides the issuer's own. A port may be `*` (`http://localhost:*`). A request with any other `Origin` header gets `403`; requests without one (desktop and server-side clients) are not affected.                                                                                                                                                                                                                                                                  |
+| `MCP_DOCS_ENABLED`       | `docs.enabled`       | `true` by default: `search_docs` indexes `https://www.jhipster.tech/sitemap.xml` at startup and every 24 hours, one page at a time.                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Other settings: `rate-limits.*` (the numbers above), `docs.base-url`, `docs.max-pages`, `docs.refresh-interval`,
 `client-metadata.*` (timeouts and size of client ID metadata documents), `access-token-time-to-live` (1 hour) and
