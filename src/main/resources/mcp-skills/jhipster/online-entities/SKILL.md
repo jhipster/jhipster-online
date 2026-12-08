@@ -10,6 +10,8 @@ metadata:
 
 JHipster Online clones the repository, applies the JDL with the generator on a new branch and opens a pull request (a merge request on GitLab). Nothing reaches the default branch until the user merges it, so the pull request is where the change is reviewed.
 
+Applying needs the `apply_jdl_to_repo` and `get_task` tools, which an operator can turn off. If this server does not offer them, you can still do steps 1 to 3: then save the checked JDL with `save_jdl_model` and tell the user to apply it from their JDL models on the JHipster Online website, or locally with `jhipster jdl <file>`.
+
 ## 1. Find the repository
 
 `list_git_repositories` lists the organizations and repositories JHipster Online can reach with the account the user linked. If none is linked, it returns the page where the user links one. Confirm the repository with the user before going further.
