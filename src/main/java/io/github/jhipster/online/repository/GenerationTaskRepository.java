@@ -50,6 +50,10 @@ public interface GenerationTaskRepository extends JpaRepository<GenerationTask, 
     long countByUserLoginAndCreatedDateAfter(String userLogin, Instant after);
 
     @Modifying
+    @Query("update GenerationTask t set t.userLogin = :newLogin, t.version = t.version + 1 where t.userLogin = :oldLogin")
+    int renameUserLogin(@Param("oldLogin") String oldLogin, @Param("newLogin") String newLogin);
+
+    @Modifying
     @Query("delete from GenerationTask t where t.createdDate < :before")
     int deleteCreatedBefore(@Param("before") Instant before);
 }

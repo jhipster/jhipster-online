@@ -27,6 +27,7 @@ import io.github.jhipster.online.domain.JdlMetadata;
 import io.github.jhipster.online.domain.User;
 import io.github.jhipster.online.domain.enums.GitProvider;
 import io.github.jhipster.online.repository.AuthorityRepository;
+import io.github.jhipster.online.repository.GenerationTaskRepository;
 import io.github.jhipster.online.repository.GitCompanyRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.security.AuthoritiesConstants;
@@ -81,6 +82,8 @@ public class UserService {
 
     private final McpAuthorizationService mcpAuthorizationService;
 
+    private final GenerationTaskRepository generationTaskRepository;
+
     public UserService(
         UserRepository userRepository,
         PasswordEncoder passwordEncoder,
@@ -92,9 +95,11 @@ public class UserService {
         GitlabService gitlabService,
         JdlMetadataService jdlMetadataService,
         JdlService jdlService,
-        McpAuthorizationService mcpAuthorizationService
+        McpAuthorizationService mcpAuthorizationService,
+        GenerationTaskRepository generationTaskRepository
     ) {
         this.mcpAuthorizationService = mcpAuthorizationService;
+        this.generationTaskRepository = generationTaskRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authorityRepository = authorityRepository;
@@ -278,6 +283,8 @@ public class UserService {
                 if (!user.getLogin().equals(previousLogin)) {
                     // MCP grants are keyed by login: a later account with the old login must not inherit them
                     mcpAuthorizationService.revokeAll(previousLogin);
+                    // Generation tasks are keyed by login too: they follow the user, with their quota
+                    generationTaskRepository.renameUserLogin(previousLogin, user.getLogin());
                 }
                 user.setFirstName(userDTO.getFirstName());
                 user.setLastName(userDTO.getLastName());
