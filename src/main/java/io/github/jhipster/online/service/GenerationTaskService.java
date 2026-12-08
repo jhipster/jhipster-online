@@ -18,6 +18,7 @@
  */
 package io.github.jhipster.online.service;
 
+import com.google.common.util.concurrent.Striped;
 import io.github.jhipster.online.domain.GenerationTask;
 import io.github.jhipster.online.domain.enums.GenerationTaskStatus;
 import io.github.jhipster.online.repository.GenerationTaskRepository;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.Lock;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,16 +78,13 @@ public class GenerationTaskService {
 
     private final Map<String, StringBuilder> pendingLogs = new ConcurrentHashMap<>();
 
-    /** Number of locks that serialize changes to tasks: a task always uses the same one, and no lock is ever removed. */
-    static final int LOCK_STRIPES = 64;
+    /**
+     * Number of locks that serialize changes to tasks. A task always uses the same lock and no lock is removed while in
+     * use; with this many, lazily created and weakly held, unrelated tasks seldom share one.
+     */
+    static final int LOCK_STRIPES = 1024;
 
-    private final Object[] locks = new Object[LOCK_STRIPES];
-
-    {
-        for (int i = 0; i < LOCK_STRIPES; i++) {
-            locks[i] = new Object();
-        }
-    }
+    private final Striped<Lock> locks = Striped.lazyWeakLock(LOCK_STRIPES);
 
     public GenerationTaskService(GenerationTaskRepository repository, PlatformTransactionManager transactionManager) {
         this.repository = repository;
@@ -111,10 +110,8 @@ public class GenerationTaskService {
      * Appends one line to the task log. The write to the database is deferred.
      */
     public void appendLog(String id, String line) {
-        StringBuilder buffer = pendingLogs.computeIfAbsent(id, key -> new StringBuilder());
-        synchronized (buffer) {
-            buffer.append(line).append('\n');
-        }
+        // Appending inside compute is atomic with takePending's remove: a line never lands in a buffer already taken
+        pendingLogs.compute(id, (key, buffer) -> (buffer == null ? new StringBuilder() : buffer).append(line).append('\n'));
     }
 
     public void markRunning(String id) {
@@ -245,7 +242,9 @@ public class GenerationTaskService {
      * Changes to one task are serialized in this JVM; a concurrent write from another instance is retried.
      */
     private void update(String id, Consumer<GenerationTask> change) {
-        synchronized (lockFor(id)) {
+        Lock lock = locks.get(id);
+        lock.lock();
+        try {
             for (int attempt = 1; ; attempt++) {
                 String pending = takePending(id);
                 try {
@@ -273,31 +272,21 @@ public class GenerationTaskService {
                     throw e;
                 }
             }
+        } finally {
+            lock.unlock();
         }
-    }
-
-    private Object lockFor(String id) {
-        return locks[Math.floorMod(id.hashCode(), LOCK_STRIPES)];
     }
 
     private String takePending(String id) {
         StringBuilder buffer = pendingLogs.remove(id);
-        if (buffer == null) {
-            return "";
-        }
-        synchronized (buffer) {
-            return buffer.toString();
-        }
+        return buffer == null ? "" : buffer.toString();
     }
 
     private void restorePending(String id, String pending) {
         if (pending.isEmpty()) {
             return;
         }
-        StringBuilder buffer = pendingLogs.computeIfAbsent(id, key -> new StringBuilder());
-        synchronized (buffer) {
-            buffer.insert(0, pending);
-        }
+        pendingLogs.compute(id, (key, buffer) -> (buffer == null ? new StringBuilder() : buffer).insert(0, pending));
     }
 
     private static GenerationTask newWebsiteTask(String id) {
