@@ -110,6 +110,11 @@ The value is the whole PEM file, line breaks included. On the official website i
 GitHub repository, which the [deploy.yml workflow](.github/workflows/deploy.yml) passes to Google App Engine. In development
 no key is needed: one is made at startup and a warning is logged.
 
+The application generation tools of the MCP endpoint (`MCP_GENERATION_ENABLED`, off by default) also need a key, for the
+short-lived download links of generated applications. Once generation is on, the `prod` profile does not start without
+`MCP_DOWNLOAD_KEY` (Spring setting `application.mcp.download-key`), a secret shared by every instance. Generate it with
+`openssl rand -base64 32`, and add it as the `MCP_DOWNLOAD_KEY` secret of the GitHub repository for the App Engine deployment.
+
 The production profile also needs the public URL of the server in `MCP_ISSUER` (Spring setting `application.mcp.issuer`),
 such as `https://start.jhipster.tech`: it is the OAuth issuer, and AI assistants connect to `<issuer>/mcp`. Without it, the
 issuer falls back to `jhipster.mail.base-url`, and the application does not start while that is still its

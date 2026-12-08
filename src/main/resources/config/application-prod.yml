@@ -157,7 +157,9 @@ application:
     signing-key: ${MCP_SIGNING_KEY:}
     # create_app, apply_jdl_to_repo and add_ci_cd: keep off until generation runs in a worker without network egress
     generation-enabled: ${MCP_GENERATION_ENABLED:false}
-    # HMAC key of the 10-minute download links of generated applications; the same on every instance
+    # HMAC key of the 10-minute download links of generated applications; the same on every instance.
+    # Required once generation-enabled is true: the prod profile then does not start without it. Set the
+    # MCP_DOWNLOAD_KEY environment variable and keep it out of Git. Generate one with: openssl rand -base64 32
     download-key: ${MCP_DOWNLOAD_KEY:}
     # Extra browser origins allowed to call /mcp, comma separated (the issuer's origin is always allowed).
     # Requests without an Origin header (desktop and server-side clients) are not affected.
