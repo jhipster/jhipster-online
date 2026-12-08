@@ -44,6 +44,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -200,5 +201,26 @@ class AuthenticateControllerIT {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id_token").isNotEmpty());
         mockMvc.perform(get("/api/account").header("Authorization", "Bearer " + staleToken)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void testUnauthorizedAnswersWithProblemDetails() throws Exception {
+        // The Angular alert reads "message" from the body: a 401 must not have an empty body
+        mockMvc
+            .perform(get("/api/account"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().exists("WWW-Authenticate"))
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.message").value("error.http.401"));
+    }
+
+    @Test
+    @WithMockUser(authorities = AuthoritiesConstants.USER)
+    void testForbiddenAnswersWithProblemDetails() throws Exception {
+        mockMvc
+            .perform(get("/management/env"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.status").value(403))
+            .andExpect(jsonPath("$.message").value("error.http.403"));
     }
 }

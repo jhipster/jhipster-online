@@ -149,7 +149,8 @@ public class ExceptionTranslator extends ResponseEntityExceptionHandler {
         // higher precedence to Custom/ResponseStatus types
         String title = extractTitle(err, problem.getStatus());
         String problemTitle = problem.getTitle();
-        if (problemTitle == null || !problemTitle.equals(title)) {
+        // A BadRequestAlertException keeps its own message as title, as it did before the upgrade
+        if (problemTitle == null || (!problemTitle.equals(title) && !(err instanceof BadRequestAlertException))) {
             problem.setTitle(title);
         }
 

@@ -845,10 +845,8 @@
             </dependencies>
         </profile>
         <profile>
+            <!-- Opt-in (./mvnw -Pdev,docker-compose): Spring Boot then starts src/main/docker/mysql.yml, see application-dev.yml -->
             <id>docker-compose</id>
-            <activation>
-                <activeByDefault>true</activeByDefault>
-            </activation>
             <dependencies>
                 <dependency>
                     <groupId>org.springframework.boot</groupId>

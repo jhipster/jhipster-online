@@ -58,13 +58,13 @@ export class AlertErrorComponent implements OnDestroy {
       const arr = httpErrorResponse.headers.keys();
       let errorHeader = null;
       arr.forEach(entry => {
-        if (entry.toLowerCase().endsWith('app-error')) {
+        if (entry.toLowerCase().endsWith('-error')) {
           errorHeader = httpErrorResponse.headers.get(entry);
         }
       });
       if (errorHeader) {
         this.addErrorAlert(errorHeader);
-      } else if (httpErrorResponse.error !== '' && httpErrorResponse.error.fieldErrors) {
+      } else if (httpErrorResponse.error?.fieldErrors) {
         const fieldErrors = httpErrorResponse.error.fieldErrors;
         for (const fieldError of fieldErrors) {
           if (['Min', 'Max', 'DecimalMin', 'DecimalMax'].includes(fieldError.message)) {
@@ -75,7 +75,7 @@ export class AlertErrorComponent implements OnDestroy {
           const fieldName = convertedField.charAt(0).toUpperCase() + convertedField.slice(1);
           this.addErrorAlert('Error on field "' + fieldName + '"');
         }
-      } else if (httpErrorResponse.error !== '' && httpErrorResponse.error.message) {
+      } else if (httpErrorResponse.error?.message) {
         this.addErrorAlert(httpErrorResponse.error.message);
       } else {
         this.addErrorAlert(httpErrorResponse.error);
@@ -92,7 +92,7 @@ export class AlertErrorComponent implements OnDestroy {
       const lambda = this.caseMap.get(httpErrorResponse.status);
       if (lambda) {
         lambda(this, httpErrorResponse);
-      } else if (httpErrorResponse.error !== '' && httpErrorResponse.error.message) {
+      } else if (httpErrorResponse.error?.message) {
         this.addErrorAlert(httpErrorResponse.error.message);
       } else {
         this.addErrorAlert(httpErrorResponse.error);
