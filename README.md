@@ -86,6 +86,25 @@ JHipster Online uses JWT to secure the application. For a production application
 - The application is only available through HTTPS. You can configure it using Spring Boot (please read the comments in the `application-prod.yml` file), or
   using an Apache 2 HTTP server with Let's Encrypt on front of your application (which is our configuration on the official [JHipster Online website](https://start.jhipster.tech/)).
 
+### MCP signing key
+
+The MCP endpoint (`/mcp`) has its own OAuth authorization server, and its access tokens are signed with an RSA key.
+In production (`prod` profile) that key is **mandatory**: the application refuses to start without it, because a key made
+at startup would sign out every AI assistant at each restart and would differ from one instance to the next.
+
+Give it in the `MCP_SIGNING_KEY` environment variable (Spring setting `application.mcp.signing-key`), as a PKCS#8 PEM RSA
+private key of 2048 bits or more. Use the same key on every instance, keep it out of Git, and store it like the JWT key above.
+Generate one with:
+
+```
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out mcp-signing-key.pem
+export MCP_SIGNING_KEY="$(cat mcp-signing-key.pem)"
+```
+
+The value is the whole PEM file, line breaks included. On the official website it is the `MCP_SIGNING_KEY` secret of the
+GitHub repository, which the [deploy.yml workflow](.github/workflows/deploy.yml) passes to Google App Engine. In development
+no key is needed: one is made at startup and a warning is logged.
+
 ### Mail
 
 E-mails are used to validate users' e-mail addresses or to send "forgotten password" e-mails. They are disabled by default,
@@ -179,9 +198,10 @@ To achieve this, first build a docker image of your app by running:
 docker build -t jhonline .
 ```
 
-Then run:
+Then run, with the MCP signing key described in [MCP signing key](#mcp-signing-key) (the `prod` profile does not start without it):
 
 ```
+export MCP_SIGNING_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072)"
 docker compose -f src/main/docker/app.yml up -d
 ```
 
@@ -202,6 +222,9 @@ This mitigation does not replace upgrading to a patched JDK.
 #### Steps for Deployment
 
 - Increment the version numbers in [`pom.xml`](https://github.com/jhipster/jhipster-online/blob/d61bdbc3b6354516756c57626455be180eb4352e/pom.xml#L8) and [`package.json`](https://github.com/jhipster/jhipster-online/blob/d61bdbc3b6354516756c57626455be180eb4352e/package.json#L3).
+- Check that the repository has the `MCP_SIGNING_KEY` secret (Settings > Secrets and variables > Actions), with the
+  PEM key described in [MCP signing key](#mcp-signing-key). Without it the new version does not start. Do not replace it
+  on each release: a new key signs out every AI assistant.
 - Create a tagged release. All you have to do is got to the [releases section](https://github.com/jhipster/jhipster-online/releases)
   and edit the draft created by `github-actions`.
 
