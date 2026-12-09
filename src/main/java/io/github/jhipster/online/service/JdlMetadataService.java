@@ -102,6 +102,10 @@ public class JdlMetadataService {
         log.debug("Request to save JdlMetadata : {}", jdlMetadataDTO);
         JdlMetadata jdlMetadata = jdlMetadataMapper.toEntity(jdlMetadataDTO);
         User user = this.getUser();
+        if (jdlMetadata.getId() != null) {
+            // Saving under an existing id must not take over, or change, someone else's model.
+            jdlMetadataRepository.findById(jdlMetadata.getId()).ifPresent(this::requireOwner);
+        }
         jdlMetadata.setUser(user);
         jdlMetadata = jdlMetadataRepository.save(jdlMetadata);
         return jdlMetadataMapper.toDto(jdlMetadata);
@@ -109,6 +113,7 @@ public class JdlMetadataService {
 
     public void updateJdlContent(JdlMetadata jdlMetadata, String content) throws FileSystemException {
         log.debug("Request to update JDL : {}", jdlMetadata);
+        requireOwner(jdlMetadata);
         jdlMetadata.setUpdatedDate(Instant.now());
         jdlMetadataRepository.save(jdlMetadata);
         Optional<Jdl> jdl = jdlRepository.findOneByJdlMetadataId(jdlMetadata.getId());
@@ -161,7 +166,8 @@ public class JdlMetadataService {
      */
     public void delete(String id) throws FileSystemException {
         log.debug("Request to delete JdlMetadata : {}", id);
-        this.findOne(id); // Checks if the user has access to this JDL
+        // A public model is readable by anyone, but only its owner may delete it.
+        this.findOne(id).ifPresent(this::requireOwner);
         Optional<Jdl> jdl = jdlRepository.findOneByJdlMetadataId(id);
         if (jdl.isEmpty()) {
             throw new FileSystemException("Error creating updating the JDL, the JDL could not be found: " + id);
@@ -178,6 +184,19 @@ public class JdlMetadataService {
     public void deleteAllForUser(User user) {
         log.debug("Request to delete all JdlMetadata for user {}", user.getLogin());
         jdlMetadataRepository.deleteAllByUserLogin(user.getLogin());
+    }
+
+    /** Public models are readable by anyone; only their owner may change or delete them. */
+    private void requireOwner(JdlMetadata jdlMetadata) {
+        User user = this.getUser();
+        if (
+            user == null ||
+            user.getLogin() == null ||
+            jdlMetadata.getUser() == null ||
+            !user.getLogin().equals(jdlMetadata.getUser().getLogin())
+        ) {
+            throw new AccessDeniedException("Current user does not own this JDL file");
+        }
     }
 
     private User getUser() {

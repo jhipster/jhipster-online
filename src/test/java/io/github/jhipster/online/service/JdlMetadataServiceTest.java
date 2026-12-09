@@ -118,8 +118,12 @@ class JdlMetadataServiceTest {
 
     @Test
     void shouldUpdateJdlMetadata() throws FileSystemException {
+        final User user = new User();
+        user.setLogin("user");
+        given(userRepository.findOneByLogin(nullable(String.class))).willReturn(Optional.of(user));
         final JdlMetadata jdlMetadata = new JdlMetadata();
         jdlMetadata.setId("jdl-metadata-id");
+        jdlMetadata.setUser(user);
         Jdl jdl = new Jdl();
         String content = "jdl-content";
         given(jdlMetadataRepository.save(jdlMetadataArgumentCaptor.capture())).willReturn(jdlMetadata);
@@ -134,7 +138,11 @@ class JdlMetadataServiceTest {
 
     @Test
     void shouldUpdateJdlMetadataNotFound() {
+        final User user = new User();
+        user.setLogin("user");
+        given(userRepository.findOneByLogin(nullable(String.class))).willReturn(Optional.of(user));
         final JdlMetadata jdlMetadata = new JdlMetadata();
+        jdlMetadata.setUser(user);
 
         Throwable thrown = catchThrowable(() -> jdlMetadataService.updateJdlContent(jdlMetadata, null));
 
@@ -204,8 +212,12 @@ class JdlMetadataServiceTest {
     @Test
     void shouldDelete() throws FileSystemException {
         String id = UUID.randomUUID().toString();
+        final User user = new User();
+        user.setLogin("user");
+        given(userRepository.findOneByLogin(nullable(String.class))).willReturn(Optional.of(user));
         final JdlMetadata value = new JdlMetadata();
         value.setIsPublic(true);
+        value.setUser(user);
         given(jdlMetadataRepository.findById(id)).willReturn(Optional.of(value));
         final Jdl jdl = new Jdl();
         given(jdlRepository.findOneByJdlMetadataId(id)).willReturn(Optional.of(jdl));
@@ -219,8 +231,12 @@ class JdlMetadataServiceTest {
     @Test
     void shouldNotDeleteEmptyJdl() {
         String id = UUID.randomUUID().toString();
+        final User user = new User();
+        user.setLogin("user");
+        given(userRepository.findOneByLogin(nullable(String.class))).willReturn(Optional.of(user));
         final JdlMetadata value = new JdlMetadata();
         value.setIsPublic(true);
+        value.setUser(user);
         given(jdlMetadataRepository.findById(id)).willReturn(Optional.of(value));
 
         Throwable thrown = catchThrowable(() -> jdlMetadataService.delete(id));

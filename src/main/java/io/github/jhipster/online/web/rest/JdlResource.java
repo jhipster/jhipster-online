@@ -38,6 +38,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.web.bind.annotation.*;
 
@@ -123,6 +124,8 @@ public class JdlResource {
                 throw new IllegalArgumentException("jdlMetaData object for jdlId=" + jdlId + " is empty");
             }
             jdlMetadataService.updateJdlContent(jdlMetadata.get(), vm.getContent());
+        } catch (AccessDeniedException e) {
+            return new ResponseEntity<>(HttpStatus.FORBIDDEN);
         } catch (Exception e) {
             log.info("Could not update the JDL file", e);
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -139,6 +142,8 @@ public class JdlResource {
         jdlId = SanitizeInputs.sanitizeInput(jdlId);
         try {
             this.jdlMetadataService.delete(jdlId);
+        } catch (AccessDeniedException e) {
+            return new ResponseEntity<>(HttpStatus.FORBIDDEN);
         } catch (Exception e) {
             log.info("Could not delete the JDL file", e);
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
