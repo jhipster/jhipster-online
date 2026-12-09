@@ -61,6 +61,20 @@ jobs:
       - name: Run Prettier Check
         run: yarn run prettier:check
 
+      - name: Check pom.xml and package.json versions match
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, xml.etree.ElementTree as ET
+
+          pkg_version = json.loads(pathlib.Path("package.json").read_text())["version"]
+          pom_root = ET.fromstring(pathlib.Path("pom.xml").read_text())
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          pom_version = pom_root.findtext("m:version", namespaces=ns)
+          if pkg_version != pom_version:
+              raise SystemExit(f"Version mismatch: pom.xml={pom_version} != package.json={pkg_version}")
+          print(f"Verified matching project version: {pom_version}")
+          PY
+
       - name: Run backend test
         run: |
           chmod +x mvnw

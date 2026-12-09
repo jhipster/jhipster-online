@@ -32,6 +32,39 @@ jobs:
         with:
           submodules: 'true'
 
+      # Ensure pom.xml and package.json always match the published release tag
+      - name: Sync project version with release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag '${RELEASE_TAG}'. Expected semver tag starting with 'v' (e.g. v2.45.2)."
+            exit 1
+          fi
+          RELEASE_VERSION="${RELEASE_TAG#v}"
+          python3 - "$RELEASE_VERSION" <<'PY'
+          import json, pathlib, re, sys
+
+          version = sys.argv[1]
+          pkg_path = pathlib.Path("package.json")
+          pkg = json.loads(pkg_path.read_text())
+          pkg["version"] = version
+          pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
+
+          pom_path = pathlib.Path("pom.xml")
+          pom = pom_path.read_text()
+          updated_pom, count = re.subn(
+              r"(<artifactId>jhonline</artifactId>\s*<version>)[^<]+(</version>)",
+              rf"\g<1>{version}\g<2>",
+              pom,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Failed to update version in pom.xml")
+          pom_path.write_text(updated_pom)
+          print(f"Synced pom.xml and package.json to {version}")
+          PY
+
       # Substitutes the variables/secrets
       - uses: microsoft/variable-substitution@v1
         with:
@@ -75,4 +108,6 @@ jobs:
 
       # Deploy to App Engine Flexible
       - name: Deploy
-        run: VERSION_TAG=${GITHUB_REF:10} && gcloud app deploy --image-url us-central1-docker.pkg.dev/jhipster-online/jhipster-online/jhipster-online:${GITHUB_SHA} --version ${VERSION_TAG//./-}
+        env:
+          VERSION_TAG: ${{ github.event.release.tag_name }}
+        run: gcloud app deploy --image-url us-central1-docker.pkg.dev/jhipster-online/jhipster-online/jhipster-online:${GITHUB_SHA} --version "${VERSION_TAG//./-}"
