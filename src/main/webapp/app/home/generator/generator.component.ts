@@ -191,8 +191,11 @@ export class GeneratorComponent implements OnInit {
     this.checkModelBeforeSubmit();
     this.generatorService.download(this.model).subscribe(
       (data: any) => this.downloadFile(data.body),
-      // eslint-disable-next-line no-console
-      (error: any) => console.log(error),
+      (error: any) => {
+        // eslint-disable-next-line no-console
+        console.log(error);
+        this.submitted = false;
+      },
       () => {
         // eslint-disable-next-line no-console
         console.log('Application downloaded');

@@ -33,7 +33,10 @@ import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
+import tech.jhipster.config.JHipsterConstants;
 
 /**
  * Short-lived download links for applications generated through MCP. A link names the task and carries an
@@ -54,22 +57,36 @@ public class DownloadLinkService {
     private final Clock clock;
 
     @Autowired
-    public DownloadLinkService(ApplicationProperties applicationProperties) {
-        this(applicationProperties, Clock.systemUTC());
+    public DownloadLinkService(ApplicationProperties applicationProperties, Environment environment) {
+        this(applicationProperties, environment, Clock.systemUTC());
     }
 
-    DownloadLinkService(ApplicationProperties applicationProperties, Clock clock) {
+    DownloadLinkService(ApplicationProperties applicationProperties, Environment environment, Clock clock) {
         this.applicationProperties = applicationProperties;
         this.clock = clock;
-        String configured = applicationProperties.getMcp().getDownloadKey();
-        if (configured == null || configured.isBlank()) {
-            log.warn("application.mcp.download-key is not set: download links are signed with a per-process key");
-            byte[] random = new byte[32];
-            new SecureRandom().nextBytes(random);
-            this.key = random;
-        } else {
-            this.key = configured.getBytes(StandardCharsets.UTF_8);
+        this.key = key(applicationProperties.getMcp(), environment);
+    }
+
+    /**
+     * The HMAC key of download links. In production, with generation on, it must be configured: a key made at
+     * startup would break every link on restart and on any other instance, so the application refuses to start
+     * without one. With generation off no link is ever made, and a per-process key is enough.
+     */
+    static byte[] key(ApplicationProperties.Mcp properties, Environment environment) {
+        String configured = properties.getDownloadKey();
+        if (configured != null && !configured.isBlank()) {
+            return configured.getBytes(StandardCharsets.UTF_8);
         }
+        if (properties.isGenerationEnabled() && environment.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_PRODUCTION))) {
+            throw new IllegalStateException(
+                "application.mcp.download-key (environment variable MCP_DOWNLOAD_KEY) must be set in production when " +
+                    "MCP generation is enabled: a secret, the same on every instance. Generate one with: openssl rand -base64 32"
+            );
+        }
+        log.warn("application.mcp.download-key is not set: download links are signed with a per-process key");
+        byte[] random = new byte[32];
+        new SecureRandom().nextBytes(random);
+        return random;
     }
 
     public record Link(String url, Instant expiresAt) {}

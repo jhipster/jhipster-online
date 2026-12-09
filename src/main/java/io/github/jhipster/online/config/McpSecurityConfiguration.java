@@ -45,6 +45,7 @@ import io.github.jhipster.online.web.filter.RateLimitFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,6 +58,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -121,6 +124,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import tech.jhipster.config.JHipsterConstants;
 
 /**
  * Security of the MCP endpoint: an OAuth 2.1 authorization server (Spring Authorization Server), the login and
@@ -143,7 +147,20 @@ public class McpSecurityConfiguration {
 
     private static final String PROTECTED_RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
 
-    private static final Set<String> RATE_LIMITED_PATHS = Set.of("/oauth2/authorize", "/oauth2/token", "/oauth2/register", LOGIN_PAGE);
+    /**
+     * Authorization server endpoints limited per client address. Revocation and introspection are here too: they look
+     * up the client, and a client ID metadata document is fetched (and its client stored) on the first lookup.
+     */
+    private static final Set<String> RATE_LIMITED_PATHS = Set.of(
+        "/oauth2/authorize",
+        "/oauth2/token",
+        "/oauth2/register",
+        "/oauth2/revoke",
+        "/oauth2/introspect"
+    );
+
+    /** Pages of the sign-in chain limited per client address. The consent page looks up the client like the endpoints above. */
+    private static final Set<String> RATE_LIMITED_PAGES = Set.of(LOGIN_PAGE, CONSENT_PAGE);
 
     private static final String PAGE_CONTENT_SECURITY_POLICY =
         "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
@@ -155,11 +172,27 @@ public class McpSecurityConfiguration {
     }
 
     @Bean
-    public RSAKey mcpSigningKey() {
+    public RSAKey mcpSigningKey(Environment environment) {
+        return signingKey(properties, environment);
+    }
+
+    /**
+     * The key that signs MCP access tokens. In production it must be configured: a key made at startup would sign
+     * out every MCP client at each restart and differ from one instance to the next, so the application refuses to
+     * start without one.
+     */
+    static RSAKey signingKey(ApplicationProperties.Mcp properties, Environment environment) {
         if (StringUtils.isBlank(properties.getSigningKey())) {
+            if (environment.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_PRODUCTION))) {
+                throw new IllegalStateException(
+                    "application.mcp.signing-key (environment variable MCP_SIGNING_KEY) must be set in production: " +
+                        "a PKCS#8 PEM RSA private key, the same on every instance. " +
+                        "Generate one with: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072"
+                );
+            }
             LOG.warn(
                 "application.mcp.signing-key is not set: generating a key, so MCP access tokens stop working on restart " +
-                    "and are not shared between instances. Set it in production."
+                    "and are not shared between instances. It is required in production."
             );
             return McpSigningKeys.generate();
         }
@@ -172,8 +205,33 @@ public class McpSecurityConfiguration {
     }
 
     @Bean
-    public AuthorizationServerSettings authorizationServerSettings() {
-        return AuthorizationServerSettings.builder().issuer(properties.getIssuer()).build();
+    public AuthorizationServerSettings authorizationServerSettings(Environment environment) {
+        return AuthorizationServerSettings.builder().issuer(issuer(properties, environment)).build();
+    }
+
+    /** The placeholder of {@code jhipster.mail.base-url} in application-prod.yml, which the issuer falls back to. */
+    static final String BASE_URL_PLACEHOLDER = "my-server-url-to-change";
+
+    /**
+     * The public URL of this server: the OAuth issuer, and {@code <issuer>/mcp} is the MCP resource. Tokens carry it and
+     * clients check it, so in production it must be this server's real URL: the application refuses to start when it
+     * is still the placeholder of {@code jhipster.mail.base-url}, or not an absolute http(s) URL.
+     */
+    static String issuer(ApplicationProperties.Mcp properties, Environment environment) {
+        String issuer = properties.getIssuer();
+        if (environment.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_PRODUCTION))) {
+            URI uri = issuer == null ? null : URI.create(issuer);
+            boolean absolute = uri != null && uri.getHost() != null && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()));
+            if (!absolute || issuer.contains(BASE_URL_PLACEHOLDER)) {
+                throw new IllegalStateException(
+                    "application.mcp.issuer (environment variable MCP_ISSUER) must be set in production to the public URL " +
+                        "of this server, such as https://start.jhipster.tech: it is \"" +
+                        issuer +
+                        "\". When MCP_ISSUER is not set, it falls back to jhipster.mail.base-url."
+                );
+            }
+        }
+        return issuer;
     }
 
     @Bean
@@ -409,7 +467,7 @@ public class McpSecurityConfiguration {
                     .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
                     .frameOptions(frameOptions -> frameOptions.deny())
             )
-            .addFilterBefore(RateLimitFilter.perAddress(rateLimitService, Set.of(LOGIN_PAGE)), SecurityContextHolderFilter.class);
+            .addFilterBefore(RateLimitFilter.perAddress(rateLimitService, RATE_LIMITED_PAGES), SecurityContextHolderFilter.class);
         return http.build();
     }
 
@@ -486,7 +544,13 @@ public class McpSecurityConfiguration {
                 return;
             }
             java.util.Set<String> used = new java.util.HashSet<>();
-            registry.all().forEach(tool -> used.addAll(tool.requiredScopes(java.util.Map.of())));
+            registry.all().forEach(tool -> {
+                try {
+                    used.addAll(tool.requiredScopes(java.util.Map.of()));
+                } catch (IllegalArgumentException e) {
+                    used.addAll(tool.requiredScopes());
+                }
+            });
             String scopes = McpScopes.ALL.stream().filter(used::contains).collect(java.util.stream.Collectors.joining(" "));
             if (!scopes.isEmpty()) {
                 response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge + ", scope=\"" + scopes + "\"");

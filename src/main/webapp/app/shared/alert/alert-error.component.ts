@@ -53,6 +53,9 @@ export class AlertErrorComponent implements OnDestroy {
     this.caseMap.set(404, (context: AlertErrorComponent, httpErrorResponse: HttpErrorResponse) => {
       context.addErrorAlert('Not found');
     });
+    this.caseMap.set(503, (context: AlertErrorComponent, httpErrorResponse: HttpErrorResponse) => {
+      context.addErrorAlert('The generator is busy, please retry in a moment');
+    });
     /* eslint-enable */
     this.caseMap.set(400, (context: AlertErrorComponent, httpErrorResponse: HttpErrorResponse) => {
       const arr = httpErrorResponse.headers.keys();

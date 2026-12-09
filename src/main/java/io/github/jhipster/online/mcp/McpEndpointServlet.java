@@ -208,10 +208,15 @@ public class McpEndpointServlet extends HttpServlet {
         Set<String> granted = McpAccessDeniedHandler.grantedScopes();
         Map<String, Object> arguments = arguments(message.path("params").path("arguments"));
         // The challenge names every scope the call needs, not only the missing ones.
-        return toolRegistry
-            .find(name)
-            .filter(tool -> !McpToolRegistry.missingScopes(tool, arguments, granted).isEmpty())
-            .map(tool -> tool.requiredScopes(arguments));
+        try {
+            return toolRegistry
+                .find(name)
+                .filter(tool -> !McpToolRegistry.missingScopes(tool, arguments, granted).isEmpty())
+                .map(tool -> tool.requiredScopes(arguments));
+        } catch (IllegalArgumentException e) {
+            // Arguments the scopes cannot be computed from: no challenge, the tool call itself is refused
+            return Optional.empty();
+        }
     }
 
     private Map<String, Object> arguments(JsonNode node) {

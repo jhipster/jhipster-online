@@ -738,7 +738,10 @@ public class McpReadTools implements McpToolProvider {
         return applicationProperties.getMcp().getIssuer() + "/jdl-studio/#!/view/" + id;
     }
 
-    /** The generator version of the Docker image Online runs; the served skills state the same version. */
+    /**
+     * The generator version of the Docker image Online runs; the served skills state the same version.
+     * {@code GeneratorVersionConsistencyTest} checks it against the Dockerfile and the skills.
+     */
     static String generatorVersion() {
         return "9.5.0";
     }

@@ -89,7 +89,7 @@ class GeneratorServiceTest {
             return null;
         })
             .when(jHipsterService)
-            .generateApplication(applicationId, new File(cwd));
+            .generateApplication(applicationId, new File(cwd), GeneratorService.DOWNLOAD_QUEUE_WAIT_SECONDS);
 
         final byte[] result = generatorService.generateZippedApplication(applicationId, applicationConfiguration);
 
@@ -106,7 +106,9 @@ class GeneratorServiceTest {
     @Test
     void generateZippedApplicationEndsItsTaskWhenGenerationFails() throws IOException {
         final String cwd = buildCwdPath();
-        doThrow(new IOException("generator failed")).when(jHipsterService).generateApplication(applicationId, new File(cwd));
+        doThrow(new IOException("generator failed"))
+            .when(jHipsterService)
+            .generateApplication(applicationId, new File(cwd), GeneratorService.DOWNLOAD_QUEUE_WAIT_SECONDS);
 
         assertThatThrownBy(() -> generatorService.generateZippedApplication(applicationId, applicationConfiguration)).isInstanceOf(
             IOException.class
@@ -132,7 +134,9 @@ class GeneratorServiceTest {
     @Test
     void generateZippedApplicationKeepsItsErrorWhenItsTaskCannotBeEnded() throws IOException {
         final String cwd = buildCwdPath();
-        doThrow(new IOException("generator failed")).when(jHipsterService).generateApplication(applicationId, new File(cwd));
+        doThrow(new IOException("generator failed"))
+            .when(jHipsterService)
+            .generateApplication(applicationId, new File(cwd), GeneratorService.DOWNLOAD_QUEUE_WAIT_SECONDS);
         doThrow(new IllegalStateException("database down")).when(logsService).addLog(applicationId, LogsService.GENERATION_FAILED);
 
         assertThatThrownBy(() -> generatorService.generateZippedApplication(applicationId, applicationConfiguration)).hasMessage(
@@ -157,7 +161,7 @@ class GeneratorServiceTest {
         generatorService.generateGitApplication(user, applicationId, applicationConfiguration, "gh-org", "repo", GitProvider.GITHUB);
 
         verify(logsService).addLog(applicationId, "Creating `.yo-rc.json` file");
-        verify(jHipsterService).generateApplication(applicationId, workingDir);
+        verify(jHipsterService).generateApplication(applicationId, workingDir, Long.MAX_VALUE);
         assertThat(new File(cwd + FILE_SEPARATOR + ".yo-rc.json"))
             .isFile()
             .hasContent(applicationConfiguration);

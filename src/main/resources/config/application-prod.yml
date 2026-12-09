@@ -85,6 +85,8 @@ server:
   # Tomcat's RemoteIpValve reads X-Forwarded-For from the right and stops at the first address that is not a trusted
   # proxy, so a client cannot choose its own address (the rate limits are keyed on it). Private addresses are trusted
   # by default; add the public addresses of your load balancer to TRUSTED_PROXIES (a regular expression).
+  # The valve also applies X-Forwarded-Proto, -Host and -Port, but not X-Forwarded-Prefix. See "Behind a reverse proxy"
+  # in the README.
   forward-headers-strategy: native
   tomcat:
     remoteip:
@@ -145,14 +147,19 @@ application:
     node-cmd: node
     timeout: 120
   mcp:
-    # Public URL of this server: the OAuth issuer, and the MCP resource is <issuer>/mcp
+    # Public URL of this server: the OAuth issuer, and the MCP resource is <issuer>/mcp. Required: in the prod profile
+    # the application does not start while it is still the jhipster.mail.base-url placeholder.
     issuer: ${MCP_ISSUER:${jhipster.mail.base-url}}
     # PKCS#8 PEM RSA private key (2048 bits or more) that signs MCP access tokens; the same on every instance.
+    # Required: in the prod profile the application does not start without it. Set the MCP_SIGNING_KEY environment
+    # variable (the whole PEM, line breaks included) and keep it out of Git. See "MCP signing key" in the README.
     # Generate one with: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072
     signing-key: ${MCP_SIGNING_KEY:}
     # create_app, apply_jdl_to_repo and add_ci_cd: keep off until generation runs in a worker without network egress
     generation-enabled: ${MCP_GENERATION_ENABLED:false}
-    # HMAC key of the 10-minute download links of generated applications; the same on every instance
+    # HMAC key of the 10-minute download links of generated applications; the same on every instance.
+    # Required once generation-enabled is true: the prod profile then does not start without it. Set the
+    # MCP_DOWNLOAD_KEY environment variable and keep it out of Git. Generate one with: openssl rand -base64 32
     download-key: ${MCP_DOWNLOAD_KEY:}
     # Extra browser origins allowed to call /mcp, comma separated (the issuer's origin is always allowed).
     # Requests without an Origin header (desktop and server-side clients) are not affected.

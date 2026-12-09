@@ -298,7 +298,7 @@ class McpEndpointIT {
             assertThat(segments[segments.length - 1]).isEqualTo("SKILL.md");
             assertThat(skill.path("frontmatter").path("name").asString()).isEqualTo(segments[segments.length - 2]);
             assertThat(skill.path("frontmatter").has("allowed-tools")).isFalse();
-            assertThat(skill.path("frontmatter").path("metadata").path("generator").asString()).isEqualTo("9.5.0");
+            assertThat(skill.path("frontmatter").path("metadata").path("generator").asString()).isEqualTo(McpReadTools.generatorVersion());
             boolean hasSkillMd = false;
             for (JsonNode file : skill.path("resources")) {
                 String fileUri = file.path("uri").asString();

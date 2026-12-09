@@ -217,4 +217,35 @@ class GenerationTaskServiceIT {
         assertThat(repository.findById(oldId)).isEmpty();
         assertThat(repository.findById(recentId)).isPresent();
     }
+
+    @Test
+    void websiteIdsLongerThanAUuidKeepTheirLogs() {
+        // JdlResource builds its id from the JDL name and System.nanoTime(), CiCdResource from "ci-" and System.nanoTime()
+        String applyJdlId = "jhipster-sample-application-" + System.nanoTime();
+        String ciCdId = "ci-" + System.nanoTime();
+        assertThat(applyJdlId.length()).isGreaterThan(36);
+
+        logsService.addLog(applyJdlId, "JDL Model is going to be applied to org/project");
+        logsService.addLog(ciCdId, "Running `jhipster ci-cd`");
+
+        assertThat(logsService.getLogs(applyJdlId)).isEqualTo("JDL Model is going to be applied to org/project\n");
+        assertThat(logsService.getLogs(ciCdId)).isEqualTo("Running `jhipster ci-cd`\n");
+    }
+
+    @Test
+    void taskLeftRunningStopsCountingAndIsFailed() {
+        // A task left running by a restart or a crash must not hold the user's quota
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        service.markRunning(id);
+        GenerationTask task = repository.findById(id).orElseThrow();
+        task.setCreatedDate(Instant.now().minus(GenerationTaskService.STALE_AFTER).minus(1, ChronoUnit.HOURS));
+        repository.saveAndFlush(task);
+
+        assertThat(service.countActiveTasks("alice")).isZero();
+
+        service.failStaleTasks();
+
+        assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.FAILED);
+    }
 }

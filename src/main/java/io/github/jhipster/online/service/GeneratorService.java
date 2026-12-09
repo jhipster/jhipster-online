@@ -47,6 +47,12 @@ public class GeneratorService {
 
     public static final String FILE_SEPARATOR = System.getProperty("file.separator");
 
+    /**
+     * How long a zip download waits for a free generator. It answers in the same request, with no progress shown, so
+     * it gets a short wait instead of the queue timeout: when the queue is still full, the caller gets a 503.
+     */
+    public static final long DOWNLOAD_QUEUE_WAIT_SECONDS = 20;
+
     private final Logger log = LoggerFactory.getLogger(GeneratorService.class);
 
     private final ApplicationProperties applicationProperties;
@@ -80,7 +86,7 @@ public class GeneratorService {
         File zip = new File(workingDir + ".zip");
         boolean succeeded = false;
         try {
-            generateApplication(applicationId, applicationConfiguration);
+            generateApplication(applicationId, applicationConfiguration, DOWNLOAD_QUEUE_WAIT_SECONDS);
             ZipUtil.pack(workingDir, zip);
             byte[] content = FileUtils.readFileToByteArray(zip);
             succeeded = true;
@@ -107,7 +113,7 @@ public class GeneratorService {
         String repositoryName,
         GitProvider gitProvider
     ) throws IOException, GitAPIException, URISyntaxException {
-        File workingDir = generateApplication(applicationId, applicationConfiguration);
+        File workingDir = generateApplication(applicationId, applicationConfiguration, Long.MAX_VALUE);
         this.logsService.addLog(applicationId, "Pushing the application to the Git remote repository");
         this.gitService.pushNewApplicationToGit(user, workingDir, githubOrganization, repositoryName, gitProvider);
         this.logsService.addLog(applicationId, "Application successfully pushed!");
@@ -120,12 +126,12 @@ public class GeneratorService {
         return new File(String.join(FILE_SEPARATOR, tempDir, JHIPSTER, APPLICATIONS, applicationId));
     }
 
-    private File generateApplication(String applicationId, String applicationConfiguration) throws IOException {
+    private File generateApplication(String applicationId, String applicationConfiguration, long queueWaitSeconds) throws IOException {
         final File workingDir = workingDir(applicationId);
         FileUtils.forceMkdir(workingDir);
         this.generateYoRc(applicationId, workingDir, applicationConfiguration);
         log.info(".yo-rc.json created");
-        this.jHipsterService.generateApplication(applicationId, workingDir);
+        this.jHipsterService.generateApplication(applicationId, workingDir, queueWaitSeconds);
         log.info("Application generated");
         return workingDir;
     }

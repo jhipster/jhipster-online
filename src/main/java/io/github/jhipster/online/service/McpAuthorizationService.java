@@ -55,6 +55,18 @@ public class McpAuthorizationService {
     /** How Spring Authorization Server marks a revoked token in its stored metadata. */
     private static final String INVALIDATED = "%\"metadata.token.invalidated\":true%";
 
+    /**
+     * An authorization {@code a} that holds a token or a sign-in code that still works: not revoked (at the revocation
+     * endpoint, or after a refresh token replay), not expired. Takes three pairs of parameters: now, {@link #INVALIDATED}.
+     */
+    private static final String LIVE_AUTHORIZATION =
+        "((a.refresh_token_value is not null and a.refresh_token_expires_at > ? and " +
+        "(a.refresh_token_metadata is null or a.refresh_token_metadata not like ?)) or " +
+        "(a.access_token_value is not null and a.access_token_expires_at > ? and " +
+        "(a.access_token_metadata is null or a.access_token_metadata not like ?)) or " +
+        "(a.authorization_code_value is not null and a.authorization_code_expires_at > ? and " +
+        "(a.authorization_code_metadata is null or a.authorization_code_metadata not like ?)))";
+
     /** The clients this user allowed, with the scopes they hold and when they last got a token. */
     @Transactional(readOnly = true)
     public List<McpClientAuthorization> findForUser(String login) {
@@ -67,14 +79,9 @@ public class McpAuthorizationService {
                 "where a.registered_client_id = c.registered_client_id and a.principal_name = c.principal_name) as last_used " +
                 "from oauth2_authorization_consent c join oauth2_registered_client rc on rc.id = c.registered_client_id " +
                 "where c.principal_name = ? and exists (select 1 from oauth2_authorization a " +
-                "where a.registered_client_id = c.registered_client_id and a.principal_name = c.principal_name and (" +
-                "(a.refresh_token_value is not null and a.refresh_token_expires_at > ? and " +
-                "(a.refresh_token_metadata is null or a.refresh_token_metadata not like ?)) or " +
-                "(a.access_token_value is not null and a.access_token_expires_at > ? and " +
-                "(a.access_token_metadata is null or a.access_token_metadata not like ?)) or " +
-                "(a.authorization_code_value is not null and a.authorization_code_expires_at > ? and " +
-                "(a.authorization_code_metadata is null or a.authorization_code_metadata not like ?)))) " +
-                "order by rc.client_name",
+                "where a.registered_client_id = c.registered_client_id and a.principal_name = c.principal_name and " +
+                LIVE_AUTHORIZATION +
+                ") order by rc.client_name",
             (rs, rowNum) -> {
                 Timestamp lastUsed = rs.getTimestamp("last_used");
                 return new McpClientAuthorization(
@@ -144,8 +151,9 @@ public class McpAuthorizationService {
     }
 
     /**
-     * Removes authorizations whose tokens all expired more than a day ago, and clients that no user allowed and that
-     * were registered (or last fetched) more than {@value #UNUSED_CLIENT_RETENTION_DAYS} days ago.
+     * Removes authorizations whose tokens all expired more than a day ago, consents whose client holds no token or code
+     * that still works (the ones the account page no longer lists), and clients that no user allowed and that were
+     * registered (or last fetched) more than {@value #UNUSED_CLIENT_RETENTION_DAYS} days ago.
      */
     @Scheduled(cron = "0 15 * * * ?")
     @Transactional
@@ -157,14 +165,36 @@ public class McpAuthorizationService {
                 "coalesce(refresh_token_expires_at, access_token_expires_at, authorization_code_expires_at) < ?",
             Timestamp.from(now.minus(1, ChronoUnit.DAYS))
         );
+        // A consent is the grant: while it covers the requested scopes, Spring Authorization Server skips the consent
+        // page. Once its client holds nothing that works, the account page no longer lists it, so the consent goes too,
+        // and the next authorization asks the user again.
+        Timestamp nowTimestamp = Timestamp.from(now);
+        int consents = jdbcTemplate.update(
+            "delete from oauth2_authorization_consent where not exists (select 1 from oauth2_authorization a " +
+                "where a.registered_client_id = oauth2_authorization_consent.registered_client_id " +
+                "and a.principal_name = oauth2_authorization_consent.principal_name and " +
+                LIVE_AUTHORIZATION +
+                ")",
+            nowTimestamp,
+            INVALIDATED,
+            nowTimestamp,
+            INVALIDATED,
+            nowTimestamp,
+            INVALIDATED
+        );
         int clients = jdbcTemplate.update(
             "delete from oauth2_registered_client where client_id_issued_at < ? " +
                 "and id not in (select registered_client_id from oauth2_authorization_consent) " +
                 "and id not in (select registered_client_id from oauth2_authorization)",
             Timestamp.from(now.minus(UNUSED_CLIENT_RETENTION_DAYS, ChronoUnit.DAYS))
         );
-        if (authorizations + clients > 0) {
-            LOG.debug("Removed {} expired MCP authorizations and {} unused MCP clients", authorizations, clients);
+        if (authorizations + consents + clients > 0) {
+            LOG.debug(
+                "Removed {} expired MCP authorizations, {} consents with nothing left that works and {} unused MCP clients",
+                authorizations,
+                consents,
+                clients
+            );
         }
     }
 

@@ -78,9 +78,6 @@ class JdlResourceProbeIT {
                     .content("{\"name\":" + (name == null ? "null" : "\"" + name + "\"") + ",\"content\":\"" + content + "\"}")
             )
             .andReturn();
-        System.out.println(
-            "PROBE rest create " + name + " -> " + result.getResponse().getStatus() + " " + result.getResponse().getContentAsString()
-        );
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
         return JsonMapper.builder().build().readTree(result.getResponse().getContentAsString()).get("id").asString();
     }

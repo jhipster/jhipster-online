@@ -10,7 +10,7 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
-/** Reviewer probes for the client ID metadata document fetcher. */
+/** Attempts to make the client ID metadata document fetcher reach a private address or hang. */
 class ClientMetadataDocumentFetcherProbeTest {
 
     /** A server that answers headers at once, then trickles the body: the fetch must still end near the timeout. */
@@ -46,7 +46,6 @@ class ClientMetadataDocumentFetcherProbeTest {
                 // expected
             }
             long seconds = Duration.ofNanos(System.nanoTime() - start).toSeconds();
-            System.out.println("PROBE fetch with a trickled body took " + seconds + " s (timeout 1 s)");
             assertThat(seconds).isLessThan(3);
         } finally {
             server.stop(0);
@@ -71,7 +70,9 @@ class ClientMetadataDocumentFetcherProbeTest {
         };
         for (String a : notPublic) {
             InetAddress address = InetAddress.getByName(a);
-            System.out.println("PROBE isPublic(" + a + " -> " + address + ") = " + ClientMetadataDocumentFetcher.isPublic(address));
+            assertThat(ClientMetadataDocumentFetcher.isPublic(address))
+                .as(a + " -> " + address)
+                .isFalse();
         }
     }
 }

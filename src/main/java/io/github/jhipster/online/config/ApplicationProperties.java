@@ -555,7 +555,7 @@ public class ApplicationProperties {
 
             private int tasksPerDay = 30;
 
-            /** Requests to the authorization endpoints (login, authorize, token, register) per IP and minute. */
+            /** Requests to the authorization endpoints (sign-in, consent, authorize, token, register, revoke, introspect) per IP and minute. */
             private int authorizationRequestsPerMinute = 30;
 
             public boolean isEnabled() {
