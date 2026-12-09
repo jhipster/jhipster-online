@@ -138,13 +138,23 @@ public class JHipsterService {
     }
 
     public void generateApplication(String generationId, File workingDir) throws IOException {
+        this.generateApplication(generationId, workingDir, Long.MAX_VALUE);
+    }
+
+    /**
+     * Generates the application, waiting at most {@code queueWaitSeconds} for a free generator (and never more than
+     * the queue timeout).
+     *
+     * @throws GeneratorQueue.GeneratorBusyException when no generator is free in time.
+     */
+    public void generateApplication(String generationId, File workingDir, long queueWaitSeconds) throws IOException {
         this.logsService.addLog(generationId, "Running JHipster");
-        this.runJHipster(generationId, workingDir, DEFAULT_OPTIONS);
+        this.runJHipster(generationId, workingDir, queueWaitSeconds, DEFAULT_OPTIONS);
     }
 
     public void runImportJdl(String generationId, File workingDir, String jdlFileName) throws IOException {
         this.logsService.addLog(generationId, "Running `jhipster import-jdl`");
-        this.runJHipster(generationId, workingDir, DEFAULT_OPTIONS, "import-jdl", jdlFileName + ".jh");
+        this.runJHipster(generationId, workingDir, Long.MAX_VALUE, DEFAULT_OPTIONS, "import-jdl", jdlFileName + ".jh");
     }
 
     public void addCiCd(String generationId, File workingDir, CiCdTool ciCdTool) throws IOException {
@@ -158,13 +168,14 @@ public class JHipsterService {
         List<String> options = DEFAULT_OPTIONS.stream()
             .filter(option -> !SKIP_GIT.equals(option))
             .collect(Collectors.toList());
-        this.runJHipster(generationId, workingDir, options, "ci-cd", ciCdTool.command(), "--defaults");
+        this.runJHipster(generationId, workingDir, Long.MAX_VALUE, options, "ci-cd", ciCdTool.command(), "--defaults");
     }
 
     /**
      * Runs a generator-jhipster command under {@code node --permission}: {@code jhipster <args> <options>}.
      */
-    private void runJHipster(String generationId, File workingDir, List<String> options, String... args) throws IOException {
+    private void runJHipster(String generationId, File workingDir, long queueWaitSeconds, List<String> options, String... args)
+        throws IOException {
         Path temporaryDir = temporaryDirectory(workingDir);
         try {
             List<String> command = jhipsterCommand(workingDir);
@@ -174,8 +185,9 @@ public class JHipsterService {
                 Collectors.toMap(variable -> variable, variable -> temporaryDir.toString())
             );
             try (
-                GeneratorQueue.Permit permit = generatorQueue.acquire(ahead ->
-                    this.logsService.addLog(generationId, "Waiting for a free generator (" + ahead + " in the queue)")
+                GeneratorQueue.Permit permit = generatorQueue.acquire(
+                    ahead -> this.logsService.addLog(generationId, "Waiting for a free generator (" + ahead + " in the queue)"),
+                    queueWaitSeconds
                 )
             ) {
                 this.runProcess(generationId, workingDir, environment, command.toArray(new String[0]));

@@ -42,6 +42,9 @@ public class GeneratorResource {
 
     private final Logger log = LoggerFactory.getLogger(GeneratorResource.class);
 
+    /** When a download found no free generator, how long the browser should wait before it tries again. */
+    static final String RETRY_AFTER_SECONDS = "30";
+
     private final GeneratorService generatorService;
 
     private final GithubService githubService;
@@ -114,6 +117,9 @@ public class GeneratorResource {
         byte[] out;
         try {
             out = this.generatorService.generateZippedApplication(applicationId, applicationConfiguration);
+        } catch (GeneratorQueue.GeneratorBusyException busy) {
+            log.info("No free generator for download {}: {}", applicationId, busy.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS).build();
         } catch (IOException ioe) {
             log.error("Error generating application", ioe);
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);

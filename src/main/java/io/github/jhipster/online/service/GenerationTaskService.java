@@ -147,6 +147,11 @@ public class GenerationTaskService {
     /**
      * Returns the log written since the previous call for this task and moves the read position, or {@code null} when
      * there is nothing new. This is how the website polls a task, as it did with the former log cache.
+     * <p>
+     * Moving the read position is a write: a poll that returns new lines updates the task row (its offset and version),
+     * under the same lock as the flushes. A poll with nothing new changes no column, so Hibernate issues no update. The
+     * website polls every 500 ms while a generation runs, so this adds at most two small updates a second per open
+     * generation.
      */
     public String readNewLogs(String id) {
         String[] text = new String[1];
