@@ -32,7 +32,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Reviewer probe: is the per-user /mcp rate limit applied? */
+/** The per-user /mcp rate limit. */
 @AutoConfigureMockMvc
 @IntegrationTest
 @org.springframework.test.context.TestPropertySource(
@@ -78,7 +78,6 @@ class McpUserRateLimitProbeIT {
                 .getResponse();
             last = response.getStatus();
             retryAfter = response.getHeader("Retry-After");
-            System.out.println("PROBE /mcp request " + i + " -> " + last);
         }
         assertThat(last).isEqualTo(429);
         assertThat(retryAfter).isNotBlank();

@@ -85,6 +85,8 @@ server:
   # Tomcat's RemoteIpValve reads X-Forwarded-For from the right and stops at the first address that is not a trusted
   # proxy, so a client cannot choose its own address (the rate limits are keyed on it). Private addresses are trusted
   # by default; add the public addresses of your load balancer to TRUSTED_PROXIES (a regular expression).
+  # The valve also applies X-Forwarded-Proto, -Host and -Port, but not X-Forwarded-Prefix. See "Behind a reverse proxy"
+  # in the README.
   forward-headers-strategy: native
   tomcat:
     remoteip:
@@ -145,7 +147,8 @@ application:
     node-cmd: node
     timeout: 120
   mcp:
-    # Public URL of this server: the OAuth issuer, and the MCP resource is <issuer>/mcp
+    # Public URL of this server: the OAuth issuer, and the MCP resource is <issuer>/mcp. Required: in the prod profile
+    # the application does not start while it is still the jhipster.mail.base-url placeholder.
     issuer: ${MCP_ISSUER:${jhipster.mail.base-url}}
     # PKCS#8 PEM RSA private key (2048 bits or more) that signs MCP access tokens; the same on every instance.
     # Required: in the prod profile the application does not start without it. Set the MCP_SIGNING_KEY environment

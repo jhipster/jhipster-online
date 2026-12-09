@@ -7,6 +7,8 @@ services:
       - SPRING_PROFILES_ACTIVE=prod,swagger
       # Required by the prod profile: export MCP_SIGNING_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072)"
       - MCP_SIGNING_KEY
+      # Public URL of this server (OAuth issuer of the AI assistants), required by the prod profile
+      - MCP_ISSUER=${MCP_ISSUER:-http://localhost:8080}
       - MANAGEMENT_METRICS_EXPORT_PROMETHEUS_ENABLED=true
       - SPRING_DATASOURCE_URL=jdbc:mysql://jhonline-mysql:3306/jhipster-online?useUnicode=true&characterEncoding=utf8&useSSL=false
       - JHIPSTER_SLEEP=30 # gives time for other services to boot before the application

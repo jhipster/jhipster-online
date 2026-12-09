@@ -45,6 +45,7 @@ import io.github.jhipster.online.web.filter.RateLimitFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -145,7 +146,20 @@ public class McpSecurityConfiguration {
 
     private static final String PROTECTED_RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
 
-    private static final Set<String> RATE_LIMITED_PATHS = Set.of("/oauth2/authorize", "/oauth2/token", "/oauth2/register", LOGIN_PAGE);
+    /**
+     * Authorization server endpoints limited per client address. Revocation and introspection are here too: they look
+     * up the client, and a client ID metadata document is fetched (and its client stored) on the first lookup.
+     */
+    private static final Set<String> RATE_LIMITED_PATHS = Set.of(
+        "/oauth2/authorize",
+        "/oauth2/token",
+        "/oauth2/register",
+        "/oauth2/revoke",
+        "/oauth2/introspect"
+    );
+
+    /** Pages of the sign-in chain limited per client address. The consent page looks up the client like the endpoints above. */
+    private static final Set<String> RATE_LIMITED_PAGES = Set.of(LOGIN_PAGE, CONSENT_PAGE);
 
     private static final String PAGE_CONTENT_SECURITY_POLICY =
         "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
@@ -190,8 +204,33 @@ public class McpSecurityConfiguration {
     }
 
     @Bean
-    public AuthorizationServerSettings authorizationServerSettings() {
-        return AuthorizationServerSettings.builder().issuer(properties.getIssuer()).build();
+    public AuthorizationServerSettings authorizationServerSettings(Environment environment) {
+        return AuthorizationServerSettings.builder().issuer(issuer(properties, environment)).build();
+    }
+
+    /** The placeholder of {@code jhipster.mail.base-url} in application-prod.yml, which the issuer falls back to. */
+    static final String BASE_URL_PLACEHOLDER = "my-server-url-to-change";
+
+    /**
+     * The public URL of this server: the OAuth issuer, and {@code <issuer>/mcp} is the MCP resource. Tokens carry it and
+     * clients check it, so in production it must be this server's real URL: the application refuses to start when it
+     * is still the placeholder of {@code jhipster.mail.base-url}, or not an absolute http(s) URL.
+     */
+    static String issuer(ApplicationProperties.Mcp properties, Environment environment) {
+        String issuer = properties.getIssuer();
+        if (environment.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_PRODUCTION))) {
+            URI uri = issuer == null ? null : URI.create(issuer);
+            boolean absolute = uri != null && uri.getHost() != null && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()));
+            if (!absolute || issuer.contains(BASE_URL_PLACEHOLDER)) {
+                throw new IllegalStateException(
+                    "application.mcp.issuer (environment variable MCP_ISSUER) must be set in production to the public URL " +
+                        "of this server, such as https://start.jhipster.tech: it is \"" +
+                        issuer +
+                        "\". When MCP_ISSUER is not set, it falls back to jhipster.mail.base-url."
+                );
+            }
+        }
+        return issuer;
     }
 
     @Bean
@@ -427,7 +466,7 @@ public class McpSecurityConfiguration {
                     .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
                     .frameOptions(frameOptions -> frameOptions.deny())
             )
-            .addFilterBefore(RateLimitFilter.perAddress(rateLimitService, Set.of(LOGIN_PAGE)), SecurityContextHolderFilter.class);
+            .addFilterBefore(RateLimitFilter.perAddress(rateLimitService, RATE_LIMITED_PAGES), SecurityContextHolderFilter.class);
         return http.build();
     }
 

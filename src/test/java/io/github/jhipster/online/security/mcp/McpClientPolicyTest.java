@@ -47,6 +47,10 @@ class McpClientPolicyTest {
         assertThat(McpClientPolicy.checkRedirectUri("data:text/html,hi")).isNotNull();
         assertThat(McpClientPolicy.checkRedirectUri("https://example.com/cb#fragment")).isNotNull();
         assertThat(McpClientPolicy.checkRedirectUri("/relative")).isNotNull();
+        // User information hides the real host: the browser goes to evil.example
+        assertThat(McpClientPolicy.checkRedirectUri("https://github.com@evil.example/cb")).isNotNull();
+        assertThat(McpClientPolicy.checkRedirectUri("https://user:password@claude.ai/api/mcp/auth_callback")).isNotNull();
+        assertThat(McpClientPolicy.checkRedirectUri("http://claude.ai@127.0.0.1:9999/callback")).isNotNull();
     }
 
     @Test

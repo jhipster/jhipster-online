@@ -33,7 +33,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reviewer probes: attempts to break the MCP authorization server. Each test asserts the secure / specified behavior.
+ * Attempts to break the MCP authorization server. Each test asserts the secure or specified behavior.
  */
 @AutoConfigureMockMvc
 @IntegrationTest
@@ -67,6 +67,7 @@ class McpSecurityProbeIT {
     void missingCodeVerifierIsRefused() throws Exception {
         String clientId = register("jdl:read", "Probe").get("client_id").asString();
         String code = authorizationCode(clientId, "jdl:read", Pkce.create(), login("user", "user"));
+        // A public client authenticates with its code_verifier: without one, the token request has no client
         mockMvc
             .perform(
                 post("/oauth2/token")
@@ -75,14 +76,8 @@ class McpSecurityProbeIT {
                     .param("redirect_uri", REDIRECT_URI)
                     .param("client_id", clientId)
             )
-            .andDo(r ->
-                System.out.println(
-                    "PROBE missing verifier, no Accept -> " +
-                        r.getResponse().getStatus() +
-                        " Location=" +
-                        r.getResponse().getHeader("Location")
-                )
-            );
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("invalid_client"));
         mockMvc
             .perform(
                 post("/oauth2/token")
@@ -92,17 +87,8 @@ class McpSecurityProbeIT {
                     .param("redirect_uri", REDIRECT_URI)
                     .param("client_id", clientId)
             )
-            .andDo(r ->
-                System.out.println(
-                    "PROBE missing verifier, Accept json -> " +
-                        r.getResponse().getStatus() +
-                        " " +
-                        r.getResponse().getContentAsString() +
-                        " " +
-                        r.getResponse().getHeader("WWW-Authenticate")
-                )
-            )
-            .andExpect(status().is4xxClientError());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("invalid_client"));
     }
 
     @Test
@@ -222,12 +208,12 @@ class McpSecurityProbeIT {
         MockHttpSession session = login("user", "user");
         authorizationCode(clientId, "jdl:read", Pkce.create(), session);
 
-        // Second time with the same scope: is the consent page skipped?
+        // Second time with the same scope: the consent covers it, so no consent page
         MvcResult again = mockMvc
             .perform(authorizeRequest(clientId, "jdl:read", Pkce.create()).session(session))
             .andExpect(status().is3xxRedirection())
             .andReturn();
-        System.out.println("PROBE second authorize with same scope -> " + again.getResponse().getRedirectedUrl());
+        assertThat(again.getResponse().getRedirectedUrl()).doesNotContain("/oauth2/consent").contains("code=");
 
         // Ask for more, deny
         String state = consentState(clientId, "jdl:read jdl:write", Pkce.create(), session);
@@ -309,16 +295,13 @@ class McpSecurityProbeIT {
                     .param("client_id", clientId)
             )
             .andReturn();
-        System.out.println(
-            "PROBE refresh after deactivation -> " + refresh.getResponse().getStatus() + " " + refresh.getResponse().getContentAsString()
-        );
         assertThat(refresh.getResponse().getStatus()).isEqualTo(400);
         int access = mockMvc
             .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
             .andReturn()
             .getResponse()
             .getStatus();
-        System.out.println("PROBE access token after deactivation -> " + access);
+        assertThat(access).isEqualTo(401);
     }
 
     @Test
@@ -360,7 +343,7 @@ class McpSecurityProbeIT {
             .andReturn()
             .getResponse()
             .getStatus();
-        System.out.println("PROBE access token after code replay -> " + status);
+        assertThat(status).isEqualTo(401);
     }
 
     @Test
@@ -394,19 +377,8 @@ class McpSecurityProbeIT {
             .andReturn()
             .getResponse()
             .getStatus();
-        System.out.println("PROBE new refresh token after replay of old one -> " + status);
-    }
-
-    @Test
-    void publicClientCannotUseRevocationEndpoint() throws Exception {
-        String clientId = register("jdl:read", "Probe").get("client_id").asString();
-        Tokens tokens = authorize(clientId, "jdl:read", "user", "user");
-        MvcResult result = mockMvc
-            .perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", clientId))
-            .andReturn();
-        System.out.println(
-            "PROBE public client RFC 7009 revoke -> " + result.getResponse().getStatus() + " " + result.getResponse().getContentAsString()
-        );
+        // The replay revoked the whole grant, the rotated refresh token included
+        assertThat(status).isEqualTo(400);
     }
 
     @Test
@@ -445,7 +417,6 @@ class McpSecurityProbeIT {
             )
             .andReturn();
         String location = start.getResponse().getRedirectedUrl();
-        System.out.println("PROBE authorize with bearer -> " + start.getResponse().getStatus() + " " + location);
         if (location != null && location.contains("/oauth2/consent")) {
             UriComponents consent = UriComponentsBuilder.fromUriString(location).build();
             String state = decode(consent.getQueryParams().getFirst("state"));
@@ -461,23 +432,6 @@ class McpSecurityProbeIT {
                 )
                 .andReturn();
             location = approved.getResponse().getRedirectedUrl();
-            System.out.println("PROBE consent with bearer -> " + approved.getResponse().getStatus() + " " + location);
-            if (location != null && location.contains("code=")) {
-                String code = decode(UriComponentsBuilder.fromUriString(location).build().getQueryParams().getFirst("code"));
-                String body = mockMvc
-                    .perform(
-                        post("/oauth2/token")
-                            .param("grant_type", "authorization_code")
-                            .param("code", code)
-                            .param("redirect_uri", REDIRECT_URI)
-                            .param("client_id", clientId)
-                            .param("code_verifier", pkce.verifier())
-                    )
-                    .andReturn()
-                    .getResponse()
-                    .getContentAsString();
-                System.out.println("PROBE token from self-consent -> " + body);
-            }
         }
         assertThat(location == null || !location.contains("code="))
             .as(String.valueOf(location))

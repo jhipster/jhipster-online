@@ -144,6 +144,14 @@ class McpAuthorizationIT {
             .perform(
                 post("/oauth2/register")
                     .contentType(MediaType.APPLICATION_JSON)
+                    .content(registration("https://github.com@evil.example/callback", null))
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_redirect_uri"));
+        mockMvc
+            .perform(
+                post("/oauth2/register")
+                    .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         "{\"client_name\":\"x\",\"redirect_uris\":[\"" + REDIRECT_URI + "\"],\"grant_types\":[\"client_credentials\"]}"
                     )
@@ -359,6 +367,48 @@ class McpAuthorizationIT {
         mockMvc
             .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken))
             .andExpect(jsonPath("$[?(@.clientId == '" + otherClientId + "')]").isEmpty());
+    }
+
+    @Test
+    void consentEndsWithTheLastTokenThatWorks() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        String liveClientId = register("jdl:read").get("client_id").asString();
+        authorize(clientId, "jdl:read");
+        authorize(liveClientId, "jdl:read");
+        String registeredClientId = registeredClientRepository.findByClientId(clientId).getId();
+        String liveRegisteredClientId = registeredClientRepository.findByClientId(liveClientId).getId();
+
+        // Every token of the first client expires: the account page no longer lists it
+        java.sql.Timestamp past = java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60));
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update(
+                "update oauth2_authorization set access_token_expires_at = ?, refresh_token_expires_at = ?, " +
+                    "authorization_code_expires_at = ? where registered_client_id = ?",
+                past,
+                past,
+                past,
+                registeredClientId
+            )
+        );
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken()))
+            .andExpect(jsonPath("$[?(@.clientId == '" + clientId + "')]").isEmpty())
+            .andExpect(jsonPath("$[?(@.clientId == '" + liveClientId + "')]").isNotEmpty());
+
+        // The cleanup removes its consent too, and keeps the consent of the client that still has tokens
+        mcpAuthorizationService.removeExpired();
+        String consents = "select count(*) from oauth2_authorization_consent where registered_client_id = ?";
+        assertThat(jdbcTemplate.queryForObject(consents, Integer.class, registeredClientId)).isZero();
+        assertThat(jdbcTemplate.queryForObject(consents, Integer.class, liveRegisteredClientId)).isEqualTo(1);
+
+        // So the next authorization asks the user again instead of handing out new tokens silently
+        MvcResult result = mockMvc
+            .perform(authorizeRequest(clientId, "jdl:read", Pkce.create()).session(login()))
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+        assertThat(UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl()).build().getPath()).isEqualTo(
+            "/oauth2/consent"
+        );
     }
 
     @Test

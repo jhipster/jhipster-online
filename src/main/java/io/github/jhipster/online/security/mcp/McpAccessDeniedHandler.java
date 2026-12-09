@@ -57,6 +57,8 @@ public class McpAccessDeniedHandler implements AccessDeniedHandler {
                 resourceMetadataUrl
             );
         } else {
+            // Every 403 of the MCP chain is a scope check today, so insufficient_scope is right. A future 403 for
+            // another reason (an account state, an origin) must get its own error here instead of this one.
             challenge = String.format(
                 "Bearer error=\"insufficient_scope\", error_description=\"%s\", resource_metadata=\"%s\"",
                 "The request requires higher privileges than provided by the access token",
