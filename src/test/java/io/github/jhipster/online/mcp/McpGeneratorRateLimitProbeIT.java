@@ -28,9 +28,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -84,17 +82,12 @@ class McpGeneratorRateLimitProbeIT {
         assumeTrue(JHIPSTER_CMD != null && !JHIPSTER_CMD.isBlank(), "JHIPSTER_CMD not set");
         String user = new McpTestTokens(mockMvc).accessToken("user", "jdl:read");
         String admin = new McpTestTokens(mockMvc).accessToken("admin", "jdl:read");
-        List<String> seen = new ArrayList<>();
         // describe app twice: first runs, second is cached and must not consume
-        seen.add(text(call(user, "describe_options", Map.of("config", "prodDatabaseType"))));
-        seen.add(text(call(user, "describe_options", Map.of("config", "buildTool"))));
-        seen.add(text(call(user, "validate_jdl", Map.of("jdl", "entity A { name String }"))));
+        call(user, "describe_options", Map.of("config", "prodDatabaseType"));
+        call(user, "describe_options", Map.of("config", "buildTool"));
+        call(user, "validate_jdl", Map.of("jdl", "entity A { name String }"));
         JsonNode limited = call(user, "validate_jdl", Map.of("jdl", "entity B { name String }"));
-        seen.add(text(limited));
         JsonNode other = call(admin, "validate_jdl", Map.of("jdl", "entity C { name String }"));
-        seen.add("admin: " + text(other));
-        // A too large JDL must not consume a token (checked before)
-        seen.forEach(s -> System.out.println("PROBE ratelimit -> " + s));
         assertThat(limited.path("isError").asBoolean()).isTrue();
         assertThat(text(limited)).contains("Too many generator calls").doesNotContain("Retry after 0 seconds");
         assertThat(limited.path("_meta").path("retryAfterSeconds").asLong()).isPositive();

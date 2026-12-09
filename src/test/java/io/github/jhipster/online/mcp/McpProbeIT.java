@@ -640,11 +640,6 @@ class McpProbeIT {
     @Test
     void skillsConformance() throws Exception {
         JsonNode list = modernResponseBody(token, "skills/list", Map.of(), null);
-        JsonNode resourcesList = modernResponseBody(token, "resources/list", Map.of(), null).path("result");
-        log(
-            "resources/list SKILL.md entries",
-            resourcesList.path("resources").toString().replaceAll("\\{\"uri\":\"skill://[^\"]*/references[^}]*\\},?", "")
-        );
         for (JsonNode skill : list.path("result").path("skills")) {
             for (JsonNode file : skill.path("resources")) {
                 String uri = file.path("uri").asString();
@@ -659,7 +654,7 @@ class McpProbeIT {
                 assertThat(modernRead.path("cacheScope").asString()).as(uri).isEqualTo("public");
             }
         }
-        Map<String, Object> errors = new LinkedHashMap<>();
+        // Not a skill directory, not a skill, or not the exact case: invalid params, never a read outside the catalog
         for (String uri : List.of(
             "skill://jhipster/",
             "skill://",
@@ -669,42 +664,58 @@ class McpProbeIT {
             "skill://jhipster/jdl/references/example.jdl"
         )) {
             JsonNode r = modernResponseBody(token, "resources/directory/read", Map.of("uri", uri), uri);
-            errors.put(
-                "dir " + uri,
-                r.has("error") ? r.path("error").path("code").asInt() : "OK " + r.path("result").path("resources").size()
-            );
+            assertThat(r.path("error").path("code").asInt())
+                .as("resources/directory/read " + uri)
+                .isEqualTo(-32602);
         }
         for (String uri : List.of("skill://jhipster/jdl", "skill://jhipster/jdl/references/example.jdl", "skill://JHIPSTER/jdl/SKILL.md")) {
             JsonNode r = modernResponseBody(token, "skills/get", Map.of("uri", uri), uri);
-            errors.put("get " + uri, r.has("error") ? r.path("error").path("code").asInt() : "OK");
+            assertThat(r.path("error").path("code").asInt())
+                .as("skills/get " + uri)
+                .isEqualTo(-32602);
         }
         JsonNode cursor = modernResponseBody(token, "skills/list", Map.of("cursor", "abc"), null);
-        errors.put("skills/list cursor", cursor.has("error") ? cursor.path("error").path("code").asInt() : "OK");
+        assertThat(cursor.path("error").path("code").asInt()).as("skills/list with an unknown cursor").isEqualTo(-32602);
         JsonNode readDir = modernResponseBody(token, "resources/read", Map.of("uri", "skill://jhipster/jdl"), "skill://jhipster/jdl");
-        errors.put("resources/read dir", readDir.has("error") ? readDir.path("error").path("code").asInt() : "OK");
+        assertThat(readDir.path("error").path("code").asInt()).as("resources/read of a directory").isEqualTo(-32602);
         JsonNode noUri = modernResponseBody(token, "skills/get", Map.of(), null);
-        errors.put("skills/get no uri", noUri.has("error") ? noUri.path("error").toString() : "OK");
-        log("skill errors", errors.toString());
+        assertThat(noUri.path("error").path("code").asInt()).isEqualTo(-32602);
+        assertThat(noUri.path("error").path("message").asString()).isEqualTo("params.uri is required");
+
         JsonNode dirEntries = modernResponseBody(
             token,
             "resources/directory/read",
             Map.of("uri", "skill://jhipster/jdl"),
             "skill://jhipster/jdl"
         );
-        log("dir jdl", dirEntries.toString());
-        JsonNode legacyDir =
-            post(token, LEGACY, request("resources/directory/read", Map.of("uri", "skill://jhipster")), Map.of()).body() == null
-                ? null
-                : JSON.readTree(
-                      post(token, LEGACY, request("resources/directory/read", Map.of("uri", "skill://jhipster")), Map.of()).body()
-                  );
-        log("legacy dir read", String.valueOf(legacyDir));
+        assertThat(dirEntries.path("result").path("resources").findValuesAsString("uri")).containsExactly(
+            "skill://jhipster/jdl/SKILL.md",
+            "skill://jhipster/jdl/references"
+        );
+        // Directory reads and skills/list are extensions of the current revision: the legacy endpoint does not know them
+        JsonNode legacyDir = JSON.readTree(
+            post(token, LEGACY, request("resources/directory/read", Map.of("uri", "skill://jhipster")), Map.of()).body()
+        );
+        assertThat(legacyDir.path("error").path("code").asInt()).isEqualTo(-32601);
         JsonNode legacySkills = JSON.readTree(post(token, LEGACY, request("skills/list", Map.of()), Map.of()).body());
-        log("legacy skills/list", legacySkills.toString().substring(0, Math.min(200, legacySkills.toString().length())));
+        assertThat(legacySkills.path("error").path("code").asInt()).isEqualTo(-32601);
         JsonNode prompts = modernResponseBody(token, "prompts/list", Map.of(), null);
-        log("modern prompts", prompts.path("result").path("prompts").toString());
+        assertThat(prompts.path("result").path("prompts").findValuesAsString("name")).containsExactlyInAnyOrder(
+            "jdl",
+            "online-ci-cd",
+            "online-entities",
+            "online-new-app"
+        );
         JsonNode discover = modernResponseBody(token, "server/discover", Map.of(), null);
-        log("discover", discover.toString());
+        assertThat(
+            discover
+                .path("result")
+                .path("capabilities")
+                .path("extensions")
+                .path("io.modelcontextprotocol/skills")
+                .path("directoryRead")
+                .asBoolean()
+        ).isTrue();
     }
 
     // ---------------- helpers ----------------

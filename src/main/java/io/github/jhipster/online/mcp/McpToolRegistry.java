@@ -74,7 +74,13 @@ public class McpToolRegistry {
         if (caller == null) {
             return McpToolResult.error("This tool needs an authenticated user.");
         }
-        Set<String> missing = missingScopes(tool, arguments, caller.scopes());
+        Set<String> missing;
+        try {
+            missing = missingScopes(tool, arguments, caller.scopes());
+        } catch (IllegalArgumentException e) {
+            // The scopes this call needs are unknown: refuse it
+            return McpToolResult.error(e.getMessage());
+        }
         if (!missing.isEmpty()) {
             // The endpoint answers HTTP 403 before a call gets here; this guards any other path.
             return McpToolResult.error(

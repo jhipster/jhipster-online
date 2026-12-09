@@ -59,8 +59,11 @@ public class GeneratorDescribeService {
 
     private static final int MAX_OUTPUT_CHARS = 1024 * 1024;
 
-    /** At most this many generators are kept, so arbitrary names cannot fill the memory. */
-    private static final int MAX_CACHED = 64;
+    /**
+     * At most this many generators are kept, so arbitrary names cannot fill the memory: with descriptions of up to
+     * {@link #MAX_OUTPUT_CHARS} characters, the cache stays within a few tens of megabytes.
+     */
+    private static final int MAX_CACHED = 16;
 
     /** The fields of a config entry that help an agent; the rest (prompts, derived properties) is left out. */
     private static final List<String> CONFIG_FIELDS = List.of("name", "description", "type", "choices", "default", "cliOption", "scope");

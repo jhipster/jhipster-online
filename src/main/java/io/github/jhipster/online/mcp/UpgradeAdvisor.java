@@ -38,10 +38,17 @@ final class UpgradeAdvisor {
 
     static final String MIGRATE_URL = "https://github.com/jhipster/generator-jhipster-migrate/";
 
-    /** The Node.js and npm versions the target generator's package.json requires. */
+    /** The Node.js and npm versions the target generator's package.json requires ({@code engines}). */
     static final String NODE_ENGINES = "Node.js ^22.18.0 or >=24.11.0, and npm 10 or later";
 
-    private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
+    /**
+     * The generator version whose {@code engines} {@link #NODE_ENGINES} was read from. A test checks that it is the version
+     * of the Docker image, so an image bump fails the build until {@link #NODE_ENGINES} is checked again.
+     */
+    static final String NODE_ENGINES_CHECKED_FOR = "9.5.0";
+
+    /** A plain version, as `jhipster upgrade` needs it: not a range (^9.4.0, ~8.11.0) nor a tag (latest). */
+    private static final Pattern VERSION = Pattern.compile("v?(\\d+)\\.(\\d+)\\.(\\d+)");
 
     private UpgradeAdvisor() {}
 
@@ -50,8 +57,8 @@ final class UpgradeAdvisor {
             if (text == null) {
                 return null;
             }
-            Matcher matcher = VERSION.matcher(text);
-            if (!matcher.find()) {
+            Matcher matcher = VERSION.matcher(text.strip());
+            if (!matcher.matches()) {
                 return null;
             }
             try {
@@ -110,6 +117,7 @@ final class UpgradeAdvisor {
         Version current = null;
         String source = null;
         boolean inDependenciesOnly = false;
+        String declaredNotPlain = null;
         if (packageJson != null && !packageJson.isBlank()) {
             JsonNode pkg = parseObject(objectMapper, packageJson, "packageJson");
             String declared = pkg.path("devDependencies").path("generator-jhipster").asString(null);
@@ -124,10 +132,12 @@ final class UpgradeAdvisor {
             } else {
                 current = Version.parse(declared);
                 if (current == null) {
+                    // jhipster upgrade compares this raw string for its JHipster 7 checks: "^7.9.4" is not seen as 7.9.4
+                    declaredNotPlain = declared;
                     warnings.add(
                         "package.json's generator-jhipster version \"" +
                             declared +
-                            "\" is not a plain version number, which `jhipster upgrade` needs: set it to the version the project was generated with."
+                            "\" is a range or a tag, not a plain version: the version below comes from .yo-rc.json. `jhipster upgrade` reads the raw value for its JHipster 7 checks, so set it to the exact version the project was generated with before upgrading."
                     );
                 } else {
                     source = "package.json";
@@ -169,7 +179,7 @@ final class UpgradeAdvisor {
                 steps.add(
                     "`jhipster upgrade` itself refuses a project before JHipster 8 that is not on 7.9.4 (\"Upgrade the project to JHipster 7.9.4 before upgrading to the latest version.\"): to use it instead of the migrate blueprint, bring the project to 7.9.4 first."
                 );
-            } else if (blueprints.isEmpty()) {
+            } else if (blueprints.isEmpty() && declaredNotPlain == null) {
                 steps.add(
                     "On 7.9.4 without blueprints, `npx generator-jhipster@" +
                         target +
@@ -193,6 +203,16 @@ final class UpgradeAdvisor {
                 "Commit or stash every local change: the upgrade stops on uncommitted changes. Run it from your development branch, not from the jhipster_upgrade branch."
             );
             steps.addAll(0, prerequisites);
+            if (declaredNotPlain != null && current != null) {
+                steps.add(
+                    0,
+                    "Set generator-jhipster in package.json's devDependencies to \"" +
+                        current +
+                        "\" instead of \"" +
+                        declaredNotPlain +
+                        "\", the exact version the project was generated with, and commit."
+                );
+            }
             if (inDependenciesOnly) {
                 steps.add(
                     0,
