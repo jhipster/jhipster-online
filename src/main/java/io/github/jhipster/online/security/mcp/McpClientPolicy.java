@@ -126,6 +126,10 @@ public class McpClientPolicy {
         if (uri.getFragment() != null) {
             return "redirect_uri must not contain a fragment";
         }
+        if (uri.getRawUserInfo() != null) {
+            // https://github.com@evil.example/cb goes to evil.example: refuse it rather than show it as github.com
+            return "redirect_uri must not contain user information";
+        }
         String scheme = uri.getScheme();
         if (scheme == null) {
             return "redirect_uri must be an absolute URI";

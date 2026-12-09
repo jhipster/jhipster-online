@@ -21,17 +21,13 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-/** Reviewer probes for rate limits, with production-like settings (forwarded headers, limits on). */
+/** Rate limits with production-like settings. The client address behind a proxy is covered by {@link McpForwardedAddressIT}. */
 @AutoConfigureMockMvc
 @IntegrationTest
 @TestPropertySource(
-    properties = {
-        "application.mcp.rate-limits.enabled=true",
-        "application.mcp.rate-limits.authorization-requests-per-minute=3",
-        "server.forward-headers-strategy=framework",
-    }
+    properties = { "application.mcp.rate-limits.enabled=true", "application.mcp.rate-limits.authorization-requests-per-minute=3" }
 )
-class McpRateLimitProbeIT {
+class McpRateLimitIT {
 
     @Autowired
     private MockMvc mockMvc;
@@ -70,7 +66,7 @@ class McpRateLimitProbeIT {
     }
 
     @Test
-    void controlWithoutForwardedForIsLimited() throws Exception {
+    void signInIsLimitedPerAddress() throws Exception {
         int last = 0;
         for (int i = 0; i < 5; i++) {
             last = mockMvc
@@ -87,11 +83,10 @@ class McpRateLimitProbeIT {
                 .getResponse()
                 .getStatus();
         }
-        System.out.println("PROBE control without XFF, 5th request -> " + last);
         assertThat(last).isEqualTo(429);
     }
 
-    /** checkNewTask then create is not atomic: two parallel starts both pass the "1 running" check. */
+    /** Parallel starts for one user: the running-task quota lets exactly one through. */
     @Test
     void runningTaskQuotaUnderConcurrency() throws Exception {
         String login = "user";
@@ -119,8 +114,32 @@ class McpRateLimitProbeIT {
             f.get();
         }
         pool.shutdown();
-        System.out.println("PROBE tasks started concurrently with running-tasks=1: " + started.get());
         assertThat(started.get()).isEqualTo(1);
+    }
+
+    @Test
+    void consentPageAndRevocationAreLimitedPerAddress() throws Exception {
+        assertThat(lastStatusOfFour(post("/oauth2/revoke").param("token", "x").param("client_id", "nobody"), "10.9.9.10")).isEqualTo(429);
+        // Signed out, the consent page sends the browser to sign in: still counted per address
+        assertThat(lastStatusOfFour(get("/oauth2/consent").param("client_id", "nobody").param("state", "x"), "10.9.9.11")).isEqualTo(429);
+    }
+
+    private int lastStatusOfFour(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request, String address)
+        throws Exception {
+        int last = 0;
+        for (int i = 0; i < 4; i++) {
+            last = mockMvc
+                .perform(
+                    request.with(r -> {
+                        r.setRemoteAddr(address);
+                        return r;
+                    })
+                )
+                .andReturn()
+                .getResponse()
+                .getStatus();
+        }
+        return last;
     }
 
     @Test

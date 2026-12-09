@@ -105,6 +105,23 @@ The value is the whole PEM file, line breaks included. On the official website i
 GitHub repository, which the [deploy.yml workflow](.github/workflows/deploy.yml) passes to Google App Engine. In development
 no key is needed: one is made at startup and a warning is logged.
 
+The production profile also needs the public URL of the server in `MCP_ISSUER` (Spring setting `application.mcp.issuer`),
+such as `https://start.jhipster.tech`: it is the OAuth issuer, and AI assistants connect to `<issuer>/mcp`. Without it, the
+issuer falls back to `jhipster.mail.base-url`, and the application does not start while that is still its
+`http://my-server-url-to-change` placeholder. The `gcp` profile sets it for the official website.
+
+### Behind a reverse proxy
+
+The `prod` profile uses `server.forward-headers-strategy: native`: Tomcat's RemoteIpValve takes the client address from
+`X-Forwarded-For`, read from the right up to the first address that is not a trusted proxy, so a client cannot choose its
+own address (the rate limits of the AI assistants' sign-in and token endpoints are keyed on it). It also applies
+`X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port`, so redirects and the URLs the server builds use the public
+host and scheme. `X-Forwarded-Prefix` is not applied: serve the application at the root of its host.
+
+Private addresses are trusted as proxies by default. When your proxy or load balancer has a public address, give it in
+`TRUSTED_PROXIES` (a regular expression), or every client is seen with the proxy's address. A proxy that rewrites `Host`
+must send `X-Forwarded-Host`, or set the issuer in `MCP_ISSUER` (see above).
+
 ### Mail
 
 E-mails are used to validate users' e-mail addresses or to send "forgotten password" e-mails. They are disabled by default,

@@ -133,7 +133,11 @@ public class McpLoginController {
             return null;
         }
         URI uri = URI.create(request.getRedirectUri());
-        return uri.getHost() != null ? uri.getScheme() + "://" + uri.getAuthority() : uri.getScheme() + ":";
+        // Only the scheme, host and port: never the user information, which a browser does not go to
+        if (uri.getHost() == null) {
+            return uri.getScheme() + ":";
+        }
+        return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() != -1 ? ":" + uri.getPort() : "");
     }
 
     public record ScopeView(String name, String description) {}
