@@ -128,13 +128,10 @@ class McpGeneratorTimeoutProbeIT {
             results.add(f.get());
         }
         pool.shutdown();
-        results.forEach(r -> System.out.println("PROBE timeout -> " + r));
         String[] left = TMP.resolve("jhipster/jdl-validation").toFile().list();
-        System.out.println("PROBE timeout leftovers -> " + (left == null ? "none" : String.join(",", left)));
         Process ps = new ProcessBuilder("bash", "-c", "pgrep -fa " + MARKER + " | grep -v pgrep || true").start();
         String orphans = new String(ps.getInputStream().readAllBytes());
         ps.waitFor();
-        System.out.println("PROBE timeout orphans -> " + orphans.lines().count() + " " + orphans.replace('\n', '|'));
         assertThat(results.toString()).doesNotContain(FAKE.toString()).doesNotContain(TMP.toString());
         assertThat(left == null || left.length == 0).isTrue();
         assertThat(orphans.isBlank()).as("child processes left running after the timeout").isTrue();
@@ -145,7 +142,7 @@ class McpGeneratorTimeoutProbeIT {
         // Make the working folder unusable: the tmp folder is a file
         String token = new McpTestTokens(mockMvc).accessToken("user", "jdl:read");
         JsonNode r = call(token, "describe_options", Map.of("generator", "no-such-" + (System.nanoTime() % 1000)));
-        System.out.println("PROBE describe with sleeping fake -> " + r);
+        assertThat(r.toString()).doesNotContain(FAKE.toString()).doesNotContain(TMP.toString());
     }
 
     private JsonNode call(String bearer, String tool, Map<String, Object> arguments) throws Exception {

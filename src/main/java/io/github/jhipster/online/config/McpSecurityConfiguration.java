@@ -550,7 +550,13 @@ public class McpSecurityConfiguration {
                 return;
             }
             java.util.Set<String> used = new java.util.HashSet<>();
-            registry.all().forEach(tool -> used.addAll(tool.requiredScopes(java.util.Map.of())));
+            registry.all().forEach(tool -> {
+                try {
+                    used.addAll(tool.requiredScopes(java.util.Map.of()));
+                } catch (IllegalArgumentException e) {
+                    used.addAll(tool.requiredScopes());
+                }
+            });
             String scopes = McpScopes.ALL.stream().filter(used::contains).collect(java.util.stream.Collectors.joining(" "));
             if (!scopes.isEmpty()) {
                 response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge + ", scope=\"" + scopes + "\"");

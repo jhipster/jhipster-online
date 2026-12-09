@@ -80,13 +80,18 @@ public record McpToolDefinition(
         this(name, title, description, inputSchema, outputSchema, requiredScopes, readOnly, handler, null, null);
     }
 
-    /** Every scope a call with these arguments needs. Arguments of the wrong shape add no scope: the handler rejects them. */
+    /**
+     * Every scope a call with these arguments needs.
+     *
+     * @throws IllegalArgumentException when the scopes cannot be computed from these arguments: the call is refused
+     *     rather than checked against the base scopes only.
+     */
     public Set<String> requiredScopes(Map<String, Object> arguments) {
         Set<String> scopes = new TreeSet<>(requiredScopes);
         try {
             scopes.addAll(argumentScopes.apply(arguments == null ? Map.of() : arguments));
         } catch (RuntimeException e) {
-            // Left to the handler, which reports the bad argument.
+            throw new IllegalArgumentException("The arguments of " + name + " are not valid.", e);
         }
         return scopes;
     }

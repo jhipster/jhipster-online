@@ -163,7 +163,7 @@ public class McpServerConfiguration {
             .resources(legacyResources(skillCatalog))
             .prompts(legacyPrompts(skillCatalog))
             .build();
-        legacyServers.add(legacyServer);
+        this.legacyServer = legacyServer;
 
         McpEndpointServlet servlet = new McpEndpointServlet(
             modernTransport,
@@ -179,8 +179,12 @@ public class McpServerConfiguration {
         return registration;
     }
 
-    /** Keeps the legacy server reachable: it holds the handler its transport calls. */
-    private final List<McpStatelessSyncServer> legacyServers = new java.util.concurrent.CopyOnWriteArrayList<>();
+    /**
+     * Keeps the legacy server reachable: it holds the handler its transport calls, and nothing else refers to it. Set once,
+     * when the endpoint is built.
+     */
+    @SuppressWarnings("unused")
+    private McpStatelessSyncServer legacyServer;
 
     /** The caller of the current request, as Spring Security authenticated its bearer token. */
     static McpTransportContext callerContext() {

@@ -54,7 +54,7 @@ class UpgradeAdvisorTest {
         UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(
             JSON,
             yoRc("8.0.0", null),
-            "{\"devDependencies\": {\"generator-jhipster\": \"^9.4.0\"}}",
+            "{\"devDependencies\": {\"generator-jhipster\": \"9.4.0\"}}",
             "9.5.0"
         );
         assertThat(advice.currentVersion()).isEqualTo("9.4.0");
@@ -129,6 +129,54 @@ class UpgradeAdvisorTest {
             "9.5.0"
         );
         assertThat(latest.status()).isEqualTo("unknown");
-        assertThat(latest.warnings()).anyMatch(w -> w.contains("not a plain version number"));
+        assertThat(latest.warnings()).anyMatch(w -> w.contains("is a range or a tag"));
+    }
+
+    @Test
+    void aRangeInPackageJsonIsNotAVersion() {
+        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(
+            JSON,
+            yoRc("8.11.0", null),
+            "{\"devDependencies\": {\"generator-jhipster\": \"~8.11.0\"}}",
+            "9.5.0"
+        );
+        assertThat(advice.status()).isEqualTo("upgrade");
+        assertThat(advice.currentVersion()).isEqualTo("8.11.0");
+        assertThat(advice.versionSource()).isEqualTo(".yo-rc.json");
+        assertThat(advice.warnings()).anyMatch(warning -> warning.contains("\"~8.11.0\" is a range or a tag"));
+        assertThat(advice.steps().get(0)).contains("\"8.11.0\" instead of \"~8.11.0\"");
+    }
+
+    @Test
+    void aSevenNineFourRangeDoesNotPassTheSevenNineFourCheck() {
+        // jhipster upgrade compares the raw "^7.9.4": it is not 7.9.4 for it, so the shortcut must not be offered
+        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(
+            JSON,
+            yoRc("7.9.4", null),
+            "{\"devDependencies\": {\"generator-jhipster\": \"^7.9.4\"}}",
+            "9.5.0"
+        );
+        assertThat(advice.status()).isEqualTo("migrate");
+        assertThat(advice.currentVersion()).isEqualTo("7.9.4");
+        assertThat(advice.versionSource()).isEqualTo(".yo-rc.json");
+        assertThat(advice.steps()).noneMatch(step -> step.contains("also accepts the project"));
+        assertThat(advice.steps()).anyMatch(step -> step.contains("\"7.9.4\" instead of \"^7.9.4\""));
+    }
+
+    @Test
+    void anExactSevenNineFourInPackageJsonMayAlsoUseUpgrade() {
+        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(
+            JSON,
+            yoRc("7.9.4", null),
+            "{\"devDependencies\": {\"generator-jhipster\": \"7.9.4\"}}",
+            "9.5.0"
+        );
+        assertThat(advice.versionSource()).isEqualTo("package.json");
+        assertThat(advice.steps()).anyMatch(step -> step.contains("also accepts the project"));
+    }
+
+    @Test
+    void aLeadingVIsAPlainVersion() {
+        assertThat(UpgradeAdvisor.advise(JSON, yoRc("v9.4.0", null), null, "9.5.0").currentVersion()).isEqualTo("9.4.0");
     }
 }
