@@ -153,8 +153,35 @@ class DocsSearchServiceTest {
         assertThat(service.status().pages()).isEqualTo(3);
         pages.remove("/a/");
         pages.remove("/b/");
-        assertThatThrownBy(service::refresh).hasMessageContaining("keeping that index");
+        assertThatThrownBy(service::refresh).hasMessageContaining("keeping the index");
         assertThat(service.status().pages()).isEqualTo(3);
+        assertThat(service.search("keycloak", 5)).isNotEmpty();
+    }
+
+    @Test
+    void aSiteThatReallyGotSmallerIsAccepted() throws Exception {
+        pages.put("/sitemap.xml", "<urlset>" + loc(base + "/a/") + loc(base + "/b/") + loc(base + "/c/") + "</urlset>");
+        pages.put("/a/", DocsIndexTest.OAUTH_PAGE);
+        pages.put("/b/", DocsIndexTest.DOCKER_PAGE);
+        pages.put("/c/", DocsIndexTest.DOCKER_PAGE);
+        DocsSearchService service = service(1024 * 1024);
+        service.refresh();
+        assertThat(service.status().pages()).isEqualTo(3);
+
+        // The site drops two pages, and so does its sitemap: the smaller index replaces the old one
+        pages.put("/sitemap.xml", "<urlset>" + loc(base + "/a/") + "</urlset>");
+        service.refresh();
+        assertThat(service.status().pages()).isEqualTo(1);
+    }
+
+    @Test
+    void aPageThatCannotBeParsedDoesNotStopTheIndex() throws Exception {
+        pages.put("/sitemap.xml", "<urlset>" + loc(base + "/a/") + loc(base + "/b/") + "</urlset>");
+        pages.put("/a/", "<title>Team</title><h2 id=\"team\">Team</h2><p>İsmail İnce maintains keycloak support</p>");
+        pages.put("/b/", DocsIndexTest.DOCKER_PAGE);
+        DocsSearchService service = service(1024 * 1024);
+        service.refresh();
+        assertThat(service.status().pages()).isEqualTo(2);
         assertThat(service.search("keycloak", 5)).isNotEmpty();
     }
 }

@@ -635,7 +635,7 @@ public class McpReadTools implements McpToolProvider {
             "Get a task",
             "Read the status of a long-running task started by create_app, apply_jdl_to_repo or add_ci_cd: queued, running, " +
                 "succeeded, failed or cancelled, its result (repository, pull request or download URL) and the end of its log. " +
-                "Call it again every few seconds until the status is final.",
+                "Call it again every few seconds until the status is final. Needs the scopes of the tool that started the task.",
             object(props("taskId", string("The task id the starting tool returned.", 255)), "taskId"),
             object(
                 props(
@@ -670,6 +670,18 @@ public class McpReadTools implements McpToolProvider {
                 GenerationTask task = generationTaskService
                     .findForUser(id, caller.login())
                     .orElseThrow(() -> new IllegalArgumentException("No task " + id + " of yours. Tasks are kept 7 days."));
+                // A task's result can hold a download link or a pull request: reading it needs the scopes of the tool
+                // that started it
+                Set<String> taskScopes = taskScopes(task.getTool());
+                if (!caller.hasScopes(taskScopes)) {
+                    return McpToolResult.error(
+                        "Reading a " +
+                            task.getTool() +
+                            " task needs the " +
+                            String.join(" and ", taskScopes.stream().sorted().toList()) +
+                            " scopes, which this access token does not grant."
+                    );
+                }
                 Map<String, Object> structured = new LinkedHashMap<>();
                 String status = task.getStatus().name().toLowerCase();
                 structured.put("taskId", task.getId());
@@ -693,6 +705,14 @@ public class McpReadTools implements McpToolProvider {
                 );
             }
         );
+    }
+
+    /** The scopes the tool that started a task needs, at least: reading the task needs them too. */
+    static Set<String> taskScopes(String tool) {
+        return switch (tool) {
+            case "apply_jdl_to_repo", "add_ci_cd" -> Set.of(McpScopes.APP_GENERATE, McpScopes.GIT_WRITE);
+            default -> Set.of(McpScopes.APP_GENERATE);
+        };
     }
 
     private Object parseResult(String result) {

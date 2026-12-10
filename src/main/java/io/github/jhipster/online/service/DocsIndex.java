@@ -367,7 +367,7 @@ public final class DocsIndex {
 
         Scanner(String html) {
             this.html = html;
-            this.lower = html.toLowerCase(Locale.ROOT);
+            this.lower = lowerKeepingLength(html);
         }
 
         /** The index of {@code needle} at or after {@code from}, or -1; amortized linear over a scan. */
@@ -481,10 +481,23 @@ public final class DocsIndex {
         return tokens;
     }
 
+    /**
+     * Lower case, one char at a time, so every index in the result is the same index in the text: {@link
+     * String#toLowerCase} can change the length ("İ" becomes two chars), and the indexes found in its result would then
+     * be off in the text.
+     */
+    static String lowerKeepingLength(String text) {
+        char[] chars = text.toCharArray();
+        for (int i = 0; i < chars.length; i++) {
+            chars[i] = Character.toLowerCase(chars[i]);
+        }
+        return new String(chars);
+    }
+
     /** About {@value #SNIPPET_CHARS} characters around the first query term in the text. */
     static String snippet(String text, Set<String> terms) {
         String flat = text.replace('\n', ' ');
-        String lower = flat.toLowerCase(Locale.ROOT);
+        String lower = lowerKeepingLength(flat);
         int at = -1;
         for (String term : terms) {
             Matcher matcher = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(term) + "(?![\\p{L}\\p{N}])").matcher(lower);

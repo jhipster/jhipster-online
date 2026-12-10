@@ -129,7 +129,10 @@ class McpGeneratorTimeoutProbeIT {
         }
         pool.shutdown();
         String[] left = TMP.resolve("jhipster/jdl-validation").toFile().list();
-        Process ps = new ProcessBuilder("bash", "-c", "pgrep -fa " + MARKER + " | grep -v pgrep || true").start();
+        // "[p]robe..." matches the marker but not its own command line, nor the bash -c wrapper's: pgrep -a lists
+        // ancestors on macOS, so filtering its output does not work there
+        String pattern = "[" + MARKER.charAt(0) + "]" + MARKER.substring(1);
+        Process ps = new ProcessBuilder("bash", "-c", "pgrep -f '" + pattern + "' || true").start();
         String orphans = new String(ps.getInputStream().readAllBytes());
         ps.waitFor();
         assertThat(results.toString()).doesNotContain(FAKE.toString()).doesNotContain(TMP.toString());
