@@ -31,6 +31,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * The MCP clients a user allowed, for the account page: list them, revoke them, and clean up expired rows.
@@ -132,7 +134,8 @@ public class McpAuthorizationService {
             login,
             registeredClientId
         );
-        authorizationIds.forEach(activeAuthorizationValidator::evict);
+        // After the commit: a request in between would otherwise see the row still there and cache it as active again
+        afterCommit(() -> authorizationIds.forEach(activeAuthorizationValidator::evict));
         return authorizations + consents > 0;
     }
 
@@ -143,15 +146,19 @@ public class McpAuthorizationService {
             "delete from mcp_retired_refresh_token where authorization_id in (select id from oauth2_authorization where principal_name = ?)",
             login
         );
-        jdbcTemplate
-            .queryForList("select id from oauth2_authorization where principal_name = ?", String.class, login)
-            .forEach(activeAuthorizationValidator::evict);
+        List<String> authorizationIds = jdbcTemplate.queryForList(
+            "select id from oauth2_authorization where principal_name = ?",
+            String.class,
+            login
+        );
+        afterCommit(() -> authorizationIds.forEach(activeAuthorizationValidator::evict));
         jdbcTemplate.update("delete from oauth2_authorization where principal_name = ?", login);
         jdbcTemplate.update("delete from oauth2_authorization_consent where principal_name = ?", login);
     }
 
     /**
-     * Removes authorizations whose tokens all expired more than a day ago, consents whose client holds no token or code
+     * Removes authorizations whose tokens all expired more than a day ago, or that never got a code and were created
+     * more than a day ago, consents whose client holds no token or code
      * that still works (the ones the account page no longer lists), and clients that no user allowed and that were
      * registered (or last fetched) more than {@value #UNUSED_CLIENT_RETENTION_DAYS} days ago.
      */
@@ -160,10 +167,16 @@ public class McpAuthorizationService {
     public void removeExpired() {
         Instant now = Instant.now();
         jdbcTemplate.update("delete from mcp_retired_refresh_token where expires_at < ?", Timestamp.from(now));
+        Timestamp dayAgo = Timestamp.from(now.minus(1, ChronoUnit.DAYS));
+        // A row left at the consent page (the tab was closed) has no code or token, so no expiry: it goes a day after
+        // it was created, and its client can then be removed with the other unused ones.
         int authorizations = jdbcTemplate.update(
             "delete from oauth2_authorization where " +
-                "coalesce(refresh_token_expires_at, access_token_expires_at, authorization_code_expires_at) < ?",
-            Timestamp.from(now.minus(1, ChronoUnit.DAYS))
+                "coalesce(refresh_token_expires_at, access_token_expires_at, authorization_code_expires_at) < ? " +
+                "or (refresh_token_expires_at is null and access_token_expires_at is null " +
+                "and authorization_code_expires_at is null and created_at < ?)",
+            dayAgo,
+            dayAgo
         );
         // A consent is the grant: while it covers the requested scopes, Spring Authorization Server skips the consent
         // page. Once its client holds nothing that works, the account page no longer lists it, so the consent goes too,
@@ -196,6 +209,22 @@ public class McpAuthorizationService {
                 clients
             );
         }
+    }
+
+    /** Runs the action once the current transaction commits, or now without one. */
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(
+            new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            }
+        );
     }
 
     /** One client a user allowed. */

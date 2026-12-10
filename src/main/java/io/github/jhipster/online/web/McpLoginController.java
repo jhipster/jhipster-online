@@ -22,6 +22,7 @@ package io.github.jhipster.online.web;
 import io.github.jhipster.online.config.McpSecurityConfiguration;
 import io.github.jhipster.online.domain.User;
 import io.github.jhipster.online.repository.UserRepository;
+import io.github.jhipster.online.security.mcp.McpRegisteredClientRepository;
 import io.github.jhipster.online.security.mcp.McpScopes;
 import java.net.URI;
 import java.security.Principal;
@@ -111,7 +112,7 @@ public class McpLoginController {
         Optional<User> user = userRepository.findOneByLogin(principal.getName());
         model.addAttribute("clientId", clientId);
         model.addAttribute("clientName", client.getClientName());
-        model.addAttribute("metadataDocumentHost", clientId.startsWith("https://") ? URI.create(clientId).getHost() : null);
+        model.addAttribute("metadataDocumentHost", isMetadataDocument(clientId) ? URI.create(clientId).getHost() : null);
         model.addAttribute("redirectHost", redirectHost(state));
         model.addAttribute("state", state);
         model.addAttribute("scopes", scopesToApprove);
@@ -120,6 +121,13 @@ public class McpLoginController {
         model.addAttribute("githubUser", user.map(User::getGithubUser).orElse(null));
         model.addAttribute("gitlabUser", user.map(User::getGitlabUser).orElse(null));
         return "mcp/consent";
+    }
+
+    /** The same test the repository uses to fetch the document, so the page names who published it. */
+    private boolean isMetadataDocument(String clientId) {
+        return (
+            registeredClientRepository instanceof McpRegisteredClientRepository repository && repository.isMetadataDocumentClient(clientId)
+        );
     }
 
     /** Where the client will get the answer, so the user can spot a client that pretends to be another one. */

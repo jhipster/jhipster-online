@@ -104,6 +104,11 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
         delegate.save(policy.apply(registeredClient));
     }
 
+    /** Whether this client ID is the URL of a client metadata document that this server fetches. */
+    public boolean isMetadataDocumentClient(String clientId) {
+        return fetcher != null && fetcher.isMetadataUrl(clientId);
+    }
+
     @Override
     public RegisteredClient findById(String id) {
         return delegate.findById(id);

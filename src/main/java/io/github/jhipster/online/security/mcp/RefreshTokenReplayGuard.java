@@ -32,19 +32,29 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Detects a refresh token that is used again after it was rotated, and then revokes the whole authorization: the
  * current access and refresh tokens of that grant stop working, as OAuth 2.1 (section 4.3.1) asks of servers that
  * rotate refresh tokens. A rotated token is remembered by its SHA-256 hash until it would have expired.
  * <p>
- * Must run inside a transaction (see {@link TransactionalAuthorizationStores}).
+ * Two refreshes with the same token at the same moment are a replay too: the save of a rotation locks the
+ * authorization row and checks that it still holds the refresh token the request presented. The request that loses
+ * revokes the grant and gets {@code invalid_grant}, so a stolen refresh token used at the same time as the real
+ * client cannot get past the check.
+ * <p>
+ * Runs its reads and writes in transactions of its own: the replay is revoked in one that commits before the request
+ * is refused. The delegate must join the current transaction (see {@link TransactionalAuthorizationStores}).
  */
 public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
 
@@ -58,15 +68,58 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
 
     private final Consumer<String> onRevoked;
 
-    /** @param onRevoked told the ID of each authorization this guard revokes, so caches can forget it at once */
-    public RefreshTokenReplayGuard(OAuth2AuthorizationService delegate, JdbcTemplate jdbcTemplate, Consumer<String> onRevoked) {
+    private final TransactionTemplate transactions;
+
+    /**
+     * The refresh token a token request presented, and the authorization it was found in: {authorization id, token}.
+     * Set by {@link #findByToken}, read by the {@link #save} of the same request.
+     */
+    private final ThreadLocal<String[]> presentedRefreshToken = new ThreadLocal<>();
+
+    /**
+     * @param onRevoked told the ID of each authorization this guard revokes, so caches can forget it at once
+     */
+    public RefreshTokenReplayGuard(
+        OAuth2AuthorizationService delegate,
+        JdbcTemplate jdbcTemplate,
+        Consumer<String> onRevoked,
+        TransactionTemplate transactions
+    ) {
         this.delegate = delegate;
         this.jdbcTemplate = jdbcTemplate;
         this.onRevoked = onRevoked;
+        this.transactions = transactions;
     }
 
     @Override
     public void save(OAuth2Authorization authorization) {
+        String[] presented = presentedRefreshToken.get();
+        presentedRefreshToken.remove();
+        Boolean saved = transactions.execute(status -> saveInTransaction(authorization, presented));
+        if (!Boolean.TRUE.equals(saved)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
+        }
+    }
+
+    /** @return false when the refresh token was rotated by another request in the meantime: the grant is revoked */
+    private boolean saveInTransaction(OAuth2Authorization authorization, String[] presented) {
+        String presentedToken = presented != null && presented[0].equals(authorization.getId()) ? presented[1] : null;
+        if (presentedToken != null && !presentedToken.equals(refreshTokenValue(authorization))) {
+            // A rotation: wait for any other request rotating the same grant, then check it did not get there first.
+            List<byte[]> current = jdbcTemplate.queryForList(
+                "select refresh_token_value from oauth2_authorization where id = ? for update",
+                byte[].class,
+                authorization.getId()
+            );
+            String currentToken = current.isEmpty() || current.get(0) == null ? null : new String(current.get(0), StandardCharsets.UTF_8);
+            if (!presentedToken.equals(currentToken)) {
+                OAuth2Authorization stored = delegate.findById(authorization.getId());
+                if (stored != null) {
+                    revoke(stored, "was used by two refreshes at once");
+                }
+                return false;
+            }
+        }
         OAuth2Authorization existing = delegate.findById(authorization.getId());
         String previous = refreshTokenValue(existing);
         if (previous != null && !previous.equals(refreshTokenValue(authorization))) {
@@ -90,17 +143,22 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
             String id = authorization.getId();
             afterCommit(() -> onRevoked.accept(id));
         }
+        return true;
     }
 
     @Override
     public void remove(OAuth2Authorization authorization) {
+        transactions.executeWithoutResult(status -> removeInTransaction(authorization));
+    }
+
+    private void removeInTransaction(OAuth2Authorization authorization) {
         jdbcTemplate.update("delete from " + TABLE + " where authorization_id = ?", authorization.getId());
         delegate.remove(authorization);
     }
 
     @Override
     public OAuth2Authorization findById(String id) {
-        return delegate.findById(id);
+        return transactions.execute(status -> delegate.findById(id));
     }
 
     /**
@@ -109,6 +167,15 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
      */
     @Override
     public OAuth2Authorization findByToken(String token, OAuth2TokenType tokenType) {
+        presentedRefreshToken.remove();
+        OAuth2Authorization found = transactions.execute(status -> findByTokenInTransaction(token, tokenType));
+        if (found != null && token != null && OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
+            presentedRefreshToken.set(new String[] { found.getId(), token });
+        }
+        return found;
+    }
+
+    private OAuth2Authorization findByTokenInTransaction(String token, OAuth2TokenType tokenType) {
         OAuth2Authorization found = delegate.findByToken(token, tokenType);
         if (found != null || token == null || (tokenType != null && !OAuth2TokenType.REFRESH_TOKEN.equals(tokenType))) {
             return found;
@@ -122,23 +189,31 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         for (String authorizationId : replayed) {
             OAuth2Authorization authorization = delegate.findById(authorizationId);
             if (authorization != null) {
-                log.warn(
-                    "A rotated refresh token of client {} for {} was used again: the authorization is revoked",
-                    authorization.getRegisteredClientId(),
-                    authorization.getPrincipalName()
-                );
-                remove(authorization);
-                // The token leaked: the client must ask the user's consent again, as after a revocation on the
-                // account page.
-                jdbcTemplate.update(
-                    "delete from oauth2_authorization_consent where registered_client_id = ? and principal_name = ?",
-                    authorization.getRegisteredClientId(),
-                    authorization.getPrincipalName()
-                );
-                afterCommit(() -> onRevoked.accept(authorizationId));
+                revoke(authorization, "was used again");
             }
         }
         return null;
+    }
+
+    /**
+     * Revokes the authorization, and its consent: the token leaked, so the client must ask the user's consent again,
+     * as after a revocation on the account page.
+     */
+    private void revoke(OAuth2Authorization authorization, String reason) {
+        log.warn(
+            "A rotated refresh token of client {} for {} {}: the authorization is revoked",
+            authorization.getRegisteredClientId(),
+            authorization.getPrincipalName(),
+            reason
+        );
+        removeInTransaction(authorization);
+        jdbcTemplate.update(
+            "delete from oauth2_authorization_consent where registered_client_id = ? and principal_name = ?",
+            authorization.getRegisteredClientId(),
+            authorization.getPrincipalName()
+        );
+        String authorizationId = authorization.getId();
+        afterCommit(() -> onRevoked.accept(authorizationId));
     }
 
     /** Runs the action once the current transaction commits, or now without one. */

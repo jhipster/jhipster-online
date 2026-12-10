@@ -91,6 +91,10 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2ClientRegistration;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationContext;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationException;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationConsentAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationConsentAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationContext;
@@ -263,13 +267,12 @@ public class McpSecurityConfiguration {
         PlatformTransactionManager transactionManager,
         ActiveAuthorizationValidator activeAuthorizationValidator
     ) {
-        return TransactionalAuthorizationStores.of(
-            new RefreshTokenReplayGuard(
-                new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository),
-                jdbcTemplate,
-                activeAuthorizationValidator::evict
-            ),
-            new TransactionTemplate(transactionManager)
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+        return new RefreshTokenReplayGuard(
+            TransactionalAuthorizationStores.of(new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository), transactions),
+            jdbcTemplate,
+            activeAuthorizationValidator::evict,
+            transactions
         );
     }
 
@@ -353,6 +356,9 @@ public class McpSecurityConfiguration {
                     .authorizationEndpoint(endpoint ->
                         endpoint
                             .consentPage(CONSENT_PAGE)
+                            .authorizationCodeRequestAuthenticationValidator(
+                                new OAuth2AuthorizationCodeRequestAuthenticationValidator().andThen(McpSecurityConfiguration::requireScope)
+                            )
                             .authenticationProviders(providers -> providers.forEach(McpSecurityConfiguration::configureConsent))
                             .authorizationResponseHandler(new IssuerAuthorizationResponseHandlers.Success(issuer))
                             .errorResponseHandler(new IssuerAuthorizationResponseHandlers.Failure(issuer))
@@ -619,6 +625,24 @@ public class McpSecurityConfiguration {
     }
 
     /** The Deny button of the consent page sends {@value #CONSENT_ACTION}=deny: grant nothing, forget the earlier consent. */
+    /**
+     * Without a scope the consent page has nothing to approve, and Allow would come back as access_denied: tell the
+     * client what is wrong instead. Clients that follow the MCP specification send the scopes of the resource metadata.
+     */
+    private static void requireScope(OAuth2AuthorizationCodeRequestAuthenticationContext context) {
+        OAuth2AuthorizationCodeRequestAuthenticationToken request = context.getAuthentication();
+        if (request.getScopes().isEmpty()) {
+            throw new OAuth2AuthorizationCodeRequestAuthenticationException(
+                new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_SCOPE,
+                    "OAuth 2.0 Parameter: scope is required, see the scopes_supported of the protected resource metadata",
+                    null
+                ),
+                request
+            );
+        }
+    }
+
     private static void configureConsent(Object provider) {
         if (provider instanceof OAuth2AuthorizationConsentAuthenticationProvider consentProvider) {
             consentProvider.setAuthorizationConsentCustomizer(context -> {

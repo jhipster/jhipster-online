@@ -128,19 +128,23 @@ public class ClientMetadataDocumentFetcher {
         if (recentFailure != null) {
             throw new InvalidClientMetadataException(recentFailure.getMessage(), recentFailure.isTemporary());
         }
+        // This server's own load says nothing about the client's document: a full set of fetch slots is not
+        // remembered as a failure of this client.
+        if (!concurrentFetches.tryAcquire()) {
+            throw InvalidClientMetadataException.temporary("too many client metadata documents are being fetched, retry later", null);
+        }
         try {
             return toRegisteredClient(clientId, id, download(clientId));
         } catch (InvalidClientMetadataException e) {
             recentFailures.put(clientId, e);
             throw e;
+        } finally {
+            concurrentFetches.release();
         }
     }
 
     private byte[] download(String clientId) {
         URI uri = checkUrl(clientId);
-        if (!concurrentFetches.tryAcquire()) {
-            throw InvalidClientMetadataException.temporary("too many client metadata documents are being fetched, retry later", null);
-        }
         try {
             return get(uri, resolve(uri.getHost()));
         } catch (InvalidClientMetadataException e) {
@@ -148,8 +152,6 @@ public class ClientMetadataDocumentFetcher {
         } catch (RuntimeException e) {
             // A malformed answer must end as a refused document, never as a server error.
             throw new InvalidClientMetadataException("the client metadata document could not be read", e);
-        } finally {
-            concurrentFetches.release();
         }
     }
 

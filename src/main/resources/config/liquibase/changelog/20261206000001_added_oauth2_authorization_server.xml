@@ -112,4 +112,16 @@
             </column>
         </createTable>
     </changeSet>
+
+    <!--
+        When the row was created: an authorization left at the consent page holds no code or token, so no expiry
+        says when to remove it. McpAuthorizationService.removeExpired removes those after a day.
+    -->
+    <changeSet id="20261206000001-4" author="jhipster">
+        <addColumn tableName="oauth2_authorization">
+            <column name="created_at" type="datetime" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
 </databaseChangeLog>
