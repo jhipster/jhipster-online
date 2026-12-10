@@ -195,6 +195,7 @@ public class UserService {
         if (existingUser.getActivated()) {
             return false;
         }
+        generationTaskRepository.detachUserLogin(existingUser.getLogin());
         userRepository.delete(existingUser);
         userRepository.flush();
         this.clearUserCaches(existingUser);
@@ -430,6 +431,7 @@ public class UserService {
             .findAllByActivatedIsFalseAndActivationKeyIsNotNullAndCreatedDateBefore(Instant.now().minus(3, ChronoUnit.DAYS))
             .forEach(user -> {
                 log.debug("Deleting not activated user {}", user.getLogin());
+                generationTaskRepository.detachUserLogin(user.getLogin());
                 userRepository.delete(user);
                 this.clearUserCaches(user);
             });

@@ -246,6 +246,53 @@ class UserServiceIT {
 
     @Test
     @Transactional
+    void assertThatRemovingNotActivatedUsersDetachesTheirGenerationTasks() {
+        Instant now = Instant.now();
+        when(dateTimeProvider.getNow()).thenReturn(Optional.of(now.minus(4, ChronoUnit.DAYS)));
+        user.setActivated(false);
+        user.setActivationKey(RandomStringUtils.random(20));
+        User dbUser = userRepository.saveAndFlush(user);
+        dbUser.setCreatedDate(now.minus(4, ChronoUnit.DAYS));
+        userRepository.saveAndFlush(user);
+        GenerationTask task = new GenerationTask();
+        task.setId("task-of-not-activated-johndoe");
+        task.setUserLogin(DEFAULT_LOGIN);
+        task.setTool("create_app");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        generationTaskRepository.saveAndFlush(task);
+
+        userService.removeNotActivatedUsers();
+        generationTaskRepository.flush();
+
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-not-activated-johndoe", DEFAULT_LOGIN)).isEmpty();
+        assertThat(generationTaskRepository.findById("task-of-not-activated-johndoe")).isPresent();
+    }
+
+    @Test
+    @Transactional
+    void assertThatRegisteringTheLoginOfANotActivatedUserDoesNotInheritTheirGenerationTasks() {
+        user.setActivated(false);
+        userRepository.saveAndFlush(user);
+        GenerationTask task = new GenerationTask();
+        task.setId("task-of-replaced-johndoe");
+        task.setUserLogin(DEFAULT_LOGIN);
+        task.setTool("create_app");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        generationTaskRepository.saveAndFlush(task);
+
+        UserDTO newUser = new UserDTO();
+        newUser.setLogin(DEFAULT_LOGIN);
+        newUser.setEmail("other-" + DEFAULT_EMAIL);
+        newUser.setLangKey(DEFAULT_LANGKEY);
+        userService.registerUser(newUser, "a-new-password");
+        generationTaskRepository.flush();
+
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-replaced-johndoe", DEFAULT_LOGIN)).isEmpty();
+        assertThat(generationTaskRepository.findById("task-of-replaced-johndoe")).isPresent();
+    }
+
+    @Test
+    @Transactional
     void assertThatNotActivatedUsersWithNullActivationKeyCreatedBefore3DaysAreNotDeleted() {
         Instant now = Instant.now();
         when(dateTimeProvider.getNow()).thenReturn(Optional.of(now.minus(4, ChronoUnit.DAYS)));

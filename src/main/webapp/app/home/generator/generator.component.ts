@@ -46,6 +46,7 @@ export class GeneratorComponent implements OnInit {
   model: JHipsterConfigurationModel = new JHipsterConfigurationModel();
 
   submitted = false;
+  generatorBusy = false;
 
   languageOptions: any;
   iaCToolOptions: any;
@@ -148,6 +149,7 @@ export class GeneratorComponent implements OnInit {
 
   checkModelBeforeSubmit(): void {
     this.submitted = true;
+    this.generatorBusy = false;
 
     if (this.model.cacheProvider === 'no') {
       this.model.enableHibernateCache = false;
@@ -194,6 +196,8 @@ export class GeneratorComponent implements OnInit {
       (error: any) => {
         // eslint-disable-next-line no-console
         console.log(error);
+        // 503: no generator became free while the download waited for one
+        this.generatorBusy = error?.status === 503;
         this.submitted = false;
       },
       () => {

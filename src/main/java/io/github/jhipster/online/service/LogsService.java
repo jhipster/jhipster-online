@@ -45,11 +45,16 @@ public class LogsService {
 
     public void addLog(String logID, String logMessage) {
         log.info("log `{}` : {}", logID, logMessage);
-        generationTaskService.appendLog(logID, logMessage);
-        if (GENERATION_FINISHED.equals(logMessage)) {
-            generationTaskService.markSucceeded(logID, null);
-        } else if (GENERATION_FAILED.equals(logMessage)) {
-            generationTaskService.markFailed(logID, null);
+        // Writing the log or the status must not turn a run into a failure: the caller reports the run itself
+        try {
+            generationTaskService.appendLog(logID, logMessage);
+            if (GENERATION_FINISHED.equals(logMessage)) {
+                generationTaskService.markSucceeded(logID, null);
+            } else if (GENERATION_FAILED.equals(logMessage)) {
+                generationTaskService.markFailed(logID, null);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Could not store log `{}`: {}", logID, e.getMessage());
         }
     }
 

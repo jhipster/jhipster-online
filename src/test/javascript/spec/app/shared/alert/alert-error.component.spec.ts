@@ -74,7 +74,7 @@ describe('Component Tests', () => {
         eventManager.broadcast({ name: 'jhonlineApp.httpError', content: { status: 503 } });
         // THEN
         expect(comp.alerts.length).toBe(1);
-        expect(comp.alerts[0].msg).toBe('The generator is busy, please retry in a moment');
+        expect(comp.alerts[0].msg).toBe('The service is unavailable, please retry in a moment');
       });
 
       it('Should display an alert on generic error', () => {
