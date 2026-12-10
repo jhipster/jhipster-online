@@ -831,7 +831,7 @@
             <properties>
                 <!-- default Spring profiles -->
                 <liquibase-plugin.password/>
-                <liquibase-plugin.url>jdbc:mysql://localhost:3306/jhonline</liquibase-plugin.url>
+                <liquibase-plugin.url>jdbc:mysql://localhost:3306/jhipster-online</liquibase-plugin.url>
                 <liquibase-plugin.username>root</liquibase-plugin.username>
                 <profile.test>test,testdev</profile.test>
                 <spring.profiles.active>dev${profile.tls}${profile.no-liquibase}</spring.profiles.active>
@@ -929,7 +929,7 @@
             <properties>
                 <!-- default Spring profiles -->
                 <liquibase-plugin.password/>
-                <liquibase-plugin.url>jdbc:mysql://localhost:3306/jhonline</liquibase-plugin.url>
+                <liquibase-plugin.url>jdbc:mysql://localhost:3306/jhipster-online</liquibase-plugin.url>
                 <liquibase-plugin.username>root</liquibase-plugin.username>
                 <profile.test>test,testprod</profile.test>
                 <spring.profiles.active>prod${profile.api-docs}${profile.swagger}${profile.tls}${profile.e2e}${profile.no-liquibase}</spring.profiles.active>
