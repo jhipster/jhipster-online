@@ -27,6 +27,7 @@ import io.github.jhipster.online.domain.JdlMetadata;
 import io.github.jhipster.online.domain.User;
 import io.github.jhipster.online.domain.enums.GitProvider;
 import io.github.jhipster.online.repository.AuthorityRepository;
+import io.github.jhipster.online.repository.GenerationTaskRepository;
 import io.github.jhipster.online.repository.GitCompanyRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.security.AuthoritiesConstants;
@@ -79,6 +80,8 @@ public class UserService {
 
     private final JdlService jdlService;
 
+    private final GenerationTaskRepository generationTaskRepository;
+
     public UserService(
         UserRepository userRepository,
         PasswordEncoder passwordEncoder,
@@ -89,8 +92,10 @@ public class UserService {
         GitCompanyRepository gitCompanyRepository,
         GitlabService gitlabService,
         JdlMetadataService jdlMetadataService,
-        JdlService jdlService
+        JdlService jdlService,
+        GenerationTaskRepository generationTaskRepository
     ) {
+        this.generationTaskRepository = generationTaskRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authorityRepository = authorityRepository;
@@ -190,6 +195,7 @@ public class UserService {
         if (existingUser.getActivated()) {
             return false;
         }
+        generationTaskRepository.detachUserLogin(existingUser.getLogin());
         userRepository.delete(existingUser);
         userRepository.flush();
         this.clearUserCaches(existingUser);
@@ -268,7 +274,12 @@ public class UserService {
             .map(Optional::get)
             .map(user -> {
                 this.clearUserCaches(user);
+                String previousLogin = user.getLogin();
                 user.setLogin(userDTO.getLogin().toLowerCase());
+                if (!user.getLogin().equals(previousLogin)) {
+                    // Generation tasks are keyed by login: they follow the user
+                    generationTaskRepository.renameUserLogin(previousLogin, user.getLogin());
+                }
                 user.setFirstName(userDTO.getFirstName());
                 user.setLastName(userDTO.getLastName());
                 if (userDTO.getEmail() != null) {
@@ -305,6 +316,9 @@ public class UserService {
             if (gitlabService.isEnabled()) {
                 gitlabService.deleteAllOrganizationsUser(user);
             }
+            // Generation tasks are keyed by login: a later account with the same login must not inherit them, nor
+            // their quota and downloads, during the retention
+            generationTaskRepository.detachUserLogin(user.getLogin());
             userRepository.delete(user);
             this.clearUserCaches(user);
             log.debug("Deleted User: {}", user);
@@ -417,6 +431,7 @@ public class UserService {
             .findAllByActivatedIsFalseAndActivationKeyIsNotNullAndCreatedDateBefore(Instant.now().minus(3, ChronoUnit.DAYS))
             .forEach(user -> {
                 log.debug("Deleting not activated user {}", user.getLogin());
+                generationTaskRepository.detachUserLogin(user.getLogin());
                 userRepository.delete(user);
                 this.clearUserCaches(user);
             });

@@ -31,8 +31,14 @@ public class MDCInterceptor implements AsyncHandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         Optional<String> currentUser = SecurityUtils.getCurrentUserLogin();
-        currentUser.ifPresent(s -> MDC.put("user", s));
+        currentUser.ifPresentOrElse(s -> MDC.put("user", s), () -> MDC.remove("user"));
         return true;
+    }
+
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+        // Server threads are reused: without this, logs of the next request on the thread name this user.
+        MDC.remove("user");
     }
 
     @Override

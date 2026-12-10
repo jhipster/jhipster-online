@@ -26,11 +26,8 @@ import io.github.jhipster.online.domain.enums.GitProvider;
 import io.github.jhipster.online.security.AuthoritiesConstants;
 import io.github.jhipster.online.service.*;
 import io.github.jhipster.online.util.SanitizeInputs;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.UUID;
-import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -44,6 +41,9 @@ import org.springframework.web.bind.annotation.*;
 public class GeneratorResource {
 
     private final Logger log = LoggerFactory.getLogger(GeneratorResource.class);
+
+    /** When a download found no free generator, how long the browser should wait before it tries again. */
+    static final String RETRY_AFTER_SECONDS = "30";
 
     private final GeneratorService generatorService;
 
@@ -114,26 +114,21 @@ public class GeneratorResource {
         applicationConfiguration = SanitizeInputs.sanitizeInput(applicationConfiguration);
         log.info("Downloading application - .yo-rc.json: {}", applicationConfiguration);
         String applicationId = UUID.randomUUID().toString();
-        String zippedApplication;
+        byte[] out;
         try {
-            zippedApplication = this.generatorService.generateZippedApplication(applicationId, applicationConfiguration);
+            out = this.generatorService.generateZippedApplication(applicationId, applicationConfiguration);
+        } catch (GeneratorQueue.GeneratorBusyException busy) {
+            log.info("No free generator for download {}: {}", applicationId, busy.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS).build();
         } catch (IOException ioe) {
             log.error("Error generating application", ioe);
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
         }
-        InputStream inputStream;
-        try {
-            inputStream = new FileInputStream(zippedApplication);
-            byte[] out = IOUtils.toByteArray(inputStream);
-            HttpHeaders responseHeaders = new HttpHeaders();
-            responseHeaders.add("content-disposition", "attachment; filename=application.zip");
-            responseHeaders.add("Content-Type", "application/octet-stream");
-            responseHeaders.add("Content-Transfer-Encoding", "binary");
-            responseHeaders.add("Content-Length", String.valueOf(out.length));
-            return new ResponseEntity<>(out, responseHeaders, HttpStatus.OK);
-        } catch (IOException ioe) {
-            log.error("Error sending zipped application", ioe);
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
-        }
+        HttpHeaders responseHeaders = new HttpHeaders();
+        responseHeaders.add("content-disposition", "attachment; filename=application.zip");
+        responseHeaders.add("Content-Type", "application/octet-stream");
+        responseHeaders.add("Content-Transfer-Encoding", "binary");
+        responseHeaders.add("Content-Length", String.valueOf(out.length));
+        return new ResponseEntity<>(out, responseHeaders, HttpStatus.OK);
     }
 }

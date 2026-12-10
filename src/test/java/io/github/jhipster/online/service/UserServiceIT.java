@@ -23,7 +23,10 @@ import static org.mockito.Mockito.when;
 
 import io.github.jhipster.online.JhonlineApp;
 import io.github.jhipster.online.config.Constants;
+import io.github.jhipster.online.domain.GenerationTask;
 import io.github.jhipster.online.domain.User;
+import io.github.jhipster.online.domain.enums.GenerationTaskStatus;
+import io.github.jhipster.online.repository.GenerationTaskRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.service.dto.UserDTO;
 import java.time.Instant;
@@ -45,6 +48,7 @@ import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.data.auditing.DateTimeProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import tech.jhipster.security.RandomUtil;
 
@@ -78,6 +82,12 @@ class UserServiceIT {
     @Autowired
     private AuditingHandler auditingHandler;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private GenerationTaskRepository generationTaskRepository;
+
     @Mock
     private DateTimeProvider dateTimeProvider;
 
@@ -97,6 +107,48 @@ class UserServiceIT {
 
         when(dateTimeProvider.getNow()).thenReturn(Optional.of(LocalDateTime.now()));
         auditingHandler.setDateTimeProvider(dateTimeProvider);
+    }
+
+    @Test
+    @Transactional
+    void assertThatChangingTheLoginKeepsTheGenerationTasksOfTheUser() {
+        userRepository.saveAndFlush(user);
+        GenerationTask task = new GenerationTask();
+        task.setId("task-of-johndoe");
+        task.setUserLogin(DEFAULT_LOGIN);
+        task.setTool("create_app");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        generationTaskRepository.saveAndFlush(task);
+
+        UserDTO renamed = new UserDTO(user);
+        renamed.setLogin("janedoe");
+        userService.updateUser(renamed);
+        generationTaskRepository.flush();
+
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-johndoe", "janedoe")).isPresent();
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-johndoe", DEFAULT_LOGIN)).isEmpty();
+    }
+
+    @Test
+    @Transactional
+    void assertThatDeletingTheUserDetachesTheirGenerationTasks() {
+        userRepository.saveAndFlush(user);
+        GenerationTask task = new GenerationTask();
+        task.setId("task-of-deleted-johndoe");
+        task.setUserLogin(DEFAULT_LOGIN);
+        task.setTool("create_app");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        generationTaskRepository.saveAndFlush(task);
+
+        userService.deleteUser(DEFAULT_LOGIN);
+        generationTaskRepository.flush();
+
+        // A new account that registers the same login does not own the task, and it does not count against its quota
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-deleted-johndoe", DEFAULT_LOGIN)).isEmpty();
+        assertThat(
+            generationTaskRepository.countByUserLoginAndCreatedDateAfter(DEFAULT_LOGIN, Instant.now().minus(1, ChronoUnit.DAYS))
+        ).isZero();
+        assertThat(generationTaskRepository.findById("task-of-deleted-johndoe")).isPresent();
     }
 
     @Test
@@ -190,6 +242,53 @@ class UserServiceIT {
         userService.removeNotActivatedUsers();
         users = userRepository.findAllByActivatedIsFalseAndActivationKeyIsNotNullAndCreatedDateBefore(now.minus(3, ChronoUnit.DAYS));
         assertThat(users).isEmpty();
+    }
+
+    @Test
+    @Transactional
+    void assertThatRemovingNotActivatedUsersDetachesTheirGenerationTasks() {
+        Instant now = Instant.now();
+        when(dateTimeProvider.getNow()).thenReturn(Optional.of(now.minus(4, ChronoUnit.DAYS)));
+        user.setActivated(false);
+        user.setActivationKey(RandomStringUtils.random(20));
+        User dbUser = userRepository.saveAndFlush(user);
+        dbUser.setCreatedDate(now.minus(4, ChronoUnit.DAYS));
+        userRepository.saveAndFlush(user);
+        GenerationTask task = new GenerationTask();
+        task.setId("task-of-not-activated-johndoe");
+        task.setUserLogin(DEFAULT_LOGIN);
+        task.setTool("create_app");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        generationTaskRepository.saveAndFlush(task);
+
+        userService.removeNotActivatedUsers();
+        generationTaskRepository.flush();
+
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-not-activated-johndoe", DEFAULT_LOGIN)).isEmpty();
+        assertThat(generationTaskRepository.findById("task-of-not-activated-johndoe")).isPresent();
+    }
+
+    @Test
+    @Transactional
+    void assertThatRegisteringTheLoginOfANotActivatedUserDoesNotInheritTheirGenerationTasks() {
+        user.setActivated(false);
+        userRepository.saveAndFlush(user);
+        GenerationTask task = new GenerationTask();
+        task.setId("task-of-replaced-johndoe");
+        task.setUserLogin(DEFAULT_LOGIN);
+        task.setTool("create_app");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        generationTaskRepository.saveAndFlush(task);
+
+        UserDTO newUser = new UserDTO();
+        newUser.setLogin(DEFAULT_LOGIN);
+        newUser.setEmail("other-" + DEFAULT_EMAIL);
+        newUser.setLangKey(DEFAULT_LANGKEY);
+        userService.registerUser(newUser, "a-new-password");
+        generationTaskRepository.flush();
+
+        assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-replaced-johndoe", DEFAULT_LOGIN)).isEmpty();
+        assertThat(generationTaskRepository.findById("task-of-replaced-johndoe")).isPresent();
     }
 
     @Test
