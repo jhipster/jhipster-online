@@ -46,7 +46,7 @@ export function setupGitConfiguration(gitConfigurationService: GitConfigurationS
     JhonlineHomeModule,
     // jhipster-needle-angular-add-module JHipster will add new module here
     JhonlineEntityModule,
-    JhonlineAppRoutingModule
+    JhonlineAppRoutingModule,
   ],
   declarations: [MainComponent, NavbarComponent, ErrorComponent, PageRibbonComponent, FooterComponent],
   providers: [
@@ -55,13 +55,16 @@ export function setupGitConfiguration(gitConfigurationService: GitConfigurationS
       provide: APP_INITIALIZER,
       useFactory: setupGitConfiguration,
       deps: [GitConfigurationService],
-      multi: true
-    }
+      multi: true,
+    },
   ],
-  bootstrap: [MainComponent]
+  bootstrap: [MainComponent],
 })
 export class JhonlineAppModule {
-  constructor(public router: Router, public googleAnalyticsEventsService: GoogleAnalyticsEventsService) {
+  constructor(
+    public router: Router,
+    public googleAnalyticsEventsService: GoogleAnalyticsEventsService,
+  ) {
     this.router.events.subscribe(event => {
       if (event instanceof NavigationEnd) {
         gtag('set', 'page', 'start' + event.urlAfterRedirects);

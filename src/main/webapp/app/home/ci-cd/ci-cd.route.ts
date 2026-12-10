@@ -27,9 +27,9 @@ export const CI_CD_ROUTE: Route = {
   component: CiCdComponent,
   data: {
     authorities: ['ROLE_USER'],
-    pageTitle: 'Continuous Integration'
+    pageTitle: 'Continuous Integration',
   },
-  canActivate: [UserRouteAccessService]
+  canActivate: [UserRouteAccessService],
 };
 
 export const CI_CD_OUTPUT_ROUTE: Route = {
@@ -37,8 +37,8 @@ export const CI_CD_OUTPUT_ROUTE: Route = {
   component: CiCdOutputDialogComponent,
   data: {
     authorities: ['ROLE_USER'],
-    pageTitle: 'Continuous Integration'
+    pageTitle: 'Continuous Integration',
   },
   canActivate: [UserRouteAccessService],
-  outlet: 'popup'
+  outlet: 'popup',
 };

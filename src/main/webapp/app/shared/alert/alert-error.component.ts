@@ -33,7 +33,7 @@ import { AlertError } from './alert-error.model';
         </ngb-alert>
       </div>
     </div>
-  `
+  `,
 })
 export class AlertErrorComponent implements OnDestroy {
   alerts: JhiAlert[] = [];
@@ -41,7 +41,10 @@ export class AlertErrorComponent implements OnDestroy {
   httpErrorListener: Subscription;
   caseMap: Map<number, Function>;
 
-  constructor(private alertService: JhiAlertService, private eventManager: JhiEventManager) {
+  constructor(
+    private alertService: JhiAlertService,
+    private eventManager: JhiEventManager,
+  ) {
     this.caseMap = new Map<number, Function>();
     /* eslint-disable */
     this.caseMap.set(0, (context: AlertErrorComponent, httpErrorResponse: HttpErrorResponse) => {
@@ -55,13 +58,13 @@ export class AlertErrorComponent implements OnDestroy {
       const arr = httpErrorResponse.headers.keys();
       let errorHeader = null;
       arr.forEach(entry => {
-        if (entry.toLowerCase().endsWith('app-error')) {
+        if (entry.toLowerCase().endsWith('-error')) {
           errorHeader = httpErrorResponse.headers.get(entry);
         }
       });
       if (errorHeader) {
         this.addErrorAlert(errorHeader);
-      } else if (httpErrorResponse.error !== '' && httpErrorResponse.error.fieldErrors) {
+      } else if (httpErrorResponse.error?.fieldErrors) {
         const fieldErrors = httpErrorResponse.error.fieldErrors;
         for (const fieldError of fieldErrors) {
           if (['Min', 'Max', 'DecimalMin', 'DecimalMax'].includes(fieldError.message)) {
@@ -72,7 +75,7 @@ export class AlertErrorComponent implements OnDestroy {
           const fieldName = convertedField.charAt(0).toUpperCase() + convertedField.slice(1);
           this.addErrorAlert('Error on field "' + fieldName + '"');
         }
-      } else if (httpErrorResponse.error !== '' && httpErrorResponse.error.message) {
+      } else if (httpErrorResponse.error?.message) {
         this.addErrorAlert(httpErrorResponse.error.message);
       } else {
         this.addErrorAlert(httpErrorResponse.error);
@@ -89,7 +92,7 @@ export class AlertErrorComponent implements OnDestroy {
       const lambda = this.caseMap.get(httpErrorResponse.status);
       if (lambda) {
         lambda(this, httpErrorResponse);
-      } else if (httpErrorResponse.error !== '' && httpErrorResponse.error.message) {
+      } else if (httpErrorResponse.error?.message) {
         this.addErrorAlert(httpErrorResponse.error.message);
       } else {
         this.addErrorAlert(httpErrorResponse.error);
@@ -120,7 +123,7 @@ export class AlertErrorComponent implements OnDestroy {
       msg: message,
       timeout: 5000,
       toast: this.alertService.isToast(),
-      scoped: true
+      scoped: true,
     };
 
     this.alerts.push(this.alertService.addAlert(newAlert, this.alerts));

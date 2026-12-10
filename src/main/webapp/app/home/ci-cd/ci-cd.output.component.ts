@@ -23,7 +23,7 @@ import { CiCdService } from './ci-cd.service';
 
 @Component({
   selector: 'jhi-ci-cd-output-dialog',
-  templateUrl: './ci-cd.output.component.html'
+  templateUrl: './ci-cd.output.component.html',
 })
 export class CiCdOutputDialogComponent implements OnInit {
   logs = '';
@@ -40,7 +40,10 @@ export class CiCdOutputDialogComponent implements OnInit {
   gitlabHost: string | undefined;
   githubHost: string | undefined;
 
-  constructor(private activeModal: NgbActiveModal, private ciCdService: CiCdService) {}
+  constructor(
+    private activeModal: NgbActiveModal,
+    private ciCdService: CiCdService,
+  ) {}
 
   ngOnInit(): void {
     this.updateLogsData();
@@ -69,7 +72,7 @@ export class CiCdOutputDialogComponent implements OnInit {
         },
         () => {
           this.logs += 'Server disconnected...';
-        }
+        },
       );
     }
   }

@@ -26,7 +26,7 @@ import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'jhi-jdl-metadata',
-  templateUrl: './jdl-metadata.component.html'
+  templateUrl: './jdl-metadata.component.html',
 })
 export class JdlMetadataComponent implements OnInit, OnDestroy {
   jdlMetadata: JdlMetadata[] | undefined;
@@ -40,7 +40,7 @@ export class JdlMetadataComponent implements OnInit, OnDestroy {
     private jdlMetadataService: JdlMetadataService,
     private alertService: JhiAlertService,
     private eventManager: JhiEventManager,
-    private accountService: AccountService
+    private accountService: AccountService,
   ) {
     this.predicate = 'name';
     this.ascending = true;
@@ -50,7 +50,7 @@ export class JdlMetadataComponent implements OnInit, OnDestroy {
     this.jdlRefresh = true;
     this.jdlMetadataService
       .query({
-        sort: this.sort()
+        sort: this.sort(),
       })
       .subscribe(
         (res: any) => {
@@ -60,7 +60,7 @@ export class JdlMetadataComponent implements OnInit, OnDestroy {
         (res: any) => {
           this.onError(res.json);
           this.jdlRefresh = false;
-        }
+        },
       );
   }
 

@@ -26,6 +26,6 @@ import { configurationRoute } from './configuration.route';
 
 @NgModule({
   imports: [JhonlineSharedModule, RouterModule.forChild([configurationRoute])],
-  declarations: [ConfigurationComponent]
+  declarations: [ConfigurationComponent],
 })
 export class ConfigurationModule {}

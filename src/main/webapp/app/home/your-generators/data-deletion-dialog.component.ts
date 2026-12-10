@@ -25,20 +25,20 @@ import { GeneratorIdentityService } from './generator-identity.service';
 
 @Component({
   selector: 'jhi-data-deletion',
-  templateUrl: './data-deletion-dialog.component.html'
+  templateUrl: './data-deletion-dialog.component.html',
 })
 export class DataDeletionDialogComponent {
   constructor(
     private generatorIdentityService: GeneratorIdentityService,
     private eventManager: JhiEventManager,
-    private activeModal: NgbActiveModal
+    private activeModal: NgbActiveModal,
   ) {}
 
   confirmDeletion(): void {
     this.generatorIdentityService.deleteStatistics().subscribe(() => {
       this.eventManager.broadcast({
         name: 'statisticsModification',
-        content: 'Delete all user related statistics'
+        content: 'Delete all user related statistics',
       });
       this.activeModal.close();
     });

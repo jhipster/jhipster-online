@@ -70,12 +70,10 @@ public class AuditEventService {
     public void removeOldAuditEvents() {
         persistenceAuditEventRepository
             .findByAuditEventDateBefore(Instant.now().minus(jHipsterProperties.getAuditEvents().getRetentionPeriod(), ChronoUnit.DAYS))
-            .forEach(
-                auditEvent -> {
-                    log.debug("Deleting audit data {}", auditEvent);
-                    persistenceAuditEventRepository.delete(auditEvent);
-                }
-            );
+            .forEach(auditEvent -> {
+                log.debug("Deleting audit data {}", auditEvent);
+                persistenceAuditEventRepository.delete(auditEvent);
+            });
     }
 
     public Page<AuditEvent> findAll(Pageable pageable) {

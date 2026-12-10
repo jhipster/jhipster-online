@@ -77,9 +77,9 @@ public class GeneratorResource {
         User user = userService.getUser();
         log.debug("Reading application configuration");
         Object document = Configuration.defaultConfiguration().jsonProvider().parse(applicationConfiguration);
-        GitProvider provider = GitProvider
-            .getGitProviderByValue(JsonPath.read(document, "$.git-provider"))
-            .orElseThrow(() -> new Exception("No git provider"));
+        GitProvider provider = GitProvider.getGitProviderByValue(JsonPath.read(document, "$.git-provider")).orElseThrow(() ->
+            new Exception("No git provider")
+        );
         String gitCompany = JsonPath.read(document, "$.git-company");
         String repositoryName = JsonPath.read(document, "$.repository-name");
         String applicationId = UUID.randomUUID().toString();

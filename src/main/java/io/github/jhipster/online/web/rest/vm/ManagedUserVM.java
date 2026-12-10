@@ -20,7 +20,7 @@
 package io.github.jhipster.online.web.rest.vm;
 
 import io.github.jhipster.online.service.dto.UserDTO;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.Size;
 
 /**
  * View Model extending the UserDTO, which is meant to be used in the user management UI.
@@ -29,7 +29,7 @@ public class ManagedUserVM extends UserDTO {
 
     public static final int PASSWORD_MIN_LENGTH = 4;
 
-    public static final int PASSWORD_MAX_LENGTH = 100;
+    public static final int PASSWORD_MAX_LENGTH = 72; // BCrypt only uses the first 72 bytes; Spring Security 7 rejects longer passwords
 
     @Size(min = PASSWORD_MIN_LENGTH, max = PASSWORD_MAX_LENGTH)
     private String password;

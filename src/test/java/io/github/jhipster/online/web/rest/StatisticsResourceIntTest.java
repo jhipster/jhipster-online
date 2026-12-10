@@ -36,7 +36,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockitoAnnotations;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -72,9 +71,6 @@ class StatisticsResourceIntTest {
 
     @Autowired
     private StatisticsService statisticsService;
-
-    @Autowired
-    private HttpMessageConverter<?>[] httpMessageConverters;
 
     @Autowired
     private ExceptionTranslator exceptionTranslator;
@@ -183,12 +179,7 @@ class StatisticsResourceIntTest {
             entityStatService
         );
 
-        this.restStatisticsMockMvc =
-            MockMvcBuilders
-                .standaloneSetup(statisticsResource)
-                .setMessageConverters(httpMessageConverters)
-                .setControllerAdvice(exceptionTranslator)
-                .build();
+        this.restStatisticsMockMvc = MockMvcBuilders.standaloneSetup(statisticsResource).setControllerAdvice(exceptionTranslator).build();
     }
 
     @Test
@@ -233,6 +224,24 @@ class StatisticsResourceIntTest {
         int databaseSizeAfterAdd = yoRCRepository.findAll().size();
 
         assertThat(databaseSizeAfterAdd).isEqualTo(databaseSizeBeforeAdd + 1);
+    }
+
+    @Test
+    @Transactional
+    void addEntryWithStringValuesForBooleanOptions() throws Exception {
+        // Recent generators send strings ("no", "elasticsearch", "kafka", "eureka") where older ones sent booleans
+        int databaseSizeBeforeAdd = yoRCRepository.findAll().size();
+        final String content = dummyYo(
+            generatorJhipsterWithoutCreationTimestamp
+                .replace("\"searchEngine\": false", "\"searchEngine\": \"elasticsearch\"")
+                .replace("\"messageBroker\": false", "\"messageBroker\": \"kafka\"")
+                .replace("\"serviceDiscoveryType\": false", "\"serviceDiscoveryType\": \"no\"")
+                .replace("\"testFrameworks\": []", "\"testFrameworks\": [\"cypress\", {\"unexpected\": \"object\"}]")
+        );
+
+        restStatisticsMockMvc.perform(post("/api/s/entry").content(content)).andExpect(status().isCreated());
+
+        assertThat(yoRCRepository.findAll()).hasSize(databaseSizeBeforeAdd + 1);
     }
 
     @Test

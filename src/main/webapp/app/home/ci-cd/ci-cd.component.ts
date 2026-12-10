@@ -27,7 +27,7 @@ import { CiCdService } from './ci-cd.service';
 
 @Component({
   selector: 'jhi-cicd',
-  templateUrl: './ci-cd.component.html'
+  templateUrl: './ci-cd.component.html',
 })
 export class CiCdComponent implements OnInit {
   submitted = false;
@@ -47,7 +47,11 @@ export class CiCdComponent implements OnInit {
 
   gitConfig: GitConfigurationModel | undefined;
 
-  constructor(private modalService: NgbModal, private gitConfigurationService: GitConfigurationService, private ciCdService: CiCdService) {}
+  constructor(
+    private modalService: NgbModal,
+    private gitConfigurationService: GitConfigurationService,
+    private ciCdService: CiCdService,
+  ) {}
 
   ngOnInit(): void {
     this.gitConfig = this.gitConfigurationService.gitConfig;
@@ -78,7 +82,7 @@ export class CiCdComponent implements OnInit {
           this.submitted = false;
         },
         // eslint-disable-next-line no-console
-        () => console.log('Error configuring CI/CD.')
+        () => console.log('Error configuring CI/CD.'),
       );
     }
   }

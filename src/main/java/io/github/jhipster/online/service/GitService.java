@@ -61,9 +61,9 @@ public class GitService {
         if (gitProvider.equals(GitProvider.GITHUB)) {
             urIish = new URIish(applicationProperties.getGithub().getHost() + "/" + organization + "/" + applicationName + ".git");
         } else if (gitProvider.equals(GitProvider.GITLAB)) {
-            urIish =
-                new URIish(applicationProperties.getGitlab().getHost() + "/" + organization + "/" + applicationName + ".git")
-                .setPass(user.getGitlabOAuthToken());
+            urIish = new URIish(applicationProperties.getGitlab().getHost() + "/" + organization + "/" + applicationName + ".git").setPass(
+                user.getGitlabOAuthToken()
+            );
         }
         RemoteAddCommand remoteAddCommand = git.remoteAdd();
         remoteAddCommand.setName("origin");
@@ -101,23 +101,19 @@ public class GitService {
 
         Git git = null;
         if (gitProvider.equals(GitProvider.GITLAB)) {
-            git =
-                Git
-                    .cloneRepository()
-                    .setURI(applicationProperties.getGitlab().getHost() + "/" + organization + "/" + applicationName + "" + ".git")
-                    .setDirectory(workingDir)
-                    .setCredentialsProvider(getCredentialProvider(user, gitProvider))
-                    .setCloneAllBranches(false)
-                    .call();
+            git = Git.cloneRepository()
+                .setURI(applicationProperties.getGitlab().getHost() + "/" + organization + "/" + applicationName + "" + ".git")
+                .setDirectory(workingDir)
+                .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+                .setCloneAllBranches(false)
+                .call();
         } else if (gitProvider.equals(GitProvider.GITHUB)) {
-            git =
-                Git
-                    .cloneRepository()
-                    .setURI(applicationProperties.getGithub().getHost() + "/" + organization + "/" + applicationName + ".git")
-                    .setDirectory(workingDir)
-                    .setCredentialsProvider(getCredentialProvider(user, gitProvider))
-                    .setCloneAllBranches(false)
-                    .call();
+            git = Git.cloneRepository()
+                .setURI(applicationProperties.getGithub().getHost() + "/" + organization + "/" + applicationName + ".git")
+                .setDirectory(workingDir)
+                .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+                .setCloneAllBranches(false)
+                .call();
         }
 
         log.debug("Repository successfully cloned");
@@ -138,7 +134,7 @@ public class GitService {
         File workingDir = new File(applicationProperties.getTmpFolder() + "/jhipster/applications/");
         if (workingDir.exists()) {
             File[] files = workingDir.listFiles();
-            Long tenMinutesAgo = System.currentTimeMillis() - (10 * 60_000);
+            Long tenMinutesAgo = System.currentTimeMillis() - 10 * 60_000;
             for (File file : files) {
                 if (file.lastModified() < tenMinutesAgo) {
                     log.info("Removing directory '{}'", file.getAbsolutePath());

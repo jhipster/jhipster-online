@@ -34,7 +34,7 @@ import { UserMgmtResetDialogComponent } from 'app/admin/user-management/user-man
     UserManagementDetailComponent,
     UserManagementUpdateComponent,
     UserManagementDeleteDialogComponent,
-    UserMgmtResetDialogComponent
-  ]
+    UserMgmtResetDialogComponent,
+  ],
 })
 export class UserManagementModule {}

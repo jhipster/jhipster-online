@@ -26,5 +26,10 @@ export interface IGeneratorIdentity {
 }
 
 export class GeneratorIdentity implements IGeneratorIdentity {
-  constructor(public id?: number, public host?: string, public guid?: string, public owner?: IUser) {}
+  constructor(
+    public id?: number,
+    public host?: string,
+    public guid?: string,
+    public owner?: IUser,
+  ) {}
 }

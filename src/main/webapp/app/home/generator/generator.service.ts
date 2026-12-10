@@ -29,7 +29,7 @@ export class GeneratorService {
     return this.http.post(
       'api/download-application',
       { 'generator-jhipster': jhipsterConfigurationModel },
-      { observe: 'response', responseType: 'blob' }
+      { observe: 'response', responseType: 'blob' },
     );
   }
 
@@ -37,7 +37,7 @@ export class GeneratorService {
     jhipsterConfigurationModel: JHipsterConfigurationModel,
     gitProvider: string,
     gitCompany: string,
-    repositoryName: string
+    repositoryName: string,
   ): Observable<string> {
     return this.http.post(
       'api/generate-application',
@@ -45,9 +45,9 @@ export class GeneratorService {
         'generator-jhipster': jhipsterConfigurationModel,
         'git-provider': gitProvider,
         'git-company': gitCompany,
-        'repository-name': repositoryName
+        'repository-name': repositoryName,
       },
-      { responseType: 'text' }
+      { responseType: 'text' },
     );
   }
 

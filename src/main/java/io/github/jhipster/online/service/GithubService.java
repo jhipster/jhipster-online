@@ -27,11 +27,11 @@ import io.github.jhipster.online.repository.GitCompanyRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.security.SecurityUtils;
 import io.github.jhipster.online.service.interfaces.GitProviderService;
+import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.util.*;
 import java.util.stream.Collectors;
-import javax.annotation.PostConstruct;
 import org.kohsuke.github.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -181,13 +181,13 @@ public class GithubService implements GitProviderService {
             this.logsService.addLog(applicationId, "GitHub repository created!");
 
             this.generatorService.generateGitApplication(
-                    user,
-                    applicationId,
-                    applicationConfiguration,
-                    organization,
-                    repositoryName,
-                    GitProvider.GITHUB
-                );
+                user,
+                applicationId,
+                applicationConfiguration,
+                organization,
+                repositoryName,
+                GitProvider.GITHUB
+            );
 
             this.logsService.addLog(applicationId, "Generation finished");
         } catch (Exception e) {
@@ -244,8 +244,7 @@ public class GithubService implements GitProviderService {
         GitHub gitHub,
         Set<GitCompany> currentGithubCompanies,
         Set<GitCompany> updatedGithubCompanies
-    )
-        throws IOException {
+    ) throws IOException {
         Map<String, GHOrganization> githubOrganizations = gitHub.getMyOrganizations();
         for (Map.Entry<String, GHOrganization> entry : githubOrganizations.entrySet()) {
             String githubOrganizationName = entry.getKey();
@@ -283,8 +282,7 @@ public class GithubService implements GitProviderService {
         String githubLogin,
         Set<GitCompany> currentGithubCompanies,
         List<String> organizationsProjects
-    )
-        throws Exception {
+    ) throws Exception {
         log.debug("Syncing user's projects");
         GitCompany myOrganization = isKnownCompany(ghMyself, currentGithubCompanies)
             ? findKnownGitCompany(ghMyself, currentGithubCompanies)

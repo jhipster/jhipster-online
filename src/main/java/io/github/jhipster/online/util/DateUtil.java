@@ -89,10 +89,16 @@ public class DateUtil {
     }
 
     public static YoRCColumn getYoColumnFromField(String field) {
-        return Arrays.stream(YoRCColumn.values()).filter(c -> c.getDatabaseValue().equals(field)).findFirst().orElse(null);
+        return Arrays.stream(YoRCColumn.values())
+            .filter(c -> c.getDatabaseValue().equals(field))
+            .findFirst()
+            .orElse(null);
     }
 
     public static EntityStatColumn getEntityColumnFromField(String field) {
-        return Arrays.stream(EntityStatColumn.values()).filter(c -> c.getDatabaseValue().equals(field)).findFirst().orElse(null);
+        return Arrays.stream(EntityStatColumn.values())
+            .filter(c -> c.getDatabaseValue().equals(field))
+            .findFirst()
+            .orElse(null);
     }
 }

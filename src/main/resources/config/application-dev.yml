@@ -20,6 +20,11 @@ logging:
     io.github.jhipster.online: DEBUG
 
 spring:
+  docker:
+    compose:
+      # Used only with the opt-in docker-compose Maven profile (./mvnw -Pdev,docker-compose)
+      file: src/main/docker/mysql.yml
+      lifecycle-management: start-only
   devtools:
     restart:
       enabled: true
@@ -103,9 +108,10 @@ jhipster:
       enabled: false
       host: localhost
       port: 5000
-      queue-size: 512
+      ring-buffer-size: 512
   audit-events:
     retention-period: 30 # Number of days before audit events are deleted.
+
 
 # ===================================================================
 # Application specific properties

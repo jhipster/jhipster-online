@@ -25,7 +25,11 @@ import { User, UserService } from 'app/core';
 @Injectable({ providedIn: 'root' })
 export class UserModalService {
   private isOpen = false;
-  constructor(private modalService: NgbModal, private router: Router, private userService: UserService) {}
+  constructor(
+    private modalService: NgbModal,
+    private router: Router,
+    private userService: UserService,
+  ) {}
 
   open(component: Component, login?: string): NgbModalRef {
     if (this.isOpen) {
@@ -51,7 +55,7 @@ export class UserModalService {
       () => {
         this.router.navigate([{ outlets: { popup: null } }], { replaceUrl: true });
         this.isOpen = false;
-      }
+      },
     );
     return modalRef;
   }

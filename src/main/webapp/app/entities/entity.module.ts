@@ -31,6 +31,6 @@ import { RouterModule } from '@angular/router';
         }
         /* jhipster-needle-add-entity-module - JHipster will add entity modules here */
     ]),
-  ]
+  ],
 })
 export class JhonlineEntityModule {}

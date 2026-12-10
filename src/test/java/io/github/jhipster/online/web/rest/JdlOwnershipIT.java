@@ -38,8 +38,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -87,16 +87,13 @@ class JdlOwnershipIT {
 
     @AfterEach
     void cleanup() {
-        new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-                status -> {
-                    for (String id : createdJdlIds) {
-                        jdbcTemplate.update("delete from jdl where jdl_metadata_id = ?", id);
-                        jdbcTemplate.update("delete from jdl_metadata where id = ?", id);
-                    }
-                    jdbcTemplate.update("delete from jhi_user where login = 'mallory'");
-                }
-            );
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (String id : createdJdlIds) {
+                jdbcTemplate.update("delete from jdl where jdl_metadata_id = ?", id);
+                jdbcTemplate.update("delete from jdl_metadata where id = ?", id);
+            }
+            jdbcTemplate.update("delete from jhi_user where login = 'mallory'");
+        });
         createdJdlIds.clear();
         if (cacheManager.getCache(JdlMetadata.class.getName()) != null) {
             Objects.requireNonNull(cacheManager.getCache(JdlMetadata.class.getName())).clear();
@@ -135,8 +132,13 @@ class JdlOwnershipIT {
     void anotherUserCannotTakeOverAModel() throws Exception {
         String id = createAsUser("Repro private", "entity Secret");
         assertThat(owner(id)).isEqualTo("user");
-        assertThat(mockMvc.perform(get("/api/jdl/" + id).with(user("mallory").roles("USER"))).andReturn().getResponse().getStatus())
-            .isNotEqualTo(200);
+        assertThat(
+            mockMvc
+                .perform(get("/api/jdl/" + id).with(user("mallory").roles("USER")))
+                .andReturn()
+                .getResponse()
+                .getStatus()
+        ).isNotEqualTo(200);
 
         MvcResult takeover = mockMvc
             .perform(
@@ -160,8 +162,9 @@ class JdlOwnershipIT {
         String id = createAsUser("Repro public", "entity Original");
         // The current API cannot set is_public (the DTO property "public" is not mapped to the entity's isPublic),
         // so a public row is simulated directly in the database, committed.
-        new TransactionTemplate(transactionManager)
-        .executeWithoutResult(status -> jdbcTemplate.update("update jdl_metadata set is_public = true where id = ?", id));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update("update jdl_metadata set is_public = true where id = ?", id)
+        );
         if (cacheManager.getCache(JdlMetadata.class.getName()) != null) {
             Objects.requireNonNull(cacheManager.getCache(JdlMetadata.class.getName())).clear();
         }
@@ -179,7 +182,13 @@ class JdlOwnershipIT {
         assertThat(overwrite.getResponse().getStatus()).isEqualTo(403);
         assertThat(content).isEqualTo("entity Original");
 
-        MvcResult removal = mockMvc.perform(delete("/api/jdl/" + id).with(user("mallory").roles("USER")).with(csrf())).andReturn();
+        MvcResult removal = mockMvc
+            .perform(
+                delete("/api/jdl/" + id)
+                    .with(user("mallory").roles("USER"))
+                    .with(csrf())
+            )
+            .andReturn();
         Integer left = jdbcTemplate.queryForObject("select count(*) from jdl_metadata where id = ?", Integer.class, id);
         assertThat(removal.getResponse().getStatus()).isEqualTo(403);
         assertThat(left).isEqualTo(1);

@@ -24,13 +24,13 @@ import io.github.jhipster.online.service.dto.RawSQLField;
 import io.github.jhipster.online.service.dto.TemporalCountDTO;
 import io.github.jhipster.online.service.dto.TemporalDistributionDTO;
 import io.github.jhipster.online.service.enums.TemporalValueType;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.CriteriaQuery;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
-import javax.persistence.EntityManager;
-import javax.persistence.criteria.CriteriaQuery;
 
 public final class QueryUtil {
 
@@ -56,14 +56,12 @@ public final class QueryUtil {
             .collect(Collectors.groupingBy(RawSQLField::getMoment))
             .entrySet()
             .stream()
-            .map(
-                entry -> {
-                    Instant date = TemporalValueType.absoluteMomentToInstant(entry.getKey().longValue(), dbTemporalFunction);
-                    Map<String, Long> values = new TreeMap<>();
-                    entry.getValue().forEach(e -> values.put(e.getField(), e.getCount()));
-                    return new TemporalDistributionDTO(date, values);
-                }
-            )
+            .map(entry -> {
+                Instant date = TemporalValueType.absoluteMomentToInstant(entry.getKey().longValue(), dbTemporalFunction);
+                Map<String, Long> values = new TreeMap<>();
+                entry.getValue().forEach(e -> values.put(e.getField(), e.getCount()));
+                return new TemporalDistributionDTO(date, values);
+            })
             .collect(Collectors.toList());
     }
 
@@ -78,12 +76,11 @@ public final class QueryUtil {
             .setParameter(DATE, after)
             .getResultList()
             .stream()
-            .map(
-                item ->
-                    new TemporalCountDTO(
-                        TemporalValueType.absoluteMomentToInstant(item.getMoment().longValue(), dbTemporalFunction),
-                        item.getCount()
-                    )
+            .map(item ->
+                new TemporalCountDTO(
+                    TemporalValueType.absoluteMomentToInstant(item.getMoment().longValue(), dbTemporalFunction),
+                    item.getCount()
+                )
             )
             .sorted(TemporalCountDTO::compareTo)
             .collect(Collectors.toList());

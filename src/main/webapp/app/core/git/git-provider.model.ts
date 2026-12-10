@@ -26,6 +26,6 @@ export class GitProviderModel {
     public gitProjects: any,
     public selectedGitProvider?: string,
     public selectedGitCompany?: string,
-    public selectedGitRepository?: string
+    public selectedGitRepository?: string,
   ) {}
 }

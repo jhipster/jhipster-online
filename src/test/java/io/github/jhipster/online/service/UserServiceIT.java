@@ -34,7 +34,11 @@ import java.util.Optional;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.auditing.AuditingHandler;
@@ -49,6 +53,8 @@ import tech.jhipster.security.RandomUtil;
  */
 @SpringBootTest(classes = JhonlineApp.class)
 @Transactional
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class UserServiceIT {
 
     private static final String DEFAULT_LOGIN = "johndoe";
@@ -213,6 +219,11 @@ class UserServiceIT {
         }
         final PageRequest pageable = PageRequest.of(0, (int) userRepository.count());
         final Page<UserDTO> allManagedUsers = userService.getAllManagedUsers(pageable);
-        assertThat(allManagedUsers.getContent().stream().noneMatch(user -> Constants.ANONYMOUS_USER.equals(user.getLogin()))).isTrue();
+        assertThat(
+            allManagedUsers
+                .getContent()
+                .stream()
+                .noneMatch(user -> Constants.ANONYMOUS_USER.equals(user.getLogin()))
+        ).isTrue();
     }
 }

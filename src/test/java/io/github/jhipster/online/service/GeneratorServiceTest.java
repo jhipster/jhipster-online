@@ -36,12 +36,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-@ExtendWith(SpringExtension.class)
+@ExtendWith({ SpringExtension.class, MockitoExtension.class })
+@MockitoSettings(strictness = Strictness.LENIENT)
 @EnableConfigurationProperties(value = ApplicationProperties.class)
 @TestPropertySource("classpath:config/application.yml")
 class GeneratorServiceTest {
@@ -93,7 +97,9 @@ class GeneratorServiceTest {
 
         verify(logsService).addLog(applicationId, "Creating `.yo-rc.json` file");
         verify(jHipsterService).generateApplication(applicationId, workingDir);
-        assertThat(new File(cwd + FILE_SEPARATOR + ".yo-rc.json")).isFile().hasContent(applicationConfiguration);
+        assertThat(new File(cwd + FILE_SEPARATOR + ".yo-rc.json"))
+            .isFile()
+            .hasContent(applicationConfiguration);
         verify(logsService).addLog(applicationId, "Pushing the application to the Git remote repository");
         verify(gitService).pushNewApplicationToGit(user, workingDir, "gh-org", "repo", GitProvider.GITHUB);
         verify(logsService).addLog(applicationId, "Application successfully pushed!");

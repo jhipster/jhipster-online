@@ -134,7 +134,9 @@ public class JHipsterService {
         }
         this.logsService.addLog(generationId, "Running `jhipster ci-cd`");
         // The ci-cd command does not accept --skip-git.
-        List<String> options = DEFAULT_OPTIONS.stream().filter(option -> !SKIP_GIT.equals(option)).collect(Collectors.toList());
+        List<String> options = DEFAULT_OPTIONS.stream()
+            .filter(option -> !SKIP_GIT.equals(option))
+            .collect(Collectors.toList());
         this.runJHipster(generationId, workingDir, options, "ci-cd", "--autoconfigure-" + ciCdTool.command());
     }
 
@@ -147,9 +149,9 @@ public class JHipsterService {
             List<String> command = jhipsterCommand(workingDir);
             command.addAll(Arrays.asList(args));
             command.addAll(options);
-            Map<String, String> environment = TEMPORARY_DIR_VARIABLES
-                .stream()
-                .collect(Collectors.toMap(variable -> variable, variable -> temporaryDir.toString()));
+            Map<String, String> environment = TEMPORARY_DIR_VARIABLES.stream().collect(
+                Collectors.toMap(variable -> variable, variable -> temporaryDir.toString())
+            );
             this.runProcess(generationId, workingDir, environment, command.toArray(new String[0]));
         } finally {
             FileUtils.deleteDirectory(temporaryDir.toFile());
@@ -225,7 +227,12 @@ public class JHipsterService {
             throw new IOException("\"" + jhipsterCommand + " " + INSTALL_PATH + "\" failed with exit code " + exitValue + ": " + output);
         }
         // The path is printed on the last line, after the JHipster banner.
-        String lastLine = output.lines().map(String::trim).filter(line -> !line.isEmpty()).reduce((first, second) -> second).orElse("");
+        String lastLine = output
+            .lines()
+            .map(String::trim)
+            .filter(line -> !line.isEmpty())
+            .reduce((first, second) -> second)
+            .orElse("");
         Path path = Paths.get(lastLine);
         if (!path.isAbsolute() || !Files.isRegularFile(path.resolve(JHIPSTER_CLI_SCRIPT))) {
             throw new IOException(
@@ -273,17 +280,15 @@ public class JHipsterService {
         processBuilder.environment().putAll(environment);
         Process p = processBuilder.start();
 
-        taskExecutor.execute(
-            () -> {
-                try {
-                    p.waitFor(timeout, TimeUnit.SECONDS);
-                    p.destroyForcibly();
-                } catch (InterruptedException e) {
-                    log.error("Unable to execute process successfully.", e);
-                    Thread.currentThread().interrupt();
-                }
+        taskExecutor.execute(() -> {
+            try {
+                p.waitFor(timeout, TimeUnit.SECONDS);
+                p.destroyForcibly();
+            } catch (InterruptedException e) {
+                log.error("Unable to execute process successfully.", e);
+                Thread.currentThread().interrupt();
             }
-        );
+        });
 
         BufferedReader input = new BufferedReader(new InputStreamReader(p.getInputStream()));
         String line;

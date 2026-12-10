@@ -1,7 +1,7 @@
 const { pathsToModuleNameMapper } = require('ts-jest');
 
 const {
-  compilerOptions: { paths = {}, baseUrl = './' }
+  compilerOptions: { paths = {}, baseUrl = './' },
 } = require('./tsconfig.json');
 const environment = require('./webpack/environment');
 
@@ -15,8 +15,8 @@ module.exports = {
     ...environment,
     'ts-jest': {
       stringifyContentPathRegex: '\\.html$',
-      tsconfig: '<rootDir>/tsconfig.spec.json'
-    }
+      tsconfig: '<rootDir>/tsconfig.spec.json',
+    },
   },
   coveragePathIgnorePatterns: ['<rootDir>/src/test/javascript'],
   moduleNameMapper: pathsToModuleNameMapper(paths, { prefix: `<rootDir>/${baseUrl}/` }),
@@ -24,7 +24,7 @@ module.exports = {
   testResultsProcessor: 'jest-sonar-reporter',
   testMatch: ['<rootDir>/src/test/javascript/spec/**/@(*.)@(spec.ts)'],
   testEnvironmentOptions: {
-    url: 'http://localhost/'
+    url: 'http://localhost/',
   },
-  roots: ['<rootDir>', `<rootDir>/${baseUrl}`]
+  roots: ['<rootDir>', `<rootDir>/${baseUrl}`],
 };

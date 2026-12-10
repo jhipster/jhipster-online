@@ -34,9 +34,9 @@ export class NotificationInterceptor implements HttpInterceptor {
           let alertParams = null;
 
           event.headers.keys().forEach(entry => {
-            if (entry.toLowerCase().endsWith('app-alert')) {
+            if (entry.toLowerCase().endsWith('-alert')) {
               alert = event.headers.get(entry);
-            } else if (entry.toLowerCase().endsWith('app-params')) {
+            } else if (entry.toLowerCase().endsWith('-params')) {
               alertParams = event.headers.get(entry);
             }
           });
@@ -45,7 +45,7 @@ export class NotificationInterceptor implements HttpInterceptor {
             this.alertService.success(alert, { param: alertParams });
           }
         }
-      })
+      }),
     );
   }
 }

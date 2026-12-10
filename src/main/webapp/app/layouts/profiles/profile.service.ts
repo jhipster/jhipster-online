@@ -40,7 +40,7 @@ export class ProfileService {
         const profileInfo: ProfileInfo = {
           activeProfiles: response.activeProfiles,
           inProduction: response.activeProfiles?.includes('prod'),
-          swaggerEnabled: response.activeProfiles?.includes('swagger')
+          swaggerEnabled: response.activeProfiles?.includes('swagger'),
         };
         if (response.activeProfiles && response['display-ribbon-on-profiles']) {
           const displayRibbonOnProfiles = response['display-ribbon-on-profiles'].split(',');
@@ -51,7 +51,7 @@ export class ProfileService {
         }
         return profileInfo;
       }),
-      shareReplay()
+      shareReplay(),
     );
     return this.profileInfo$;
   }

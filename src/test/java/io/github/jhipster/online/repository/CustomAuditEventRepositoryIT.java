@@ -25,12 +25,12 @@ import io.github.jhipster.online.JhonlineApp;
 import io.github.jhipster.online.config.Constants;
 import io.github.jhipster.online.config.audit.AuditEventConverter;
 import io.github.jhipster.online.domain.PersistentAuditEvent;
+import jakarta.servlet.http.HttpSession;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import javax.servlet.http.HttpSession;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -94,8 +94,9 @@ class CustomAuditEventRepositoryIT {
         assertThat(persistentAuditEvent.getAuditEventType()).isEqualTo(event.getType());
         assertThat(persistentAuditEvent.getData()).containsKey("test-key");
         assertThat(persistentAuditEvent.getData()).containsEntry("test-key", "test-value");
-        assertThat(persistentAuditEvent.getAuditEventDate().truncatedTo(ChronoUnit.MILLIS))
-            .isEqualTo(event.getTimestamp().truncatedTo(ChronoUnit.MILLIS));
+        assertThat(persistentAuditEvent.getAuditEventDate().truncatedTo(ChronoUnit.MILLIS)).isEqualTo(
+            event.getTimestamp().truncatedTo(ChronoUnit.MILLIS)
+        );
     }
 
     @Test
@@ -116,8 +117,9 @@ class CustomAuditEventRepositoryIT {
         assertThat(persistentAuditEvent.getData()).containsKey("test-key");
         String actualData = persistentAuditEvent.getData().get("test-key");
         assertThat(actualData).hasSize(EVENT_DATA_COLUMN_MAX_LENGTH).isSubstringOf(largeData);
-        assertThat(persistentAuditEvent.getAuditEventDate().truncatedTo(ChronoUnit.MILLIS))
-            .isEqualTo(event.getTimestamp().truncatedTo(ChronoUnit.MILLIS));
+        assertThat(persistentAuditEvent.getAuditEventDate().truncatedTo(ChronoUnit.MILLIS)).isEqualTo(
+            event.getTimestamp().truncatedTo(ChronoUnit.MILLIS)
+        );
     }
 
     @Test

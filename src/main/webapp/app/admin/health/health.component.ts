@@ -25,12 +25,15 @@ import { HealthModalComponent } from './health-modal.component';
 
 @Component({
   selector: 'jhi-health',
-  templateUrl: './health.component.html'
+  templateUrl: './health.component.html',
 })
 export class HealthComponent implements OnInit {
   health?: Health;
 
-  constructor(private modalService: NgbModal, private healthService: HealthService) {}
+  constructor(
+    private modalService: NgbModal,
+    private healthService: HealthService,
+  ) {}
 
   ngOnInit(): void {
     this.refresh();
@@ -51,7 +54,7 @@ export class HealthComponent implements OnInit {
         if (error.status === 503) {
           this.health = error.error;
         }
-      }
+      },
     );
   }
 

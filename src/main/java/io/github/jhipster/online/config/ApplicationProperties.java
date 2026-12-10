@@ -37,6 +37,8 @@ public class ApplicationProperties {
 
     private final Mail mail = new Mail();
 
+    private final Liquibase liquibase = new Liquibase();
+
     private String tmpFolder = System.getProperty("java.io.tmpdir");
 
     public JhipsterCmd getJhipsterCmd() {
@@ -61,6 +63,10 @@ public class ApplicationProperties {
 
     public Gitlab getGitlab() {
         return gitlab;
+    }
+
+    public Liquibase getLiquibase() {
+        return liquibase;
     }
 
     public Mail getMail() {
@@ -179,6 +185,19 @@ public class ApplicationProperties {
 
         public boolean isEnable() {
             return enable;
+        }
+    }
+
+    public static class Liquibase {
+
+        private Boolean asyncStart = true;
+
+        public Boolean getAsyncStart() {
+            return asyncStart;
+        }
+
+        public void setAsyncStart(Boolean asyncStart) {
+            this.asyncStart = asyncStart;
         }
     }
 }

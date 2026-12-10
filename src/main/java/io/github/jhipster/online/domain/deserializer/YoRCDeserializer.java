@@ -18,16 +18,15 @@
  */
 package io.github.jhipster.online.domain.deserializer;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.github.jhipster.online.domain.YoRC;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.deser.std.StdDeserializer;
+import tools.jackson.databind.node.ArrayNode;
 
 public class YoRCDeserializer extends StdDeserializer<YoRC> {
 
@@ -36,9 +35,9 @@ public class YoRCDeserializer extends StdDeserializer<YoRC> {
     }
 
     @Override
-    public YoRC deserialize(JsonParser jp, DeserializationContext ctxt) throws IOException {
+    public YoRC deserialize(JsonParser jp, DeserializationContext ctxt) {
         YoRC result = new YoRC();
-        JsonNode node = jp.getCodec().readTree(jp);
+        JsonNode node = ctxt.readTree(jp);
 
         String serverPort = getDefaultIfNull(node.get("serverPort"), "8080");
         String authenticationType = getDefaultIfNull(node.get("authenticationType"), "");
@@ -68,7 +67,7 @@ public class YoRCDeserializer extends StdDeserializer<YoRC> {
         if (node.get("testFrameworks") != null) {
             ArrayNode testFrameworks = (ArrayNode) node.get("testFrameworks");
             for (JsonNode testFramework : testFrameworks) {
-                switch (testFramework.asText().toLowerCase()) {
+                switch (testFramework.asString("").toLowerCase()) {
                     case "protractor":
                         hasProtractor = true;
                         break;
@@ -118,21 +117,21 @@ public class YoRCDeserializer extends StdDeserializer<YoRC> {
             return Instant.now();
         }
 
-        return Instant.ofEpochMilli(node.asLong());
+        return Instant.ofEpochMilli(node.asLong(0L));
     }
 
     private String getDefaultIfNull(JsonNode node, String defaultValue) {
-        return node == null ? defaultValue : node.asText();
+        return node == null ? defaultValue : node.asString("");
     }
 
     private boolean getDefaultIfNull(JsonNode node, boolean defaultValue) {
-        return node == null ? defaultValue : node.asBoolean();
+        return node == null ? defaultValue : node.asBoolean(false);
     }
 
     private Set<String> getLanguagesFromArrayNode(ArrayNode languagesNode) {
         Set<String> result = new HashSet<>();
         if (languagesNode != null) {
-            languagesNode.forEach(e -> result.add(e.asText()));
+            languagesNode.forEach(e -> result.add(e.asString("")));
         }
         return result;
     }

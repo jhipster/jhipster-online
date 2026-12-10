@@ -31,10 +31,10 @@ import io.github.jhipster.online.service.SubGenEventService;
 import io.github.jhipster.online.service.dto.SubGenEventDTO;
 import io.github.jhipster.online.service.mapper.SubGenEventMapper;
 import io.github.jhipster.online.web.rest.errors.ExceptionTranslator;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import javax.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,11 +43,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Test class for the SubGenEventResource REST controller.
@@ -95,7 +96,7 @@ class SubGenEventResourceIntTest {
     private SubGenEventMapper subGenEventMapper;
 
     @Autowired
-    private MappingJackson2HttpMessageConverter jacksonMessageConverter;
+    private JsonMapper jsonMapper;
 
     @Autowired
     private PageableHandlerMethodArgumentResolver pageableArgumentResolver;
@@ -114,14 +115,12 @@ class SubGenEventResourceIntTest {
     public void setup() {
         MockitoAnnotations.initMocks(this);
         final SubGenEventResource subGenEventResource = new SubGenEventResource(subGenEventService);
-        this.restSubGenEventMockMvc =
-            MockMvcBuilders
-                .standaloneSetup(subGenEventResource)
-                .setCustomArgumentResolvers(pageableArgumentResolver)
-                .setControllerAdvice(exceptionTranslator)
-                .setConversionService(createFormattingConversionService())
-                .setMessageConverters(jacksonMessageConverter)
-                .build();
+        this.restSubGenEventMockMvc = MockMvcBuilders.standaloneSetup(subGenEventResource)
+            .setCustomArgumentResolvers(pageableArgumentResolver)
+            .setControllerAdvice(exceptionTranslator)
+            .setConversionService(createFormattingConversionService())
+            .setMessageConverters(new JacksonJsonHttpMessageConverter(jsonMapper))
+            .build();
     }
 
     /**

@@ -19,8 +19,6 @@
 
 package io.github.jhipster.online.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jhipster.online.domain.*;
 import io.github.jhipster.online.service.dto.EntityStatsDTO;
 import io.github.jhipster.online.service.dto.SubGenEventDTO;
@@ -28,7 +26,6 @@ import io.github.jhipster.online.service.mapper.EntityStatsMapper;
 import io.github.jhipster.online.service.mapper.SubGenEventMapper;
 import io.github.jhipster.online.service.mapper.YoRCMapper;
 import io.github.jhipster.online.util.DateUtil;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +34,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class StatisticsService {
@@ -79,28 +78,27 @@ public class StatisticsService {
 
     @Transactional
     @Async("statisticsExecutor")
-    public void addEntry(String entry, String host) throws IOException {
+    public void addEntry(String entry, String host) {
         ObjectMapper mapper = new ObjectMapper();
         JsonNode jsonNodeRoot = mapper.readTree(entry);
         JsonNode jsonNodeGeneratorJHipster = jsonNodeRoot.get("generator-jhipster");
-        String generatorGuid = jsonNodeRoot.get("generator-id").asText();
-        String generatorVersion = jsonNodeRoot.get("generator-version").asText();
-        String gitProvider = jsonNodeRoot.get("git-provider").asText();
-        String nodeVersion = jsonNodeRoot.get("node-version").asText();
-        String os = jsonNodeRoot.get("os").asText();
-        String arch = jsonNodeRoot.get("arch").asText();
-        String cpu = jsonNodeRoot.get("cpu").asText();
-        String cores = jsonNodeRoot.get("cores").asText();
-        String memory = jsonNodeRoot.get("memory").asText();
-        String userLanguage = jsonNodeRoot.get("user-language").asText();
+        String generatorGuid = jsonNodeRoot.get("generator-id").asString("");
+        String generatorVersion = jsonNodeRoot.get("generator-version").asString("");
+        String gitProvider = jsonNodeRoot.get("git-provider").asString("");
+        String nodeVersion = jsonNodeRoot.get("node-version").asString("");
+        String os = jsonNodeRoot.get("os").asString("");
+        String arch = jsonNodeRoot.get("arch").asString("");
+        String cpu = jsonNodeRoot.get("cpu").asString("");
+        String cores = jsonNodeRoot.get("cores").asString("");
+        String memory = jsonNodeRoot.get("memory").asString("");
+        String userLanguage = jsonNodeRoot.get("user-language").asString("");
 
         YoRC yorc = mapper.treeToValue(jsonNodeGeneratorJHipster, YoRC.class);
 
         Instant now = Instant.now();
         DateUtil.setAbsoluteDate(yorc, now);
 
-        yorc
-            .jhipsterVersion(generatorVersion)
+        yorc.jhipsterVersion(generatorVersion)
             .gitProvider(gitProvider)
             .nodeVersion(nodeVersion)
             .os(os)

@@ -45,6 +45,6 @@ export class SubGenEvent implements ISubGenEvent {
     public type?: string,
     public event?: string,
     public date?: Moment,
-    public owner?: IGeneratorIdentity
+    public owner?: IGeneratorIdentity,
   ) {}
 }

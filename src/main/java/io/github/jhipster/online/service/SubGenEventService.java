@@ -31,14 +31,14 @@ import io.github.jhipster.online.service.dto.TemporalDistributionDTO;
 import io.github.jhipster.online.service.enums.TemporalValueType;
 import io.github.jhipster.online.service.mapper.SubGenEventMapper;
 import io.github.jhipster.online.service.util.QueryUtil;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.ParameterExpression;
+import jakarta.persistence.criteria.Root;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
-import javax.persistence.EntityManager;
-import javax.persistence.criteria.CriteriaBuilder;
-import javax.persistence.criteria.CriteriaQuery;
-import javax.persistence.criteria.ParameterExpression;
-import javax.persistence.criteria.Root;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -148,19 +148,17 @@ public class SubGenEventService {
             .setParameter(QueryUtil.TYPE, field.getDatabaseValue())
             .getResultList()
             .stream()
-            .map(
-                entry ->
-                    new TemporalCountDTO(
-                        TemporalValueType.absoluteMomentToInstant(entry.getMoment().longValue(), dbTemporalFunction),
-                        entry.getCount()
-                    )
+            .map(entry ->
+                new TemporalCountDTO(
+                    TemporalValueType.absoluteMomentToInstant(entry.getMoment().longValue(), dbTemporalFunction),
+                    entry.getCount()
+                )
             )
             .collect(Collectors.toList());
     }
 
     public List<TemporalDistributionDTO> getDeploymentToolDistribution(Instant after, TemporalValueType dbTemporalFunction) {
-        Map<SubGenEventType, List<TemporalCountDTO>> entries = Arrays
-            .stream(SubGenEventType.getDeploymentTools())
+        Map<SubGenEventType, List<TemporalCountDTO>> entries = Arrays.stream(SubGenEventType.getDeploymentTools())
             .map(deploymentTool -> new AbstractMap.SimpleEntry<>(deploymentTool, getFieldCount(after, deploymentTool, dbTemporalFunction)))
             .collect(Collectors.toMap(AbstractMap.SimpleEntry::getKey, AbstractMap.SimpleEntry::getValue));
 

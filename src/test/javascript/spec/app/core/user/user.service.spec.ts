@@ -33,7 +33,7 @@ describe('Service Tests', () => {
     beforeEach(() => {
       TestBed.configureTestingModule({
         imports: [HttpClientTestingModule],
-        providers: [JhiDateUtils]
+        providers: [JhiDateUtils],
       });
 
       service = TestBed.inject(UserService);
@@ -83,13 +83,13 @@ describe('Service Tests', () => {
         service.find('user').subscribe({
           error(error: HttpErrorResponse): void {
             expectedResult = error.status;
-          }
+          },
         });
 
         const req = httpMock.expectOne({ method: 'GET' });
         req.flush('Invalid request parameters', {
           status: 404,
-          statusText: 'Bad Request'
+          statusText: 'Bad Request',
         });
         expect(expectedResult).toEqual(404);
       });

@@ -33,17 +33,15 @@ describe('Component Tests', () => {
     const routerEventsSubject = new Subject<RouterEvent>();
     let titleService: Title;
 
-    beforeEach(
-      waitForAsync(() => {
-        TestBed.configureTestingModule({
-          imports: [JhonlineTestModule],
-          declarations: [MainComponent],
-          providers: [Title]
-        })
-          .overrideTemplate(MainComponent, '')
-          .compileComponents();
+    beforeEach(waitForAsync(() => {
+      TestBed.configureTestingModule({
+        imports: [JhonlineTestModule],
+        declarations: [MainComponent],
+        providers: [Title],
       })
-    );
+        .overrideTemplate(MainComponent, '')
+        .compileComponents();
+    }));
 
     beforeEach(() => {
       fixture = TestBed.createComponent(MainComponent);
