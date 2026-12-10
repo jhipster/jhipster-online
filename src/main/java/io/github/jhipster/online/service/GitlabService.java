@@ -35,6 +35,7 @@ import java.util.stream.Collectors;
 import org.gitlab.api.GitlabAPI;
 import org.gitlab.api.TokenType;
 import org.gitlab.api.models.GitlabMergeRequest;
+import org.gitlab.api.models.GitlabNamespace;
 import org.gitlab.api.models.GitlabProject;
 import org.gitlab.api.models.GitlabUser;
 import org.slf4j.Logger;
@@ -263,16 +264,18 @@ public class GitlabService implements GitProviderService {
     public String createRepository(User user, String group, String repositoryName, boolean privateRepository) throws IOException {
         GitlabAPI gitlab = getConnection(user);
         String visibility = privateRepository ? "private" : "public";
-        GitlabProject project;
-        if (group.equals(user.getGitlabUser())) {
-            GitlabProject request = new GitlabProject();
-            request.setName(repositoryName);
-            request.setVisibility(visibility);
-            project = gitlab.createProject(request);
-        } else {
-            project = gitlab.createProjectForGroup(repositoryName, gitlab.getGroup(group), null, visibility);
+        // The path too, not only the name: GitLab derives a missing path from the name and may rewrite it, and the push
+        // then goes to <group>/<repositoryName>.git
+        GitlabProject request = new GitlabProject();
+        request.setName(repositoryName);
+        request.setPath(repositoryName);
+        request.setVisibility(visibility);
+        if (!group.equals(user.getGitlabUser())) {
+            GitlabNamespace namespace = new GitlabNamespace();
+            namespace.setId(gitlab.getGroup(group).getId());
+            request.setNamespace(namespace);
         }
-        return project.getWebUrl();
+        return gitlab.createProject(request).getWebUrl();
     }
 
     @Override

@@ -90,6 +90,34 @@ class GenerationTaskServiceIT {
     }
 
     @Test
+    void aTaskThatAlreadyEndedIsNotMarkedRunning() {
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        // Marked failed by the stale sweep while it waited for a worker
+        service.markFailed(id, Map.of("error", "stale"));
+
+        assertThat(service.markRunning(id)).isFalse();
+        assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.FAILED);
+        assertThat(service.markRunning(UUID.randomUUID().toString())).isFalse();
+
+        String queued = UUID.randomUUID().toString();
+        service.create(queued, "alice", "create_app");
+        assertThat(service.markRunning(queued)).isTrue();
+    }
+
+    @Test
+    void aDeletedTaskNoLongerCountsAgainstTheQuota() {
+        String id = UUID.randomUUID().toString();
+        service.create(id, "carol", "create_app");
+        assertThat(service.countTasksSince("carol", java.time.Instant.now().minusSeconds(3600))).isEqualTo(1);
+
+        service.delete(id);
+
+        assertThat(repository.findById(id)).isEmpty();
+        assertThat(service.countTasksSince("carol", java.time.Instant.now().minusSeconds(3600))).isZero();
+    }
+
+    @Test
     void ownedTaskIsVisibleToItsOwnerOnly() {
         String id = UUID.randomUUID().toString();
         service.create(id, "alice", "create_app");

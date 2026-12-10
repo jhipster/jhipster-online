@@ -114,12 +114,33 @@ public class GenerationTaskService {
         pendingLogs.compute(id, (key, buffer) -> (buffer == null ? new StringBuilder() : buffer).append(line).append('\n'));
     }
 
-    public void markRunning(String id) {
+    /**
+     * Marks the task running, unless it already ended.
+     *
+     * @return whether the task is running now: false when it is unknown or already ended, for instance marked failed
+     *     by {@link #failStaleTasks} while it waited in a queue, so the caller must not run its work
+     */
+    public boolean markRunning(String id) {
+        java.util.concurrent.atomic.AtomicBoolean running = new java.util.concurrent.atomic.AtomicBoolean();
         update(id, task -> {
-            if (!task.getStatus().isFinished()) {
+            running.set(!task.getStatus().isFinished());
+            if (running.get()) {
                 task.setStatus(GenerationTaskStatus.RUNNING);
             }
         });
+        return running.get();
+    }
+
+    /** Deletes a task that never started, so it does not count against its user's quota. */
+    public void delete(String id) {
+        Lock lock = locks.get(id);
+        lock.lock();
+        try {
+            pendingLogs.remove(id);
+            transactionTemplate.executeWithoutResult(status -> repository.deleteById(id));
+        } finally {
+            lock.unlock();
+        }
     }
 
     public void markSucceeded(String id, Map<String, Object> result) {

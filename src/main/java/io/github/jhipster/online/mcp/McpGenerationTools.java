@@ -563,7 +563,12 @@ public class McpGenerationTools implements McpToolProvider {
         @Override
         public void run() {
             try {
-                tools.generationTaskService.markRunning(id);
+                if (!tools.generationTaskService.markRunning(id)) {
+                    // It waited in the pool's queue past the stale limit and was marked failed: the user may have
+                    // retried since, and the folder cleanup no longer counts it as active, so its work must not run
+                    log.info("MCP task {} ({}) ended before a worker was free: not run", id, tool);
+                    return;
+                }
                 tools.generationTaskService.markSucceeded(id, work.run());
             } catch (Throwable e) {
                 String message = redact(failureMessage(tool, e), secrets);
@@ -594,7 +599,13 @@ public class McpGenerationTools implements McpToolProvider {
         try {
             executor.execute(new TaskRun(id, tool, secrets, work, this));
         } catch (RejectedExecutionException e) {
-            fail(id, tool, "The server is busy. Retry in a few minutes.");
+            // Nothing ran: the reserved task must not count against the user's quota
+            try {
+                generationTaskService.delete(id);
+            } catch (RuntimeException deleteFailure) {
+                log.error("Could not delete MCP task {} ({}) refused by a full pool", id, tool, deleteFailure);
+                fail(id, tool, "The server is busy. Retry in a few minutes.");
+            }
             throw new IllegalArgumentException("The server is busy. Retry in a few minutes.");
         }
     }
