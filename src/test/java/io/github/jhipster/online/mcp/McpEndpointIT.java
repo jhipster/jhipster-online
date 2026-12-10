@@ -150,7 +150,7 @@ class McpEndpointIT {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             jdbcTemplate.update("delete from jdl where jdl_metadata_id in (select id from jdl_metadata where name like 'Mcp it %')");
             jdbcTemplate.update("delete from jdl_metadata where name like 'Mcp it %'");
-            jdbcTemplate.update("delete from generation_task where tool = 'mcp-it'");
+            jdbcTemplate.update("delete from generation_task where tool = 'mcp-it' or id like 'mcp-it-%'");
         });
     }
 
@@ -531,6 +531,27 @@ class McpEndpointIT {
         assertThat(own.path("structuredContent").path("log").asString()).contains("line one");
         String admin = new McpTestTokens(mockMvc).accessToken("admin", ALL_SCOPES);
         assertThat(call(admin, "get_task", Map.of("taskId", id)).path("isError").asBoolean()).isTrue();
+    }
+
+    @Test
+    void getTaskNeedsTheScopesOfTheToolThatStartedIt() throws Exception {
+        String createApp = "mcp-it-" + UUID.randomUUID();
+        generationTaskService.create(createApp, "user", "create_app");
+        String addCiCd = "mcp-it-" + UUID.randomUUID();
+        generationTaskService.create(addCiCd, "user", "add_ci_cd");
+        McpTestTokens tokens = new McpTestTokens(mockMvc);
+
+        String readOnly = tokens.accessToken("user", "jdl:read");
+        JsonNode refused = call(readOnly, "get_task", Map.of("taskId", createApp));
+        assertThat(refused.path("isError").asBoolean()).isTrue();
+        assertThat(refused.path("content").get(0).path("text").asString()).contains("app:generate");
+
+        String generate = tokens.accessToken("user", "app:generate");
+        assertThat(call(generate, "get_task", Map.of("taskId", createApp)).path("isError").asBoolean(false)).isFalse();
+        JsonNode repositoryTask = call(generate, "get_task", Map.of("taskId", addCiCd));
+        assertThat(repositoryTask.path("isError").asBoolean()).isTrue();
+        assertThat(repositoryTask.path("content").get(0).path("text").asString()).contains("git:write");
+        assertThat(call(token, "get_task", Map.of("taskId", addCiCd)).path("isError").asBoolean(false)).isFalse();
     }
 
     @Test

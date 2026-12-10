@@ -37,6 +37,8 @@ the token lacks gets `403 insufficient_scope` with the scopes to ask for.
 
 `validate_jdl`, `describe_options`, `show_jdl_diagram`, `upgrade_advisor`, `search_docs`, the skills and the prompts
 need only a signed-in token.
+`get_task` needs the scopes of the tool that started the task, since its result can hold a download link or a pull
+request: `app:generate`, plus `git:write` for `apply_jdl_to_repo` and `add_ci_cd`.
 
 ### See and revoke assistants
 

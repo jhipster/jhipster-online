@@ -152,7 +152,8 @@ public class DocsSearchService {
             try {
                 sections.addAll(DocsIndex.sections(page.toString(), fetch(page)));
                 indexed++;
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
+                // One page that cannot be read or parsed must not stop the whole index from building
                 log.debug("Skipped documentation page {}: {}", page, e.getMessage());
             }
             if (!properties.getDelay().isZero()) {
@@ -162,9 +163,10 @@ public class DocsSearchService {
         if (indexed == 0) {
             throw new IOException("no documentation page could be read");
         }
-        int previous = index.pages();
-        if (indexed * 2 < previous) {
-            throw new IOException("only " + indexed + " of the " + previous + " pages indexed last time could be read; keeping that index");
+        // Compared with the sitemap, not with the last index: a mostly failed crawl is refused, while a site that
+        // really got smaller is accepted instead of being crawled again every few minutes.
+        if (indexed * 2 < pages.size()) {
+            throw new IOException("only " + indexed + " of the " + pages.size() + " pages of the sitemap could be read; keeping the index");
         }
         index = new DocsIndex(sections, indexed);
         builtAt = Instant.now();
