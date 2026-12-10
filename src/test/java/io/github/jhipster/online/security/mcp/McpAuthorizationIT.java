@@ -44,6 +44,12 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -304,6 +310,59 @@ class McpAuthorizationIT {
     }
 
     @Test
+    void twoRefreshesWithTheSameTokenAtOnceRevokeTheGrant() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        Callable<MvcResult> refresh = () -> {
+            barrier.await(10, TimeUnit.SECONDS);
+            return mockMvc
+                .perform(
+                    post("/oauth2/token")
+                        .param("grant_type", "refresh_token")
+                        .param("refresh_token", tokens.refreshToken())
+                        .param("client_id", clientId)
+                )
+                .andReturn();
+        };
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        List<MvcResult> results;
+        try {
+            List<Future<MvcResult>> futures = executor.invokeAll(List.of(refresh, refresh));
+            results = List.of(futures.get(0).get(), futures.get(1).get());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        // Only one of the two gets tokens, and the other is a detected replay: it revokes the grant.
+        List<MvcResult> succeeded = results
+            .stream()
+            .filter(result -> result.getResponse().getStatus() == 200)
+            .toList();
+        assertThat(succeeded).hasSize(1);
+        MvcResult refused = results
+            .stream()
+            .filter(result -> result.getResponse().getStatus() != 200)
+            .findFirst()
+            .orElseThrow();
+        assertThat(refused.getResponse().getStatus()).isEqualTo(400);
+        assertThat(refused.getResponse().getContentAsString()).contains("invalid_grant");
+        JsonNode winner = JSON.readTree(succeeded.get(0).getResponse().getContentAsString());
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", winner.get("refresh_token").asString())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + winner.get("access_token").asString()))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void publicClientRevokesItsOwnRefreshToken() throws Exception {
         mockMvc
             .perform(get("/.well-known/oauth-authorization-server"))
@@ -409,6 +468,89 @@ class McpAuthorizationIT {
         assertThat(UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl()).build().getPath()).isEqualTo(
             "/oauth2/consent"
         );
+    }
+
+    @Test
+    void authorizationLeftAtTheConsentPageIsRemovedAfterADay() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        // The user gets to the consent page and closes the tab: the row holds a state, but no code or token
+        consentState(clientId, "jdl:read", Pkce.create(), login());
+        String registeredClientId = registeredClientRepository.findByClientId(clientId).getId();
+        String rows = "select count(*) from oauth2_authorization where registered_client_id = ?";
+        assertThat(jdbcTemplate.queryForObject(rows, Integer.class, registeredClientId)).isEqualTo(1);
+
+        mcpAuthorizationService.removeExpired();
+        assertThat(jdbcTemplate.queryForObject(rows, Integer.class, registeredClientId)).isEqualTo(1);
+
+        java.sql.Timestamp twoDaysAgo = java.sql.Timestamp.from(Instant.now().minus(2, java.time.temporal.ChronoUnit.DAYS));
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update(
+                "update oauth2_authorization set created_at = ? where registered_client_id = ?",
+                twoDaysAgo,
+                registeredClientId
+            )
+        );
+        mcpAuthorizationService.removeExpired();
+        assertThat(jdbcTemplate.queryForObject(rows, Integer.class, registeredClientId)).isZero();
+    }
+
+    @Test
+    void revokingSignsOutAtOnceEvenAfterARequestInBetween() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        String registeredClientId = registeredClientRepository.findByClientId(clientId).getId();
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+
+        // A request validated after the eviction but before the commit would cache the row as active again: the
+        // cache is evicted only once the delete is committed.
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            mcpAuthorizationService.revoke("user", registeredClientId);
+            // On another thread, so outside this transaction: the delete is not committed yet
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            try {
+                int inBetween = executor
+                    .submit(() ->
+                        mockMvc
+                            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+                            .andReturn()
+                            .getResponse()
+                            .getStatus()
+                    )
+                    .get(30, TimeUnit.SECONDS);
+                assertThat(inBetween).isEqualTo(200);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            } finally {
+                executor.shutdownNow();
+            }
+        });
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void authorizationWithoutScopeIsRefusedWithInvalidScope() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Pkce pkce = Pkce.create();
+        MvcResult result = mockMvc
+            .perform(
+                get("/oauth2/authorize")
+                    .queryParam("response_type", "code")
+                    .queryParam("client_id", clientId)
+                    .queryParam("redirect_uri", REDIRECT_URI)
+                    .queryParam("state", "client-state")
+                    .queryParam("code_challenge", pkce.challenge())
+                    .queryParam("code_challenge_method", "S256")
+                    .queryParam("resource", RESOURCE)
+                    .session(login())
+            )
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+        UriComponents redirect = UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl()).build();
+        assertThat(redirect.getHost()).isEqualTo("127.0.0.1");
+        assertThat(redirect.getQueryParams().getFirst("error")).isEqualTo("invalid_scope");
+        assertThat(redirect.getQueryParams().getFirst("state")).isEqualTo("client-state");
     }
 
     @Test

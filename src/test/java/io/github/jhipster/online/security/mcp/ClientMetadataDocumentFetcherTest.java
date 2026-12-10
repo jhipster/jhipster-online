@@ -40,6 +40,10 @@ import java.security.KeyStore;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
@@ -111,6 +115,55 @@ class ClientMetadataDocumentFetcherTest {
             for (HttpServer s : List.of(chunked, large, largeChunked, notFound)) {
                 s.stop(0);
             }
+        }
+    }
+
+    @Test
+    void aFullSetOfFetchSlotsIsNotRememberedAsAFailureOfTheClient() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        insecure.setTimeout(Duration.ofSeconds(10));
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure);
+        CountDownLatch arrived = new CountDownLatch(ClientMetadataDocumentFetcher.MAX_CONCURRENT_FETCHES);
+        CountDownLatch release = new CountDownLatch(1);
+        HttpServer slow = HttpServer.create(new InetSocketAddress(LOOPBACK, 0), 0);
+        slow.setExecutor(Executors.newCachedThreadPool());
+        slow.createContext("/", exchange -> {
+            arrived.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            handle(exchange, 404, "", false);
+        });
+        slow.start();
+        ExecutorService clients = Executors.newFixedThreadPool(ClientMetadataDocumentFetcher.MAX_CONCURRENT_FETCHES);
+        String base = "http://127.0.0.1:" + slow.getAddress().getPort();
+        try {
+            for (int i = 0; i < ClientMetadataDocumentFetcher.MAX_CONCURRENT_FETCHES; i++) {
+                String clientId = base + "/busy-" + i + ".json";
+                clients.submit(() -> {
+                    try {
+                        fetcher.fetch(clientId, "id");
+                    } catch (ClientMetadataDocumentFetcher.InvalidClientMetadataException e) {
+                        // 404 once released
+                    }
+                });
+            }
+            assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue();
+            String waiting = base + "/waiting.json";
+            assertThatThrownBy(() -> fetcher.fetch(waiting, "id")).hasMessageContaining("too many client metadata documents");
+
+            release.countDown();
+            clients.shutdown();
+            assertThat(clients.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+            // Once the load ends, the client that had to wait is fetched at once instead of being refused for a minute
+            assertThatThrownBy(() -> fetcher.fetch(waiting, "id")).hasMessageContaining("HTTP 404");
+        } finally {
+            release.countDown();
+            clients.shutdownNow();
+            slow.stop(0);
         }
     }
 
