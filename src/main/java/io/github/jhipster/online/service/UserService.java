@@ -27,6 +27,7 @@ import io.github.jhipster.online.domain.JdlMetadata;
 import io.github.jhipster.online.domain.User;
 import io.github.jhipster.online.domain.enums.GitProvider;
 import io.github.jhipster.online.repository.AuthorityRepository;
+import io.github.jhipster.online.repository.GenerationTaskRepository;
 import io.github.jhipster.online.repository.GitCompanyRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.security.AuthoritiesConstants;
@@ -79,6 +80,10 @@ public class UserService {
 
     private final JdlService jdlService;
 
+    private final McpAuthorizationService mcpAuthorizationService;
+
+    private final GenerationTaskRepository generationTaskRepository;
+
     public UserService(
         UserRepository userRepository,
         PasswordEncoder passwordEncoder,
@@ -89,8 +94,12 @@ public class UserService {
         GitCompanyRepository gitCompanyRepository,
         GitlabService gitlabService,
         JdlMetadataService jdlMetadataService,
-        JdlService jdlService
+        JdlService jdlService,
+        McpAuthorizationService mcpAuthorizationService,
+        GenerationTaskRepository generationTaskRepository
     ) {
+        this.mcpAuthorizationService = mcpAuthorizationService;
+        this.generationTaskRepository = generationTaskRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authorityRepository = authorityRepository;
@@ -124,6 +133,7 @@ public class UserService {
                 user.setPassword(passwordEncoder.encode(newPassword));
                 user.setResetKey(null);
                 user.setResetDate(null);
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 this.clearUserCaches(user);
                 return user;
             });
@@ -190,6 +200,7 @@ public class UserService {
         if (existingUser.getActivated()) {
             return false;
         }
+        generationTaskRepository.detachUserLogin(existingUser.getLogin());
         userRepository.delete(existingUser);
         userRepository.flush();
         this.clearUserCaches(existingUser);
@@ -268,7 +279,21 @@ public class UserService {
             .map(Optional::get)
             .map(user -> {
                 this.clearUserCaches(user);
-                user.setLogin(userDTO.getLogin().toLowerCase());
+                String previousLogin = user.getLogin();
+                String login = userDTO.getLogin().toLowerCase();
+                if (!login.equals(previousLogin)) {
+                    // Lock the row as RateLimitService.reserveTask does, before the login changes: a task being
+                    // created for the old login commits first and is renamed below, and one created after the rename
+                    // finds no user with the old login
+                    userRepository.findOneForUpdateByLogin(previousLogin);
+                }
+                user.setLogin(login);
+                if (!login.equals(previousLogin)) {
+                    // MCP grants are keyed by login: a later account with the old login must not inherit them
+                    mcpAuthorizationService.revokeAll(previousLogin);
+                    // Generation tasks are keyed by login too: they follow the user, with their quota
+                    generationTaskRepository.renameUserLogin(previousLogin, user.getLogin());
+                }
                 user.setFirstName(userDTO.getFirstName());
                 user.setLastName(userDTO.getLastName());
                 if (userDTO.getEmail() != null) {
@@ -294,7 +319,8 @@ public class UserService {
     }
 
     public void deleteUser(String login) {
-        userRepository.findOneByLogin(login).ifPresent(user -> {
+        // Locked as in updateUser, so that no generation task is created for this login while it is deleted
+        userRepository.findOneForUpdateByLogin(login).ifPresent(user -> {
             for (JdlMetadata jdlMetadata : jdlMetadataService.findAllForUser(user)) {
                 jdlService.deleteAllForJdlMetadata(jdlMetadata.getId());
             }
@@ -305,6 +331,10 @@ public class UserService {
             if (gitlabService.isEnabled()) {
                 gitlabService.deleteAllOrganizationsUser(user);
             }
+            mcpAuthorizationService.revokeAll(user.getLogin());
+            // Generation tasks are keyed by login: a later account with the same login must not inherit them, nor
+            // their quota and downloads, during the retention
+            generationTaskRepository.detachUserLogin(user.getLogin());
             userRepository.delete(user);
             this.clearUserCaches(user);
             log.debug("Deleted User: {}", user);
@@ -338,6 +368,7 @@ public class UserService {
                 }
                 String encryptedPassword = passwordEncoder.encode(newPassword);
                 user.setPassword(encryptedPassword);
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 this.clearUserCaches(user);
                 log.debug("Changed password for User: {}", user);
             });
@@ -417,6 +448,7 @@ public class UserService {
             .findAllByActivatedIsFalseAndActivationKeyIsNotNullAndCreatedDateBefore(Instant.now().minus(3, ChronoUnit.DAYS))
             .forEach(user -> {
                 log.debug("Deleting not activated user {}", user.getLogin());
+                generationTaskRepository.detachUserLogin(user.getLogin());
                 userRepository.delete(user);
                 this.clearUserCaches(user);
             });

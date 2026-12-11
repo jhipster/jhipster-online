@@ -69,6 +69,7 @@
         <jgit.version>7.2.1.202505142326-r</jgit.version>
         <logstash-logback-encoder.version>9.0</logstash-logback-encoder.version>
         <guava.version>33.7.1-jre</guava.version>
+        <bucket4j.version>8.23.0</bucket4j.version>
         <mysql-socket-factory.version>1.31.2</mysql-socket-factory.version>
         <profile.swagger/>
         <tomcat.version>11.0.29</tomcat.version>
@@ -125,6 +126,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-authorization-server</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -329,6 +334,11 @@
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
             <version>${guava.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.bucket4j</groupId>
+            <artifactId>bucket4j_jdk17-core</artifactId>
+            <version>${bucket4j.version}</version>
         </dependency>
     </dependencies>
 

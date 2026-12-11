@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        Tables of the OAuth 2.1 authorization server that protects /mcp, from the Spring Authorization Server schemas
+        (oauth2-registered-client-schema.sql, oauth2-authorization-schema.sql, oauth2-authorization-consent-schema.sql).
+        Changes from those schemas: client_id is 512 characters long so it can hold a client ID metadata document URL,
+        blob columns are longblob, and timestamp columns are datetime (UTC, see serverTimezone in the JDBC URL).
+    -->
+    <changeSet id="20261206000001-1" author="jhipster">
+        <createTable tableName="oauth2_registered_client">
+            <column name="id" type="varchar(100)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="varchar(512)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="ux_oauth2_registered_client_client_id"/>
+            </column>
+            <column name="client_id_issued_at" type="datetime" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="client_secret" type="varchar(200)"/>
+            <column name="client_secret_expires_at" type="datetime"/>
+            <column name="client_name" type="varchar(200)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="client_authentication_methods" type="varchar(1000)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="authorization_grant_types" type="varchar(1000)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="redirect_uris" type="varchar(4000)"/>
+            <column name="post_logout_redirect_uris" type="varchar(1000)"/>
+            <column name="scopes" type="varchar(1000)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="client_settings" type="varchar(2000)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="token_settings" type="varchar(2000)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="20261206000001-2" author="jhipster">
+        <createTable tableName="oauth2_authorization">
+            <column name="id" type="varchar(100)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="registered_client_id" type="varchar(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="principal_name" type="varchar(200)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="authorization_grant_type" type="varchar(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="authorized_scopes" type="varchar(1000)"/>
+            <column name="attributes" type="longblob"/>
+            <column name="state" type="varchar(500)"/>
+            <column name="authorization_code_value" type="longblob"/>
+            <column name="authorization_code_issued_at" type="datetime"/>
+            <column name="authorization_code_expires_at" type="datetime"/>
+            <column name="authorization_code_metadata" type="longblob"/>
+            <column name="access_token_value" type="longblob"/>
+            <column name="access_token_issued_at" type="datetime"/>
+            <column name="access_token_expires_at" type="datetime"/>
+            <column name="access_token_metadata" type="longblob"/>
+            <column name="access_token_type" type="varchar(100)"/>
+            <column name="access_token_scopes" type="varchar(1000)"/>
+            <column name="oidc_id_token_value" type="longblob"/>
+            <column name="oidc_id_token_issued_at" type="datetime"/>
+            <column name="oidc_id_token_expires_at" type="datetime"/>
+            <column name="oidc_id_token_metadata" type="longblob"/>
+            <column name="refresh_token_value" type="longblob"/>
+            <column name="refresh_token_issued_at" type="datetime"/>
+            <column name="refresh_token_expires_at" type="datetime"/>
+            <column name="refresh_token_metadata" type="longblob"/>
+            <column name="user_code_value" type="longblob"/>
+            <column name="user_code_issued_at" type="datetime"/>
+            <column name="user_code_expires_at" type="datetime"/>
+            <column name="user_code_metadata" type="longblob"/>
+            <column name="device_code_value" type="longblob"/>
+            <column name="device_code_issued_at" type="datetime"/>
+            <column name="device_code_expires_at" type="datetime"/>
+            <column name="device_code_metadata" type="longblob"/>
+        </createTable>
+        <createIndex indexName="idx_oauth2_authorization_principal" tableName="oauth2_authorization">
+            <column name="principal_name"/>
+            <column name="registered_client_id"/>
+        </createIndex>
+        <createIndex indexName="idx_oauth2_authorization_state" tableName="oauth2_authorization">
+            <column name="state"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="20261206000001-3" author="jhipster">
+        <createTable tableName="oauth2_authorization_consent">
+            <column name="registered_client_id" type="varchar(100)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="principal_name" type="varchar(200)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="authorities" type="varchar(1000)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!--
+        When the row was created: an authorization left at the consent page holds no code or token, so no expiry
+        says when to remove it. McpAuthorizationService.removeExpired removes those after a day.
+    -->
+    <changeSet id="20261206000001-4" author="jhipster">
+        <addColumn tableName="oauth2_authorization">
+            <column name="created_at" type="datetime" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>
