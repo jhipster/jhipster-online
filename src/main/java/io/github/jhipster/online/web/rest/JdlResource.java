@@ -34,6 +34,7 @@ import io.github.jhipster.online.web.rest.vm.JdlVM;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Optional;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -45,6 +46,9 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 public class JdlResource {
+
+    /** The name part of an apply id, so that the id (name, dash, nanoTime) fits the 255-character task id. */
+    static final int APPLY_JDL_ID_NAME_MAX_LENGTH = 200;
 
     private final Logger log = LoggerFactory.getLogger(JdlResource.class);
 
@@ -100,13 +104,7 @@ public class JdlResource {
         ) throw new IllegalArgumentException(
             "Provided user input is not valid: vm.name: " + vm.getName() + "vm.content: " + vm.getContent()
         );
-        JdlMetadata jdlMetadata = new JdlMetadata();
-        if (vm.getName() == null || vm.getName().equals("")) {
-            jdlMetadata.setName("New JDL Model");
-        } else {
-            jdlMetadata.setName(vm.getName());
-        }
-        jdlMetadataService.create(jdlMetadata, vm.getContent());
+        JdlMetadata jdlMetadata = jdlMetadataService.createJdl(vm.getName(), vm.getContent());
         return ResponseEntity
             .created(new URI("/api/jdl/" + jdlMetadata.getId())) //NOSONAR
             .body(jdlMetadata);
@@ -174,7 +172,11 @@ public class JdlResource {
                 throw new IllegalArgumentException("jdlMetaData object for jdlId=" + jdlId + " is empty");
             }
 
-            applyJdlId = this.jdlService.kebabCaseJdlName(jdlMetadata.get()) + "-" + System.nanoTime();
+            // The id is the key of the task row (255 characters): keep the name part short enough for any JDL name
+            applyJdlId =
+                StringUtils.left(this.jdlService.kebabCaseJdlName(jdlMetadata.get()), APPLY_JDL_ID_NAME_MAX_LENGTH) +
+                "-" +
+                System.nanoTime();
             this.logsService.addLog(applyJdlId, "JDL Model is going to be applied to " + organizationName + "/" + projectName);
 
             this.jdlService.applyJdl(

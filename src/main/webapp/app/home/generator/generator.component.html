@@ -529,6 +529,12 @@
 
   <ng-content select="[generator-footer]"></ng-content>
 
+  <div class="row" *ngIf="generatorBusy">
+    <div class="col-12">
+      <div class="alert alert-warning text-center" role="alert">The generator is busy, please retry in a moment.</div>
+    </div>
+  </div>
+
   <div class="row">
     <div class="col-12">
       <div class="text-center">

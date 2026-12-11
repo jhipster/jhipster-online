@@ -47,6 +47,12 @@ public class GeneratorService {
 
     public static final String FILE_SEPARATOR = System.getProperty("file.separator");
 
+    /**
+     * How long a zip download waits for a free generator. It answers in the same request, with no progress shown, so
+     * it gets a short wait instead of the queue timeout: when the queue is still full, the caller gets a 503.
+     */
+    public static final long DOWNLOAD_QUEUE_WAIT_SECONDS = 20;
+
     private final Logger log = LoggerFactory.getLogger(GeneratorService.class);
 
     private final ApplicationProperties applicationProperties;
@@ -69,14 +75,34 @@ public class GeneratorService {
         this.logsService = logsService;
     }
 
-    public String generateZippedApplication(String applicationId, String applicationConfiguration) throws IOException {
+    /**
+     * Generates the application, zips it and returns the zip, for the website's download. The task of this flow ends
+     * here, and the generated folder and zip are deleted once read.
+     */
+    public byte[] generateZippedApplication(String applicationId, String applicationConfiguration) throws IOException {
         StopWatch watch = new StopWatch();
         watch.start();
-        File workingDir = generateApplication(applicationId, applicationConfiguration);
-        this.zipResult(workingDir);
-        watch.stop();
-        log.info("Zipped application generated in {} ms", watch.getTotalTimeMillis());
-        return workingDir + ".zip";
+        File workingDir = workingDir(applicationId);
+        File zip = new File(workingDir + ".zip");
+        boolean succeeded = false;
+        try {
+            generateApplication(applicationId, applicationConfiguration, DOWNLOAD_QUEUE_WAIT_SECONDS);
+            ZipUtil.pack(workingDir, zip);
+            byte[] content = FileUtils.readFileToByteArray(zip);
+            succeeded = true;
+            watch.stop();
+            log.info("Zipped application generated in {} ms", watch.getTotalTimeMillis());
+            return content;
+        } finally {
+            FileUtils.deleteQuietly(workingDir);
+            FileUtils.deleteQuietly(zip);
+            try {
+                this.logsService.addLog(applicationId, succeeded ? LogsService.GENERATION_FINISHED : LogsService.GENERATION_FAILED);
+            } catch (RuntimeException e) {
+                // The download itself does not depend on its task: never replace its result or its error
+                log.warn("Could not end the task of download {}", applicationId, e);
+            }
+        }
     }
 
     public void generateGitApplication(
@@ -87,21 +113,25 @@ public class GeneratorService {
         String repositoryName,
         GitProvider gitProvider
     ) throws IOException, GitAPIException, URISyntaxException {
-        File workingDir = generateApplication(applicationId, applicationConfiguration);
+        File workingDir = generateApplication(applicationId, applicationConfiguration, Long.MAX_VALUE);
         this.logsService.addLog(applicationId, "Pushing the application to the Git remote repository");
         this.gitService.pushNewApplicationToGit(user, workingDir, githubOrganization, repositoryName, gitProvider);
         this.logsService.addLog(applicationId, "Application successfully pushed!");
         this.gitService.cleanUpDirectory(workingDir);
     }
 
-    private File generateApplication(String applicationId, String applicationConfiguration) throws IOException {
+    private File workingDir(String applicationId) {
         final String fromConfig = applicationProperties.getTmpFolder();
         final String tempDir = StringUtils.isBlank(fromConfig) ? OS_TEMP_DIR : fromConfig;
-        final File workingDir = new File(String.join(FILE_SEPARATOR, tempDir, JHIPSTER, APPLICATIONS, applicationId));
+        return new File(String.join(FILE_SEPARATOR, tempDir, JHIPSTER, APPLICATIONS, applicationId));
+    }
+
+    private File generateApplication(String applicationId, String applicationConfiguration, long queueWaitSeconds) throws IOException {
+        final File workingDir = workingDir(applicationId);
         FileUtils.forceMkdir(workingDir);
         this.generateYoRc(applicationId, workingDir, applicationConfiguration);
         log.info(".yo-rc.json created");
-        this.jHipsterService.generateApplication(applicationId, workingDir);
+        this.jHipsterService.generateApplication(applicationId, workingDir, queueWaitSeconds);
         log.info("Application generated");
         return workingDir;
     }
@@ -112,9 +142,5 @@ public class GeneratorService {
         PrintWriter writer = new PrintWriter(workingDir + "/.yo-rc.json", StandardCharsets.UTF_8);
         writer.print(applicationConfiguration);
         writer.close();
-    }
-
-    private void zipResult(File workingDir) {
-        ZipUtil.pack(workingDir, new File(workingDir + ".zip"));
     }
 }
