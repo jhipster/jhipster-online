@@ -19,6 +19,7 @@
 package io.github.jhipster.online.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.willAnswer;
@@ -124,6 +125,7 @@ class JHipsterServiceTest {
         List<String> command = new ArrayList<>(
             List.of(
                 applicationProperties.getJhipsterCmd().getNodeCmd(),
+                "--max-old-space-size=" + applicationProperties.getJhipsterCmd().getMaxHeapMb(),
                 "--permission",
                 "--allow-fs-read=" + generatorDir.resolve("generator-jhipster").toRealPath(),
                 "--allow-fs-read=" + Path.of(System.getProperty("user.home"), ".yo-rc-global.json"),
@@ -145,8 +147,26 @@ class JHipsterServiceTest {
 
         jHipsterService.runProcess(generationId, tempDir.toFile(), "echo", "hello from the process");
 
-        verify(taskExecutor).execute(any(Runnable.class));
         verify(logsService).addLog(generationId, "hello from the process");
+    }
+
+    @Test
+    void shouldFailOnANonZeroExitAndKeepStderr(@TempDir Path tempDir) {
+        String generationId = "generation-id";
+
+        assertThatThrownBy(() -> jHipsterService.runProcess(generationId, tempDir.toFile(), "sh", "-c", "echo broken >&2; exit 3"))
+            .isInstanceOf(IOException.class)
+            .hasMessageContaining("exit code 3");
+        verify(logsService).addLog(generationId, "broken");
+    }
+
+    @Test
+    void shouldCloseStdinSoThatAPromptFailsAtOnce(@TempDir Path tempDir) throws IOException {
+        String generationId = "generation-id";
+
+        jHipsterService.runProcess(generationId, tempDir.toFile(), "sh", "-c", "read answer; echo \"read: [$answer]\"");
+
+        verify(logsService).addLog(generationId, "read: []");
     }
 
     @Test
@@ -250,7 +270,8 @@ class JHipsterServiceTest {
                 expectedJHipsterCommand(
                     tempDir,
                     "ci-cd",
-                    "--autoconfigure-" + ciCdTool.command(),
+                    ciCdTool.command(),
+                    "--defaults",
                     "--skip-checks",
                     "--skip-install",
                     "--skip-cache",
@@ -261,7 +282,7 @@ class JHipsterServiceTest {
 
         jHipsterServiceSpy.addCiCd(generationId, tempDir.toFile(), ciCdTool);
 
-        verify(logsService).addLog(generationId, "Running `jhipster ci-cd`");
+        verify(logsService).addLog(generationId, "Running `jhipster ci-cd jenkins`");
         verify(jHipsterServiceSpy).runProcess(
             generationId,
             tempDir.toFile(),
@@ -269,7 +290,8 @@ class JHipsterServiceTest {
             expectedJHipsterCommand(
                 tempDir,
                 "ci-cd",
-                "--autoconfigure-" + ciCdTool.command(),
+                ciCdTool.command(),
+                "--defaults",
                 "--skip-checks",
                 "--skip-install",
                 "--skip-cache",

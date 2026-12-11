@@ -1,0 +1,74 @@
+// A gateway and two microservices, with Consul and JWT.
+// Generate in an empty folder: `jhipster jdl microservices.jdl --skip-install` writes gateway/, store/ and invoice/.
+
+application {
+  config {
+    baseName gateway
+    applicationType gateway
+    packageName com.example.gateway
+    serverPort 8080
+    authenticationType jwt
+    serviceDiscoveryType consul
+    clientFramework angular
+    buildTool maven
+    prodDatabaseType postgresql
+  }
+  entities Product, Category, Invoice
+}
+
+application {
+  config {
+    baseName store
+    applicationType microservice
+    packageName com.example.store
+    serverPort 8081
+    authenticationType jwt
+    serviceDiscoveryType consul
+    buildTool maven
+    prodDatabaseType postgresql
+  }
+  entities Product, Category
+}
+
+application {
+  config {
+    baseName invoice
+    applicationType microservice
+    packageName com.example.invoice
+    serverPort 8082
+    authenticationType jwt
+    serviceDiscoveryType consul
+    buildTool maven
+    prodDatabaseType postgresql
+  }
+  entities Invoice
+}
+
+entity Product {
+  id Long
+  name String required
+  price BigDecimal required min(0)
+}
+
+entity Category {
+  id Long
+  name String required unique
+}
+
+entity Invoice {
+  id Long
+  code String required unique
+  productId Long required
+  amount BigDecimal required
+}
+
+relationship ManyToOne {
+  Product{category(name)} to Category
+}
+
+microservice Product, Category with store
+microservice Invoice with invoice
+
+pagination Product, Invoice with pagination
+dto * with mapstruct
+service * with serviceClass

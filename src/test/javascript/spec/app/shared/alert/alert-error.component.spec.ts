@@ -69,6 +69,14 @@ describe('Component Tests', () => {
         expect(comp.alerts[0].msg).toBe('Not found');
       });
 
+      it('Should display an alert on status 503', () => {
+        // GIVEN
+        eventManager.broadcast({ name: 'jhonlineApp.httpError', content: { status: 503 } });
+        // THEN
+        expect(comp.alerts.length).toBe(1);
+        expect(comp.alerts[0].msg).toBe('The service is unavailable, please retry in a moment');
+      });
+
       it('Should display an alert on generic error', () => {
         // GIVEN
         eventManager.broadcast({ name: 'jhonlineApp.httpError', content: { error: { message: 'Error Message' } } });
