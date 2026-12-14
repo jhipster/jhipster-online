@@ -104,9 +104,41 @@ class DocsIndexTest {
     }
 
     @Test
+    void readsTheIdAttributeItselfAndTagsWithQuotedGreaterThanSigns() {
+        String page =
+            "<html><body><main><h2 data-id=\"wrong\" title=\"a > b\" id=\"right\">First</h2><p>one</p>" +
+            "<h2 data-id=\"only\">Second</h2><p>two</p></main></body></html>";
+        List<DocsIndex.Section> sections = DocsIndex.sections("https://docs.test/p/", page);
+        assertThat(sections).extracting(DocsIndex.Section::heading).containsExactly("First", "Second");
+        assertThat(sections).extracting(DocsIndex.Section::url).containsExactly("https://docs.test/p/#right", "https://docs.test/p/");
+    }
+
+    @Test
+    void aMainTagInAScriptOrACommentDoesNotHideTheArticle() {
+        String page =
+            "<html><head><script>var t = '<main>';</script></head><body><!-- <main> --><nav>menu</nav>" +
+            "<article><h1>Title</h1><p>body text</p></article></body></html>";
+        List<DocsIndex.Section> sections = DocsIndex.sections("https://docs.test/p/", page);
+        assertThat(sections).extracting(DocsIndex.Section::heading).containsExactly("Title");
+        assertThat(sections.get(0).text()).isEqualTo("body text");
+    }
+
+    @Test
     void hostileMarkupIsReadInLinearTime() {
         int size = 1024 * 1024;
-        for (String unit : List.of("<", "<!--", "<h1>", "<body>", "<main>", "<script>", "<a id=\"", "&#1111")) {
+        for (String unit : List.of(
+            "<",
+            "<!--",
+            "<h1>",
+            "<body>",
+            "<main>",
+            "<script>",
+            "<a id=\"",
+            "&#1111",
+            "<a \">",
+            "<a '\">",
+            "<h2 id='>"
+        )) {
             String page = unit.repeat(size / unit.length());
             long start = System.nanoTime();
             DocsIndex.sections("https://docs.test/x", page);

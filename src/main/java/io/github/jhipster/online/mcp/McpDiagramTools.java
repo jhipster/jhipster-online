@@ -104,7 +104,7 @@ public class McpDiagramTools implements McpToolProvider {
                 McpReadTools.generatorVersion() +
                 "). Hosts that support MCP Apps show the diagram; others get a Mermaid erDiagram in the text result. " +
                 "Use it when the user wants to see or review a data model. Nothing is generated or saved.",
-            object(props("jdl", string("The whole JDL text.", JdlValidationService.MAX_JDL_BYTES)), "jdl"),
+            object(props("jdl", string("The whole JDL text, at most 256 KiB in UTF-8 bytes.", JdlValidationService.MAX_JDL_BYTES)), "jdl"),
             object(
                 props(
                     "valid",
@@ -237,11 +237,14 @@ public class McpDiagramTools implements McpToolProvider {
     static String cardinality(String type, boolean required, boolean inverseRequired) {
         String toOne = required ? "||" : "o|";
         String fromOne = inverseRequired ? "||" : "|o";
+        // A required collection end holds at least one.
+        String toMany = required ? "|{" : "o{";
+        String fromMany = inverseRequired ? "}|" : "}o";
         return switch (type) {
             case "one-to-one" -> fromOne + "--" + toOne;
-            case "one-to-many" -> fromOne + "--o{";
-            case "many-to-one" -> "}o--" + toOne;
-            case "many-to-many" -> "}o--o{";
+            case "one-to-many" -> fromOne + "--" + toMany;
+            case "many-to-one" -> fromMany + "--" + toOne;
+            case "many-to-many" -> fromMany + "--" + toMany;
             default -> "||--||";
         };
     }

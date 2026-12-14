@@ -145,6 +145,10 @@ public class GeneratorDescribeService {
             JsonNode root = parseJson(run.output());
             if (run.exitCode() != 0 || root == null || !root.path("configs").isArray()) {
                 log.info("jhipster describe {} failed with exit code {}", generator, run.exitCode());
+                if (!run.output().contains("Generator " + generator + " not found")) {
+                    // Any other failure (the generator did not start, or printed no description) is not about the name.
+                    throw new IOException("jhipster describe " + generator + " failed with exit code " + run.exitCode());
+                }
                 throw new IllegalArgumentException(
                     "JHipster has no generator named '" + generator + "'. Leave the generator out to describe the application options."
                 );

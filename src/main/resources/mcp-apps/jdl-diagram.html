@@ -445,13 +445,16 @@
         function cardinalities(type, required, inverseRequired) {
           var one = required ? '1' : '0..1';
           var from = inverseRequired ? '1' : '0..1';
+          // A required collection end holds at least one.
+          var many = required ? '1..*' : '*';
+          var fromMany = inverseRequired ? '1..*' : '*';
           switch (type) {
             case 'one-to-many':
-              return [from, '*'];
+              return [from, many];
             case 'many-to-one':
-              return ['*', one];
+              return [fromMany, one];
             case 'many-to-many':
-              return ['*', '*'];
+              return [fromMany, many];
             default:
               return [from, one];
           }
@@ -537,6 +540,9 @@
             var reach = 50 + index * 30;
             g.appendChild(el('path', { class: 'edge', d: 'M' + x + ',' + y + ' C' + (x + reach) + ',' + (y - 20) + ' ' + (x + reach) + ',' + (y + 40) + ' ' + x + ',' + (y + 20) }));
             g.appendChild(el('text', { class: 'edge-label', x: x + reach - 6, y: y + 12 }, label));
+            // The declaring end leaves from the top of the loop, the other end comes back at the bottom.
+            g.appendChild(el('text', { class: 'card', x: x + 4, y: y - 4 }, ends[0]));
+            g.appendChild(el('text', { class: 'card', x: x + 4, y: y + 34 }, ends[1]));
             parent.appendChild(g);
             return;
           }

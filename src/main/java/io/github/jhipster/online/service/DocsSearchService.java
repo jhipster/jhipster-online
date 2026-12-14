@@ -150,8 +150,12 @@ public class DocsSearchService {
         int indexed = 0;
         for (URI page : pages) {
             try {
-                sections.addAll(DocsIndex.sections(page.toString(), fetch(page)));
-                indexed++;
+                List<DocsIndex.Section> found = DocsIndex.sections(page.toString(), fetch(page));
+                if (!found.isEmpty()) {
+                    // A page that yields nothing (a changed layout, an error page) does not count as read.
+                    sections.addAll(found);
+                    indexed++;
+                }
             } catch (IOException | RuntimeException e) {
                 // One page that cannot be read or parsed must not stop the whole index from building
                 log.debug("Skipped documentation page {}: {}", page, e.getMessage());

@@ -85,7 +85,8 @@ class McpGeneratorRateLimitProbeIT {
         // describe app twice: first runs, second is cached and must not consume
         call(user, "describe_options", Map.of("config", "prodDatabaseType"));
         call(user, "describe_options", Map.of("config", "buildTool"));
-        call(user, "validate_jdl", Map.of("jdl", "entity A { name String }"));
+        JsonNode first = call(user, "validate_jdl", Map.of("jdl", "entity A { name String }"));
+        assertThat(first.path("isError").asBoolean(false)).as(text(first)).isFalse();
         JsonNode limited = call(user, "validate_jdl", Map.of("jdl", "entity B { name String }"));
         JsonNode other = call(admin, "validate_jdl", Map.of("jdl", "entity C { name String }"));
         assertThat(limited.path("isError").asBoolean()).isTrue();

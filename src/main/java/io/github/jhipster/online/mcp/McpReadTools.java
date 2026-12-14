@@ -52,6 +52,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -154,7 +155,7 @@ public class McpReadTools implements McpToolProvider {
                 ") and return its errors, or the applications and entities it describes. Nothing is generated or saved. " +
                 "Call it after every change to a JDL, before saving it or generating from it. JDL with only entities is checked " +
                 "against a placeholder application. Reserved names and blueprint-specific problems only show up at generation.",
-            object(props("jdl", string("The whole JDL text.", JdlValidationService.MAX_JDL_BYTES)), "jdl"),
+            object(props("jdl", string("The whole JDL text, at most 256 KiB in UTF-8 bytes.", JdlValidationService.MAX_JDL_BYTES)), "jdl"),
             object(
                 props(
                     "valid",
@@ -407,7 +408,9 @@ public class McpReadTools implements McpToolProvider {
                 JdlMetadata jdlMetadata = jdlMetadataService
                     .findReadable(id, caller.login())
                     .orElseThrow(() -> new IllegalArgumentException("No JDL model " + id + " that you can read."));
-                String content = jdlMetadataService.findContent(id).orElse("");
+                String content = jdlMetadataService
+                    .findContent(id)
+                    .orElseThrow(() -> new IllegalArgumentException("JDL model " + id + " has no saved content."));
                 Map<String, Object> model = model(jdlMetadata);
                 model.put("owned", jdlMetadata.getUser() != null && caller.login().equals(jdlMetadata.getUser().getLogin()));
                 model.put("jdl", content);
@@ -477,10 +480,7 @@ public class McpReadTools implements McpToolProvider {
         JdlMetadata saved;
         boolean created = modelId == null || modelId.isBlank();
         if (created) {
-            saved = jdlMetadataService.createJdl(name, jdl);
-            if (Boolean.TRUE.equals(isPublic)) {
-                saved = jdlMetadataService.updateOwned(saved.getId(), caller.login(), null, jdl, true).orElse(saved);
-            }
+            saved = jdlMetadataService.createJdl(name, jdl, Boolean.TRUE.equals(isPublic));
         } else {
             saved = jdlMetadataService
                 .updateOwned(modelId, caller.login(), name, jdl, isPublic)
@@ -683,7 +683,7 @@ public class McpReadTools implements McpToolProvider {
                     );
                 }
                 Map<String, Object> structured = new LinkedHashMap<>();
-                String status = task.getStatus().name().toLowerCase();
+                String status = task.getStatus().name().toLowerCase(Locale.ROOT);
                 structured.put("taskId", task.getId());
                 structured.put("tool", task.getTool());
                 structured.put("status", status);
@@ -742,6 +742,9 @@ public class McpReadTools implements McpToolProvider {
             return "";
         }
         String[] all = text.split("\\R", -1);
+        // A final line break ends the last line; it does not start an empty one.
+        int length = all.length > 1 && all[all.length - 1].isEmpty() ? all.length - 1 : all.length;
+        all = java.util.Arrays.copyOf(all, length);
         int start = Math.max(0, all.length - lines);
         return String.join("\n", java.util.Arrays.copyOfRange(all, start, all.length));
     }

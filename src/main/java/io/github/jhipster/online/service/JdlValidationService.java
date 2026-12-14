@@ -74,8 +74,6 @@ public class JdlValidationService {
     /** An entity declaration, once comments are removed. */
     private static final Pattern ENTITY_DECLARATION = Pattern.compile("(?<![\\w.])entity\\s+[A-Za-z]");
 
-    private static final Pattern COMMENTS = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
-
     /** Warnings that mean the generator would not use a value as written: reported as errors. */
     private static final List<String> WARNINGS_AS_ERRORS = List.of("isn't a JHipster value");
 
@@ -211,7 +209,8 @@ public class JdlValidationService {
                     errors.addAll(matches(output, NODE_ERROR_LINE));
                 }
                 if (errors.isEmpty()) {
-                    errors.add("The generator rejected the JDL (exit code " + run.exitCode() + ") without an error message.");
+                    // No diagnostic: the generator failed to run, which says nothing about the JDL.
+                    throw new IOException("The generator stopped (exit code " + run.exitCode() + ") without an error message");
                 }
                 return new Result(false, errors, warnings, List.of(), List.of());
             }
@@ -245,7 +244,7 @@ public class JdlValidationService {
                     }
                 }
             }
-            if (!placeholder && entities.isEmpty() && ENTITY_DECLARATION.matcher(COMMENTS.matcher(jdl).replaceAll(" ")).find()) {
+            if (!placeholder && entities.isEmpty() && ENTITY_DECLARATION.matcher(withoutComments(jdl)).find()) {
                 warnings.add(
                     "No application includes the entities, so none is generated: add `entities *` (or the entity names) to an application block."
                 );
@@ -345,7 +344,33 @@ public class JdlValidationService {
     }
 
     static boolean hasApplicationBlock(String jdl) {
-        return APPLICATION_BLOCK.matcher(COMMENTS.matcher(jdl).replaceAll(" ")).find();
+        return APPLICATION_BLOCK.matcher(withoutComments(jdl)).find();
+    }
+
+    /**
+     * The JDL with each comment replaced by a space, in one pass: a regular expression would rescan
+     * the rest of the text from every unclosed {@code /*}. An unclosed block comment runs to the end.
+     */
+    static String withoutComments(String jdl) {
+        StringBuilder out = new StringBuilder(jdl.length());
+        int i = 0;
+        int n = jdl.length();
+        while (i < n) {
+            char c = jdl.charAt(i);
+            if (c == '/' && i + 1 < n && jdl.charAt(i + 1) == '*') {
+                int end = jdl.indexOf("*/", i + 2);
+                i = end < 0 ? n : end + 2;
+                out.append(' ');
+            } else if (c == '/' && i + 1 < n && jdl.charAt(i + 1) == '/') {
+                int end = jdl.indexOf('\n', i + 2);
+                i = end < 0 ? n : end;
+                out.append(' ');
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
     }
 
     public static void checkSize(String jdl) {

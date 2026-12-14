@@ -55,5 +55,6 @@ class McpEndpointServletTest {
     void lastLines() {
         assertThat(McpReadTools.lastLines("a\nb\nc", 2)).isEqualTo("b\nc");
         assertThat(McpReadTools.lastLines(null, 2)).isEmpty();
+        assertThat(McpReadTools.lastLines("a\nb\nc\n", 2)).isEqualTo("b\nc");
     }
 }

@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -146,7 +147,8 @@ public class McpEndpointServlet extends HttpServlet {
             modern.service(replay, response);
             return;
         }
-        String accept = request.getHeader("Accept");
+        // Media types are case-insensitive (RFC 9110).
+        String accept = request.getHeader("Accept") == null ? null : request.getHeader("Accept").toLowerCase(Locale.ROOT);
         if (accept == null || !accept.contains("application/json") || !accept.contains("text/event-stream")) {
             writeError(
                 response,
@@ -251,6 +253,26 @@ public class McpEndpointServlet extends HttpServlet {
         ReplayedRequest(HttpServletRequest request, byte[] body) {
             super(request);
             this.body = body;
+        }
+
+        /** The Accept header in lower case: the SDK transports compare media types case-sensitively. */
+        @Override
+        public String getHeader(String name) {
+            String value = super.getHeader(name);
+            return value != null && "Accept".equalsIgnoreCase(name) ? value.toLowerCase(Locale.ROOT) : value;
+        }
+
+        @Override
+        public java.util.Enumeration<String> getHeaders(String name) {
+            if (!"Accept".equalsIgnoreCase(name)) {
+                return super.getHeaders(name);
+            }
+            return java.util.Collections.enumeration(
+                java.util.Collections.list(super.getHeaders(name))
+                    .stream()
+                    .map(value -> value.toLowerCase(Locale.ROOT))
+                    .toList()
+            );
         }
 
         @Override

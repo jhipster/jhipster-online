@@ -72,4 +72,15 @@ class JdlValidationServiceModelTest {
             new Relationship("books", "one-to-many", "Book", "author", true, false, true)
         );
     }
+
+    @Test
+    void commentsAreRemovedInLinearTime() {
+        assertThat(JdlValidationService.hasApplicationBlock("/* application { } */ entity A")).isFalse();
+        assertThat(JdlValidationService.hasApplicationBlock("// application {\napplication { config { } }")).isTrue();
+        assertThat(JdlValidationService.withoutComments("a /* b */ c // d\ne /* f")).isEqualTo("a   c  \ne  ");
+        String hostile = "/*".repeat(128 * 1024);
+        long start = System.nanoTime();
+        JdlValidationService.hasApplicationBlock(hostile);
+        assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(1000);
+    }
 }

@@ -7,8 +7,13 @@ They are remote editions of the skills of the JHipster agent plugin
 (`avdev4j/generator-jhipster-plugin`, tag `v0.3.0`, commit `aed477a`), rewritten for clients that have
 no shell: every `jh.mjs` or `jhipster` CLI step is replaced by a JHipster Online MCP tool.
 
-- `jdl/references/*` are copied unchanged from the plugin's `skills/jdl/references/`.
-- `online-entities/references/migrations.md` is copied unchanged from `skills/entities/references/`.
+- `jdl/references/*` are copied from the plugin's `skills/jdl/references/`, with fixes from review:
+  `byte[]` is not a JDL type, `microservices.md` points to the skills this server serves and gives the
+  Eureka command.
+- `online-entities/references/migrations.md` is copied from `skills/entities/references/`, with fixes
+  from review: the constraints changelog and the fake-data CSV, and Cassandra's Liquibase changelogs.
+
+The same fixes belong in the plugin, so that the next copy keeps them.
 
 They live here until they move to the plugin repository (`mcp-skills/` beside `skills/`), after which
 the build should take them from a pinned plugin release instead of this folder.

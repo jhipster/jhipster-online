@@ -6,7 +6,7 @@ Checked with generator-jhipster 9.5.0.
 
 ## Two modes
 
-**`incrementalChangelog` off (the default).** JHipster rewrites the entity's initial changelog, `<date>_added_entity_<Name>.xml`, to describe the new shape of the table. A new, empty database is fine. A database that already ran the old version fails at startup with a checksum error, because a changeset it ran has changed. This mode suits a project that has not gone to production and whose developers recreate their database.
+**`incrementalChangelog` off (the default).** JHipster rewrites the entity's initial changelog, `<date>_added_entity_<Name>.xml`, its constraints changelog `<date>_added_entity_constraints_<Name>.xml` when the entity has relationships, and its fake data `fake-data/<table>.csv`, to describe the new shape of the table. A new, empty database is fine. A database that already ran the old version fails at startup with a checksum error, because a changeset it ran has changed. This mode suits a project that has not gone to production and whose developers recreate their database.
 
 **`incrementalChangelog` on.** JHipster leaves the existing changelogs alone and adds new ones for the difference:
 
@@ -37,9 +37,10 @@ Hand-written changesets go in a new file under `src/main/resources/config/liquib
 
 When the user has a database with data but the project doesn't use incremental changelogs:
 
-1. apply the change as usual, which rewrites `<date>_added_entity_<Name>.xml`;
-2. restore that file from git (`git checkout -- <file>`) so that its checksum is unchanged;
-3. write a new changelog with the difference, following the table and checks above, and list it in `master.xml`.
+1. apply the change as usual, which rewrites `<date>_added_entity_<Name>.xml` and, for an entity with relationships, `<date>_added_entity_constraints_<Name>.xml`;
+2. restore those files from git (`git checkout -- <file>`) so that their checksums are unchanged;
+3. write a new changelog with the difference, following the table and checks above, and list it in `master.xml`;
+4. check `fake-data/<table>.csv`: the restored changelog loads it with the old columns, so restore it too, or keep only the columns the restored changelog declares, and give a new required column its values in the new changelog.
 
 Or suggest turning `incrementalChangelog` on before the change.
 
@@ -49,4 +50,4 @@ Changesets with `context="faker"` load the CSV files in `config/liquibase/fake-d
 
 ## Other databases
 
-MongoDB, Cassandra, Neo4j and Couchbase projects have no Liquibase changelogs for entities. A model change there needs a data migration only if existing documents must change shape; tell the user, since JHipster generates none.
+Cassandra projects create their entity tables with Liquibase too (`<date>_added_entity_<Name>.xml`, with CQL changesets), and JHipster rewrites that changelog on a model change: a database that already ran it needs the same care as above. MongoDB, Neo4j and Couchbase projects have no Liquibase changelogs for entities. A model change there needs a data migration only if existing documents must change shape; tell the user, since JHipster generates none.

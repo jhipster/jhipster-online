@@ -87,5 +87,8 @@ class McpDiagramToolsTest {
         assertThat(McpDiagramTools.cardinality("one-to-many", false, true)).isEqualTo("||--o{");
         assertThat(McpDiagramTools.cardinality("one-to-one", true, true)).isEqualTo("||--||");
         assertThat(McpDiagramTools.cardinality("many-to-one", false, false)).isEqualTo("}o--o|");
+        assertThat(McpDiagramTools.cardinality("one-to-many", true, false)).isEqualTo("|o--|{");
+        assertThat(McpDiagramTools.cardinality("many-to-one", false, true)).isEqualTo("}|--o|");
+        assertThat(McpDiagramTools.cardinality("many-to-many", true, true)).isEqualTo("}|--|{");
     }
 }

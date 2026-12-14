@@ -98,9 +98,22 @@ public class JdlMetadataService {
      * @param name the model name; a blank name becomes "New JDL Model"
      */
     public JdlMetadata createJdl(String name, String content) {
+        return createJdl(name, content, false);
+    }
+
+    /**
+     * Creates a JDL model for the current user with its visibility, in one transaction: a public model is never
+     * left private, and no model is left behind, when a later step fails.
+     */
+    public JdlMetadata createJdl(String name, String content, boolean isPublic) {
         JdlMetadata jdlMetadata = new JdlMetadata();
         jdlMetadata.setName(name == null || name.isBlank() ? "New JDL Model" : name);
-        return create(jdlMetadata, content);
+        JdlMetadata created = create(jdlMetadata, content);
+        if (isPublic) {
+            created.setIsPublic(true);
+            jdlMetadataRepository.save(created);
+        }
+        return created;
     }
 
     /** A model the user owns, whether or not it is public; empty otherwise. */

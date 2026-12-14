@@ -141,6 +141,17 @@ final class UpgradeAdvisor {
                             declared +
                             "\" is a range or a tag, not a plain version: the version below comes from .yo-rc.json. `jhipster upgrade` reads the raw value for its JHipster 7 checks, so set it to the exact version the project was generated with before upgrading."
                     );
+                } else if (!declared.equals(current.toString())) {
+                    // "v7.9.4" or " 7.9.4": the version is read, but jhipster upgrade's raw comparison with "7.9.4" fails
+                    declaredNotPlain = declared;
+                    source = "package.json";
+                    warnings.add(
+                        "package.json's generator-jhipster version \"" +
+                            declared +
+                            "\" is not written as a plain version: `jhipster upgrade` compares the raw value for its JHipster 7 checks, so write it as \"" +
+                            current +
+                            "\" before upgrading."
+                    );
                 } else {
                     source = "package.json";
                 }

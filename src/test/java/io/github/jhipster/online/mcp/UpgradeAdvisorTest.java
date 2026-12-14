@@ -206,6 +206,20 @@ class UpgradeAdvisorTest {
     }
 
     @Test
+    void aLeadingVInPackageJsonDoesNotPassTheSevenNineFourCheck() {
+        // jhipster upgrade compares the raw "v7.9.4" with "7.9.4"
+        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(
+            JSON,
+            yoRc("7.9.4", null),
+            "{\"devDependencies\": {\"generator-jhipster\": \"v7.9.4\"}}",
+            "9.5.0"
+        );
+        assertThat(advice.currentVersion()).isEqualTo("7.9.4");
+        assertThat(advice.steps()).noneMatch(step -> step.contains("also accepts the project"));
+        assertThat(advice.steps()).anyMatch(step -> step.contains("\"7.9.4\" instead of \"v7.9.4\""));
+    }
+
+    @Test
     void aLeadingVIsAPlainVersion() {
         assertThat(UpgradeAdvisor.advise(JSON, yoRc("v9.4.0", null), null, "9.5.0").currentVersion()).isEqualTo("9.4.0");
     }

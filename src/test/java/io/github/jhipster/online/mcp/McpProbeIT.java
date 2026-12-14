@@ -145,6 +145,21 @@ class McpProbeIT {
     }
 
     @Test
+    void legacyAcceptHeaderIsCaseInsensitive() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(uri())
+            .header("Content-Type", "application/json")
+            .header("Accept", "Application/JSON, Text/Event-Stream")
+            .header("Authorization", "Bearer " + token)
+            .header("MCP-Protocol-Version", LEGACY)
+            .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(request("tools/list", Map.of()))))
+            .build();
+        HttpResponse<String> r = http.send(request, HttpResponse.BodyHandlers.ofString());
+        log("legacyAcceptCase", r);
+        assertThat(r.statusCode()).isEqualTo(200);
+        assertThat(r.body()).contains("validate_jdl");
+    }
+
+    @Test
     void modernNotificationIsAccepted() throws Exception {
         HttpResponse<String> r = raw(
             token,

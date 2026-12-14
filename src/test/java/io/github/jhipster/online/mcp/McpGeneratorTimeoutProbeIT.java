@@ -136,6 +136,10 @@ class McpGeneratorTimeoutProbeIT {
         String orphans = new String(ps.getInputStream().readAllBytes());
         ps.waitFor();
         assertThat(results.toString()).doesNotContain(FAKE.toString()).doesNotContain(TMP.toString());
+        // Two generators run at a time: the first two calls time out, the third waits for a slot and gives up
+        assertThat(results.get(0)).contains("took too long");
+        assertThat(results.get(1)).contains("took too long");
+        assertThat(results.get(2)).contains("The generator is busy");
         assertThat(left == null || left.length == 0).isTrue();
         assertThat(orphans.isBlank()).as("child processes left running after the timeout").isTrue();
     }

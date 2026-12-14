@@ -159,6 +159,22 @@ class DocsSearchServiceTest {
     }
 
     @Test
+    void pagesWithoutSectionsDoNotReplaceTheIndex() throws Exception {
+        pages.put("/sitemap.xml", "<urlset>" + loc(base + "/a/") + loc(base + "/b/") + "</urlset>");
+        pages.put("/a/", DocsIndexTest.OAUTH_PAGE);
+        pages.put("/b/", DocsIndexTest.DOCKER_PAGE);
+        DocsSearchService service = service(1024 * 1024);
+        service.refresh();
+        assertThat(service.status().pages()).isEqualTo(2);
+        // A changed layout: every page answers, but none yields a section
+        pages.put("/a/", "<html><body></body></html>");
+        pages.put("/b/", "<html><body></body></html>");
+        assertThatThrownBy(service::refresh).hasMessageContaining("no documentation page could be read");
+        assertThat(service.status().pages()).isEqualTo(2);
+        assertThat(service.search("keycloak", 5)).isNotEmpty();
+    }
+
+    @Test
     void aSiteThatReallyGotSmallerIsAccepted() throws Exception {
         pages.put("/sitemap.xml", "<urlset>" + loc(base + "/a/") + loc(base + "/b/") + loc(base + "/c/") + "</urlset>");
         pages.put("/a/", DocsIndexTest.OAUTH_PAGE);

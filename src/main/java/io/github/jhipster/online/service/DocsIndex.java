@@ -40,8 +40,6 @@ public final class DocsIndex {
 
     public record Hit(Section section, double score, String snippet) {}
 
-    private static final Pattern ID_ATTRIBUTE = Pattern.compile("\\bid\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
-
     private static final Pattern NUMERIC_ENTITY = Pattern.compile("&#(x?)([0-9a-fA-F]+);");
 
     private static final Pattern SPACES = Pattern.compile("[ \\t\\x0B\\f\\r]+");
@@ -199,9 +197,8 @@ public final class DocsIndex {
      */
     public static List<Section> sections(String url, String html) {
         String base = url.contains("#") ? url.substring(0, url.indexOf('#')) : url;
+        String contentElement = contentElement(html);
         Scanner scanner = new Scanner(html);
-        String lower = scanner.lower;
-        String contentElement = lower.contains("<main") ? "main" : lower.contains("<article") ? "article" : null;
 
         List<Section> sections = new ArrayList<>();
         String pageTitle = null;
@@ -258,9 +255,8 @@ public final class DocsIndex {
                         add(sections, pageTitle, heading, sectionUrl, text.toString());
                         text.setLength(0);
                         headingText = new StringBuilder();
-                        String attributes = token.value();
-                        Matcher id = ID_ATTRIBUTE.matcher(attributes.length() > 2000 ? attributes.substring(0, 2000) : attributes);
-                        nextUrl = id.find() ? base + "#" + id.group(1) : base;
+                        String id = attribute(token.value(), "id");
+                        nextUrl = id != null && !id.isBlank() ? base + "#" + id : base;
                     } else if (BLOCKS.contains(name)) {
                         (headingText != null ? headingText : text).append('\n');
                     }
@@ -306,6 +302,71 @@ public final class DocsIndex {
             .stream()
             .map(section -> new Section(title, section.heading(), section.url(), section.text()))
             .toList();
+    }
+
+    /**
+     * {@code main} when the page has a main element, otherwise {@code article} when it has one, otherwise null. Read
+     * from the elements themselves, so a {@code <main} inside a script or a comment does not count.
+     */
+    private static String contentElement(String html) {
+        boolean article = false;
+        Scanner scanner = new Scanner(html);
+        for (Scanner.Token token = scanner.next(); token != null; token = scanner.next()) {
+            if (token.kind() == Scanner.Kind.START) {
+                if ("main".equals(token.name())) {
+                    return "main";
+                }
+                article |= "article".equals(token.name());
+            }
+        }
+        return article ? "article" : null;
+    }
+
+    /** The value of an attribute, matched by its whole name, from the attributes of a start tag; null when absent. */
+    static String attribute(String attributes, String wanted) {
+        int length = attributes.length();
+        int i = 0;
+        while (i < length) {
+            while (i < length && (Character.isWhitespace(attributes.charAt(i)) || attributes.charAt(i) == '/')) {
+                i++;
+            }
+            int nameStart = i;
+            while (i < length && !Character.isWhitespace(attributes.charAt(i)) && "=/".indexOf(attributes.charAt(i)) < 0) {
+                i++;
+            }
+            if (i == nameStart) {
+                i++;
+                continue;
+            }
+            String name = attributes.substring(nameStart, i);
+            while (i < length && Character.isWhitespace(attributes.charAt(i))) {
+                i++;
+            }
+            String value = "";
+            if (i < length && attributes.charAt(i) == '=') {
+                i++;
+                while (i < length && Character.isWhitespace(attributes.charAt(i))) {
+                    i++;
+                }
+                if (i < length && (attributes.charAt(i) == '"' || attributes.charAt(i) == '\'')) {
+                    char quote = attributes.charAt(i);
+                    int close = attributes.indexOf(quote, i + 1);
+                    int end = close < 0 ? length : close;
+                    value = attributes.substring(i + 1, end);
+                    i = close < 0 ? length : close + 1;
+                } else {
+                    int valueStart = i;
+                    while (i < length && !Character.isWhitespace(attributes.charAt(i))) {
+                        i++;
+                    }
+                    value = attributes.substring(valueStart, i);
+                }
+            }
+            if (name.equalsIgnoreCase(wanted)) {
+                return decode(value);
+            }
+        }
+        return null;
     }
 
     private static void add(List<Section> sections, String pageTitle, String heading, String url, String rawText) {
@@ -392,6 +453,31 @@ public final class DocsIndex {
             return null;
         }
 
+        /**
+         * The '>' that ends the tag starting at {@code from}, skipping those inside quoted attribute values; with a
+         * quote that never closes, the first '>'. -1 when there is none.
+         */
+        private int tagEnd(int from) {
+            int first = find(">", from);
+            int i = from;
+            int gt = first;
+            while (gt != -1) {
+                int dq = find("\"", i);
+                int sq = find("'", i);
+                int quote = dq == -1 ? sq : sq == -1 ? dq : Math.min(dq, sq);
+                if (quote == -1 || quote > gt) {
+                    return gt;
+                }
+                int close = find(quote == dq ? "\"" : "'", quote + 1);
+                if (close == -1) {
+                    return first;
+                }
+                i = close + 1;
+                gt = find(">", i);
+            }
+            return -1;
+        }
+
         /** Reads one item; null for something to skip (a comment, a doctype, a stray '<'). */
         private Token step(int length) {
             int lt = find("<", position);
@@ -406,7 +492,7 @@ public final class DocsIndex {
                 position = close == -1 ? length : close + 3;
                 return null;
             }
-            int gt = find(">", position + 1);
+            int gt = tagEnd(position + 1);
             if (gt == -1) {
                 Token text = new Token(Kind.TEXT, null, html.substring(position), false);
                 position = length;

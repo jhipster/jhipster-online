@@ -67,7 +67,7 @@ entity Tag                           // an entity with no field is valid
 | `TextBlob` | none |
 | an enum declared in the file | none |
 
-`byte[]` and `ByteBuffer` exist for MongoDB and Cassandra only.
+`ByteBuffer` is a field type for Cassandra only. `byte[]` is not a JDL type (the JDL grammar cannot read the brackets): it exists only in the `.jhipster/*.json` files of MongoDB entities. In JDL, use `Blob`, `AnyBlob` or `ImageBlob` for binary content.
 
 ## Enums
 
