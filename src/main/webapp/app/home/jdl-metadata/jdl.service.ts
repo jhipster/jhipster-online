@@ -25,7 +25,11 @@ export class JdlService {
   constructor(private http: HttpClient) {}
 
   doApplyJdl(gitProvider: string, organizationName: string, projectName: string, jdlId: string): Observable<string> {
-    return this.http.post(`api/apply-jdl/${gitProvider}/${organizationName}/${projectName}/${jdlId}`, '', { responseType: 'text' });
+    // Query parameters: a GitLab subgroup is a path such as parent/child
+    return this.http.post(`api/apply-jdl/${gitProvider}/${jdlId}`, '', {
+      params: { organization: organizationName, project: projectName },
+      responseType: 'text',
+    });
   }
 
   getApplyJdlLogs(applyJdlId: string): Observable<string> {

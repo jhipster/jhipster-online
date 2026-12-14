@@ -188,7 +188,8 @@ public class McpGenerationTools implements McpToolProvider {
         if (!applicationProperties.getMcp().isGenerationEnabled()) {
             return List.of();
         }
-        return List.of(createApp(), applyJdlToRepo(), addCiCd());
+        // Each can create a repository, push a branch or open a pull request on GitHub or GitLab
+        return List.of(createApp().reachingOutsideOnline(), applyJdlToRepo().reachingOutsideOnline(), addCiCd().reachingOutsideOnline());
     }
 
     // Schemas shared by the three tools

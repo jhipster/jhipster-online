@@ -29,7 +29,11 @@ import org.apache.commons.io.FileUtils;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.RemoteAddCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.api.errors.TransportException;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.transport.CredentialsProvider;
+import org.eclipse.jgit.transport.PushResult;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.slf4j.Logger;
@@ -94,9 +98,11 @@ public class GitService {
     }
 
     public void push(Git git, File workingDir, User user, String organization, String applicationName, GitProvider gitProvider)
-        throws GitAPIException {
+        throws GitAPIException, IOException {
         log.info("Pushing {} to {} / {} for user {}", workingDir, organization, applicationName, user);
-        git.push().setCredentialsProvider(getCredentialProvider(user, gitProvider)).call();
+        // Without a ref spec, the current branch is pushed
+        String branch = git.getRepository().getFullBranch();
+        checkPushed(git.push().setCredentialsProvider(getCredentialProvider(user, gitProvider)).call(), branch);
     }
 
     public Git cloneRepository(User user, File workingDir, String organization, String applicationName, GitProvider gitProvider)
@@ -142,7 +148,33 @@ public class GitService {
 
     /** Pushes one branch to origin. */
     public void pushBranch(Git git, User user, GitProvider gitProvider, String branchName) throws GitAPIException {
-        git.push().setRemote("origin").add(branchName).setCredentialsProvider(getCredentialProvider(user, gitProvider)).call();
+        checkPushed(
+            git.push().setRemote("origin").add(branchName).setCredentialsProvider(getCredentialProvider(user, gitProvider)).call(),
+            Constants.R_HEADS + branchName
+        );
+    }
+
+    /**
+     * JGit reports a ref the remote refused (not a fast-forward, a protected branch, a hook) in the push result instead
+     * of throwing: fails unless {@code ref} was updated or already up to date.
+     */
+    static void checkPushed(Iterable<PushResult> results, String ref) throws TransportException {
+        RemoteRefUpdate update = null;
+        for (PushResult result : results) {
+            RemoteRefUpdate candidate = result.getRemoteUpdate(ref);
+            if (candidate != null) {
+                update = candidate;
+            }
+        }
+        if (update == null) {
+            throw new TransportException("The push did not update " + ref);
+        }
+        RemoteRefUpdate.Status status = update.getStatus();
+        if (status != RemoteRefUpdate.Status.OK && status != RemoteRefUpdate.Status.UP_TO_DATE) {
+            throw new TransportException(
+                "The push of " + ref + " was rejected: " + status + (update.getMessage() == null ? "" : " (" + update.getMessage() + ")")
+            );
+        }
     }
 
     public void createBranch(Git git, String branchName) throws GitAPIException {

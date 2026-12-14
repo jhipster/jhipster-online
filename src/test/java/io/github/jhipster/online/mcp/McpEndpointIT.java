@@ -37,6 +37,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -359,13 +360,16 @@ class McpEndpointIT {
     }
 
     @Test
-    void theReadOnlyToolsDoNotClaimToReachOutsideOnline() throws Exception {
-        // openWorldHint is set per tool in both generations; none of these tools reaches GitHub or GitLab
+    void onlyTheGenerationToolsSayTheyReachOutsideOnline() throws Exception {
+        // openWorldHint is set per tool in both generations: the generation tools create repositories, push branches
+        // and open pull requests on GitHub or GitLab; the other tools work on Online's own data
+        Set<String> outside = Set.of("create_app", "apply_jdl_to_repo", "add_ci_cd");
         for (JsonNode tools : List.of(legacy("tools/list", Map.of()).path("tools"), modern("tools/list", Map.of(), null).path("tools"))) {
-            assertThat(tools.size()).isPositive();
+            assertThat(names(tools)).containsAll(outside);
             for (JsonNode tool : tools) {
-                assertThat(tool.path("annotations").path("openWorldHint").isBoolean()).as(tool.path("name").asString()).isTrue();
-                assertThat(tool.path("annotations").path("openWorldHint").asBoolean()).as(tool.path("name").asString()).isFalse();
+                String name = tool.path("name").asString();
+                assertThat(tool.path("annotations").path("openWorldHint").isBoolean()).as(name).isTrue();
+                assertThat(tool.path("annotations").path("openWorldHint").asBoolean()).as(name).isEqualTo(outside.contains(name));
             }
         }
     }

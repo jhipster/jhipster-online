@@ -210,10 +210,28 @@ public class GitlabService implements GitProviderService {
             }
         });
 
+        // The sync succeeded: drop the GitLab rows it did not keep, such as a group stored under its display name
+        // ("Engineering Team") before groups were stored by path ("engineering-team"). The personal namespace stays.
+        Set<GitCompany> keptGitlabCompanies = new HashSet<>(updatedGitlabCompanies);
+        keptGitlabCompanies.add(gitCompany);
+        Set<GitCompany> staleGitlabCompanies = gitCompanyRepository
+            .findAllByUserAndGitProvider(user, GitProvider.GITLAB.getValue())
+            .stream()
+            .filter(company -> keptGitlabCompanies.stream().noneMatch(kept -> isSameRow(kept, company)))
+            .collect(Collectors.toSet());
+        if (!staleGitlabCompanies.isEmpty()) {
+            log.debug("Removing {} GitLab groups that the sync no longer returns", staleGitlabCompanies.size());
+            gitCompanyRepository.deleteAll(staleGitlabCompanies);
+        }
+
         user.setGitCompanies(updatedGitlabCompanies);
         watch.stop();
         log.info("Finished syncing user `{}` with GitLab in {} ms", user.getLogin(), watch.getTotalTimeMillis());
         return user;
+    }
+
+    private static boolean isSameRow(GitCompany kept, GitCompany stored) {
+        return kept == stored || (kept.getId() != null && kept.getId().equals(stored.getId()));
     }
 
     /**
