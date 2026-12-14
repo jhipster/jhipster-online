@@ -140,6 +140,19 @@ class GenerationTaskServiceIT {
     }
 
     @Test
+    void theWebsitePollingDoesNotReadAnMcpTask() {
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        service.appendLog(id, "Cloning acme/shop");
+
+        assertThat(service.readNewLogs(id)).isNull();
+        // The read position did not move: get_task still returns the whole log to its owner
+        GenerationTask task = service.findForUser(id, "alice").orElseThrow();
+        assertThat(task.getLog()).isEqualTo("Cloning acme/shop\n");
+        assertThat(task.getReadOffset()).isZero();
+    }
+
+    @Test
     void scheduledFlushWritesBufferedLines() {
         String id = UUID.randomUUID().toString();
         service.create(id, "alice", "create_app");
@@ -187,7 +200,7 @@ class GenerationTaskServiceIT {
     @Test
     void concurrentChangesToOneTaskAreSerialized() throws Exception {
         String id = UUID.randomUUID().toString();
-        service.create(id, "alice", "create_app");
+        service.create(id, "alice", GenerationTaskService.WEBSITE_TOOL);
         int lines = 1000;
         AtomicBoolean appending = new AtomicBoolean(true);
         ExecutorService threads = Executors.newFixedThreadPool(3);
@@ -267,7 +280,10 @@ class GenerationTaskServiceIT {
         service.create(id, "alice", "create_app");
         service.markRunning(id);
         GenerationTask task = repository.findById(id).orElseThrow();
-        task.setCreatedDate(Instant.now().minus(GenerationTaskService.STALE_AFTER).minus(1, ChronoUnit.HOURS));
+        Instant longAgo = Instant.now().minus(GenerationTaskService.STALE_AFTER).minus(1, ChronoUnit.HOURS);
+        task.setCreatedDate(longAgo);
+        // Its worker is gone: the heartbeat stopped long ago
+        task.setHeartbeatDate(longAgo);
         repository.saveAndFlush(task);
 
         assertThat(service.countActiveTasks("alice")).isZero();
@@ -275,6 +291,29 @@ class GenerationTaskServiceIT {
         service.failStaleTasks();
 
         assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.FAILED);
+    }
+
+    @Test
+    void aLongRunWhoseWorkerIsAliveIsNotFailed() {
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        service.markRunning(id);
+        GenerationTask task = repository.findById(id).orElseThrow();
+        Instant longAgo = Instant.now().minus(GenerationTaskService.STALE_AFTER).minus(1, ChronoUnit.HOURS);
+        task.setCreatedDate(longAgo);
+        task.setHeartbeatDate(longAgo);
+        repository.saveAndFlush(task);
+
+        // The worker still runs it: the heartbeat moves on, and the sweep leaves it alone
+        service.heartbeat();
+        service.failStaleTasks();
+        assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.RUNNING);
+
+        service.markSucceeded(id, Map.of("downloadUrl", "https://example.com/a.zip"));
+        Instant beat = repository.findById(id).orElseThrow().getHeartbeatDate();
+        service.heartbeat();
+        assertThat(repository.findById(id).orElseThrow().getHeartbeatDate()).isEqualTo(beat);
+        assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.SUCCEEDED);
     }
 
     @Test

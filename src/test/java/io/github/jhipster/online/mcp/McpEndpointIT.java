@@ -26,6 +26,7 @@ import io.github.jhipster.online.JhonlineApp;
 import io.github.jhipster.online.domain.GenerationTask;
 import io.github.jhipster.online.service.GenerationTaskService;
 import io.github.jhipster.online.service.McpAuthorizationService;
+import io.github.jhipster.online.service.RateLimitService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -128,6 +129,9 @@ class McpEndpointIT {
 
     @Autowired
     private GenerationTaskService generationTaskService;
+
+    @Autowired
+    private RateLimitService rateLimitService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -561,19 +565,35 @@ class McpEndpointIT {
         generationTaskService.create(createApp, "user", "create_app");
         String addCiCd = "mcp-it-" + UUID.randomUUID();
         generationTaskService.create(addCiCd, "user", "add_ci_cd");
+        // A create_app to a repository records that reading it needs git:write too
+        String createAppToRepository = "mcp-it-" + UUID.randomUUID();
+        rateLimitService.reserveTask("user", createAppToRepository, "create_app", Set.of("app:generate", "git:write"));
         McpTestTokens tokens = new McpTestTokens(mockMvc);
 
         String readOnly = tokens.accessToken("user", "jdl:read");
-        JsonNode refused = call(readOnly, "get_task", Map.of("taskId", createApp));
-        assertThat(refused.path("isError").asBoolean()).isTrue();
-        assertThat(refused.path("content").get(0).path("text").asString()).contains("app:generate");
+        assertInsufficientScope(readOnly, createApp, "app:generate");
 
         String generate = tokens.accessToken("user", "app:generate");
         assertThat(call(generate, "get_task", Map.of("taskId", createApp)).path("isError").asBoolean(false)).isFalse();
-        JsonNode repositoryTask = call(generate, "get_task", Map.of("taskId", addCiCd));
-        assertThat(repositoryTask.path("isError").asBoolean()).isTrue();
-        assertThat(repositoryTask.path("content").get(0).path("text").asString()).contains("git:write");
+        assertInsufficientScope(generate, addCiCd, "git:write");
+        assertInsufficientScope(generate, createAppToRepository, "git:write");
         assertThat(call(token, "get_task", Map.of("taskId", addCiCd)).path("isError").asBoolean(false)).isFalse();
+        assertThat(call(token, "get_task", Map.of("taskId", createAppToRepository)).path("isError").asBoolean(false)).isFalse();
+
+        // Another user's task, or an unknown one, gets no challenge: the call says that the task is unknown
+        String admin = tokens.accessToken("admin", "jdl:read");
+        assertThat(call(admin, "get_task", Map.of("taskId", addCiCd)).path("isError").asBoolean()).isTrue();
+    }
+
+    private void assertInsufficientScope(String bearer, String taskId, String scope) throws Exception {
+        HttpResponse<String> response = post(
+            bearer,
+            LEGACY,
+            legacyRequest("tools/call", Map.of("name", "get_task", "arguments", Map.of("taskId", taskId))),
+            Map.of()
+        );
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(403);
+        assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains("error=\"insufficient_scope\"").contains(scope);
     }
 
     @Test

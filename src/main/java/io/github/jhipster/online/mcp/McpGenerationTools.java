@@ -304,7 +304,13 @@ public class McpGenerationTools implements McpToolProvider {
             yoRcContent = checkYoRc(yoRc);
         }
         String id = UUID.randomUUID().toString();
-        rateLimitService.reserveTask(caller.login(), id, "create_app");
+        // Reading the task needs what starting it needed: its result is the download link or the new repository
+        rateLimitService.reserveTask(
+            caller.login(),
+            id,
+            "create_app",
+            repository == null ? Set.of(McpScopes.APP_GENERATE) : Set.of(McpScopes.APP_GENERATE, McpScopes.GIT_WRITE)
+        );
         Repository finalRepository = repository;
         User finalUser = user;
         String finalYoRc = yoRcContent;
@@ -405,7 +411,7 @@ public class McpGenerationTools implements McpToolProvider {
             throw new IllegalArgumentException("The JDL declares no entity: nothing to apply.");
         }
         String id = UUID.randomUUID().toString();
-        rateLimitService.reserveTask(caller.login(), id, "apply_jdl_to_repo");
+        rateLimitService.reserveTask(caller.login(), id, "apply_jdl_to_repo", Set.of(McpScopes.APP_GENERATE, McpScopes.GIT_WRITE));
         start(id, "apply_jdl_to_repo", tokensOf(user), () ->
             Map.of("pullRequestUrl", generationService.applyJdl(user, id, repository, jdl))
         );
@@ -469,7 +475,7 @@ public class McpGenerationTools implements McpToolProvider {
             .orElseThrow(() -> new IllegalArgumentException("tool must be one of github, gitlab, jenkins, azure, travis, circle."));
         User user = linkedUser(caller, repository);
         String id = UUID.randomUUID().toString();
-        rateLimitService.reserveTask(caller.login(), id, "add_ci_cd");
+        rateLimitService.reserveTask(caller.login(), id, "add_ci_cd", Set.of(McpScopes.APP_GENERATE, McpScopes.GIT_WRITE));
         start(id, "add_ci_cd", tokensOf(user), () -> Map.of("pullRequestUrl", generationService.addCiCd(user, id, repository, tool)));
         return started(id, "add_ci_cd", "the pull request URL");
     }

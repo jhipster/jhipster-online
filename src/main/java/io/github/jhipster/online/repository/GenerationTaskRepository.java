@@ -38,7 +38,7 @@ public interface GenerationTaskRepository extends JpaRepository<GenerationTask, 
     @Modifying
     @Query(
         "update GenerationTask t set t.status = :failed, t.finishedDate = :now, t.version = t.version + 1 " +
-            "where t.status in :statuses and t.createdDate < :before"
+            "where t.status in :statuses and coalesce(t.heartbeatDate, t.createdDate) < :before"
     )
     int failStale(
         @Param("statuses") Collection<GenerationTaskStatus> statuses,
@@ -48,6 +48,18 @@ public interface GenerationTaskRepository extends JpaRepository<GenerationTask, 
     );
 
     long countByUserLoginAndCreatedDateAfter(String userLogin, Instant after);
+
+    /**
+     * Records that live workers still run these tasks. The version is left alone: a heartbeat must not make a
+     * worker's own save of the task fail, and a save that writes an older heartbeat back is corrected a minute later.
+     */
+    @Modifying
+    @Query("update GenerationTask t set t.heartbeatDate = :now where t.id in :ids and t.status in :statuses")
+    int heartbeat(
+        @Param("ids") Collection<String> ids,
+        @Param("statuses") Collection<GenerationTaskStatus> statuses,
+        @Param("now") Instant now
+    );
 
     @Modifying
     @Query("update GenerationTask t set t.userLogin = :newLogin, t.version = t.version + 1 where t.userLogin = :oldLogin")

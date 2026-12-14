@@ -28,9 +28,13 @@ import java.net.URISyntaxException;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.RemoteAddCommand;
+import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.api.errors.TransportException;
+import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.PushResult;
 import org.eclipse.jgit.transport.RemoteRefUpdate;
@@ -111,19 +115,25 @@ public class GitService {
 
         Git git = null;
         if (gitProvider.equals(GitProvider.GITLAB)) {
-            git = Git.cloneRepository()
-                .setURI(applicationProperties.getGitlab().getHost() + "/" + organization + "/" + applicationName + "" + ".git")
-                .setDirectory(workingDir)
-                .setCredentialsProvider(getCredentialProvider(user, gitProvider))
-                .setCloneAllBranches(false)
-                .call();
+            git = checkoutWithoutSymlinks(
+                Git.cloneRepository()
+                    .setURI(applicationProperties.getGitlab().getHost() + "/" + organization + "/" + applicationName + "" + ".git")
+                    .setDirectory(workingDir)
+                    .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+                    .setCloneAllBranches(false)
+                    .setNoCheckout(true)
+                    .call()
+            );
         } else if (gitProvider.equals(GitProvider.GITHUB)) {
-            git = Git.cloneRepository()
-                .setURI(applicationProperties.getGithub().getHost() + "/" + organization + "/" + applicationName + ".git")
-                .setDirectory(workingDir)
-                .setCredentialsProvider(getCredentialProvider(user, gitProvider))
-                .setCloneAllBranches(false)
-                .call();
+            git = checkoutWithoutSymlinks(
+                Git.cloneRepository()
+                    .setURI(applicationProperties.getGithub().getHost() + "/" + organization + "/" + applicationName + ".git")
+                    .setDirectory(workingDir)
+                    .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+                    .setCloneAllBranches(false)
+                    .setNoCheckout(true)
+                    .call()
+            );
         }
 
         log.debug("Repository successfully cloned");
@@ -137,13 +147,39 @@ public class GitService {
         throws GitAPIException {
         String host =
             gitProvider == GitProvider.GITLAB ? applicationProperties.getGitlab().getHost() : applicationProperties.getGithub().getHost();
-        return Git.cloneRepository()
-            .setURI(host + "/" + organization + "/" + applicationName + ".git")
-            .setDirectory(workingDir)
-            .setCredentialsProvider(getCredentialProvider(user, gitProvider))
-            .setCloneAllBranches(false)
-            .setDepth(1)
-            .call();
+        return checkoutWithoutSymlinks(
+            Git.cloneRepository()
+                .setURI(host + "/" + organization + "/" + applicationName + ".git")
+                .setDirectory(workingDir)
+                .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+                .setCloneAllBranches(false)
+                .setDepth(1)
+                .setNoCheckout(true)
+                .call()
+        );
+    }
+
+    /**
+     * Checks out a clone made without a checkout, with {@code core.symlinks} off: a symbolic link of the repository is
+     * written as a plain file holding its target, so neither JHipster Online nor the generator can write through one to
+     * a file outside the clone.
+     */
+    static Git checkoutWithoutSymlinks(Git git) throws GitAPIException {
+        try {
+            StoredConfig config = git.getRepository().getConfig();
+            config.setBoolean(ConfigConstants.CONFIG_CORE_SECTION, null, ConfigConstants.CONFIG_KEY_SYMLINKS, false);
+            config.save();
+            if (git.getRepository().resolve(Constants.HEAD) != null) {
+                git.reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call();
+            }
+            return git;
+        } catch (IOException | GitAPIException | RuntimeException e) {
+            git.close();
+            if (e instanceof GitAPIException gitApiException) {
+                throw gitApiException;
+            }
+            throw new JGitInternalException("Could not check out the clone without symbolic links", e);
+        }
     }
 
     /** Pushes one branch to origin. */

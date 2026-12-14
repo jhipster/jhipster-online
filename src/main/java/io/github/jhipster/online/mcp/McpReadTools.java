@@ -38,6 +38,7 @@ import io.github.jhipster.online.domain.User;
 import io.github.jhipster.online.domain.enums.GitProvider;
 import io.github.jhipster.online.repository.GitCompanyRepository;
 import io.github.jhipster.online.repository.UserRepository;
+import io.github.jhipster.online.security.SecurityUtils;
 import io.github.jhipster.online.security.mcp.McpScopes;
 import io.github.jhipster.online.service.GenerationTaskService;
 import io.github.jhipster.online.service.GeneratorDescribeService;
@@ -672,12 +673,12 @@ public class McpReadTools implements McpToolProvider {
                 GenerationTask task = generationTaskService
                     .findForUser(id, caller.login())
                     .orElseThrow(() -> new IllegalArgumentException("No task " + id + " of yours. Tasks are kept 7 days."));
-                // A task's result can hold a download link or a pull request: reading it needs the scopes of the tool
-                // that started it
-                Set<String> taskScopes = taskScopes(task.getTool());
+                // The endpoint already answered 403 insufficient_scope for a token without the task's scopes; this
+                // guards any other path, and a task created between that check and this read
+                Set<String> taskScopes = taskScopes(task);
                 if (!caller.hasScopes(taskScopes)) {
                     return McpToolResult.error(
-                        "Reading a " +
+                        "Reading this " +
                             task.getTool() +
                             " task needs the " +
                             String.join(" and ", taskScopes.stream().sorted().toList()) +
@@ -705,7 +706,9 @@ public class McpReadTools implements McpToolProvider {
                         (structured.get("result") == null ? "" : "\nResult: " + task.getResult()),
                     structured
                 );
-            }
+            },
+            this::getTaskScopes,
+            null
         );
     }
 
@@ -715,6 +718,29 @@ public class McpReadTools implements McpToolProvider {
             case "apply_jdl_to_repo", "add_ci_cd" -> Set.of(McpScopes.APP_GENERATE, McpScopes.GIT_WRITE);
             default -> Set.of(McpScopes.APP_GENERATE);
         };
+    }
+
+    /**
+     * The scopes reading a task needs: those recorded when it started (create_app records git:write for a repository
+     * target), or those of its tool for a task that recorded none.
+     */
+    static Set<String> taskScopes(GenerationTask task) {
+        String recorded = task.getRequiredScopes();
+        return recorded == null || recorded.isBlank() ? taskScopes(task.getTool()) : Set.of(recorded.strip().split("\\s+"));
+    }
+
+    /**
+     * The scopes a get_task call needs, from the caller's task: the endpoint answers 403 insufficient_scope, with
+     * these scopes in its challenge, to a token that lacks them. None when the caller has no such task, so the call
+     * goes on and says that the task is unknown.
+     */
+    private Set<String> getTaskScopes(Map<String, Object> arguments) {
+        Object id = arguments == null ? null : arguments.get("taskId");
+        String login = SecurityUtils.getCurrentUserLogin().orElse(null);
+        if (!(id instanceof String taskId) || login == null) {
+            return Set.of();
+        }
+        return generationTaskService.findForUser(taskId, login).map(McpReadTools::taskScopes).orElse(Set.of());
     }
 
     private Object parseResult(String result) {

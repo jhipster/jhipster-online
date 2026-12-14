@@ -120,6 +120,42 @@ class GitServiceTest {
         assertThat(head(bare, "refs/heads/jhipster-online/feature")).isEqualTo(before);
     }
 
+    @Test
+    void aSymbolicLinkOfTheRepositoryIsClonedAsAPlainFile() throws Exception {
+        File bare = bare("shop");
+        Path outside = Files.writeString(root.resolve("outside.txt"), "secret");
+        Path source = root.resolve("source");
+        try (Git git = Git.cloneRepository().setURI(bare.toURI().toString()).setDirectory(source.toFile()).call()) {
+            Files.writeString(source.resolve("README.md"), "readme");
+            Files.createSymbolicLink(source.resolve("jhipster-online.jdl"), outside);
+            git.add().addFilepattern(".").call();
+            git.commit()
+                .setSign(false)
+                .setMessage("Add a link")
+                .setAuthor("jane", "jane@example.com")
+                .setCommitter("jane", "jane@example.com")
+                .call();
+            git.push().setRefSpecs(new org.eclipse.jgit.transport.RefSpec("HEAD:refs/heads/main")).call();
+        }
+
+        try (Git clone = gitService.cloneShallow(user, root.resolve("clone").toFile(), ORGANIZATION, "shop", GitProvider.GITHUB)) {
+            Path link = clone.getRepository().getWorkTree().toPath().resolve("jhipster-online.jdl");
+            assertThat(Files.isSymbolicLink(link)).isFalse();
+            assertThat(Files.readString(link)).isEqualTo(outside.toString());
+            assertThat(Files.readString(clone.getRepository().getWorkTree().toPath().resolve("README.md"))).isEqualTo("readme");
+            assertThat(clone.getRepository().getFullBranch()).isEqualTo("refs/heads/main");
+            assertThat(clone.status().call().isClean()).isTrue();
+
+            // Writing the JDL replaces the plain file, never the file the link named
+            Files.writeString(link, "entity A");
+            assertThat(Files.readString(outside)).isEqualTo("secret");
+        }
+        try (Git clone = gitService.cloneRepository(user, root.resolve("full").toFile(), ORGANIZATION, "shop", GitProvider.GITHUB)) {
+            assertThat(Files.isSymbolicLink(clone.getRepository().getWorkTree().toPath().resolve("jhipster-online.jdl"))).isFalse();
+            assertThat(clone.getRepository().getFullBranch()).isEqualTo("refs/heads/main");
+        }
+    }
+
     private File bare(String name) throws Exception {
         File bare = root
             .resolve(ORGANIZATION)

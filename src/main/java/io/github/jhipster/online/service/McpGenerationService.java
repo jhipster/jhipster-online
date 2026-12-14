@@ -153,7 +153,23 @@ public class McpGenerationService {
         try (Git git = cloneProject(user, taskId, dir, repository)) {
             String branch = "jhipster-online-entities-" + taskId.substring(0, 8);
             gitService.createBranch(git, branch);
-            Files.writeString(dir.toPath().resolve(REPOSITORY_JDL), jdl, StandardCharsets.UTF_8);
+            java.nio.file.Path target = dir.toPath().resolve(REPOSITORY_JDL);
+            // The clone has no symbolic links (core.symlinks is off); this check keeps it that way for the one file
+            // JHipster Online writes itself
+            if (Files.isSymbolicLink(target)) {
+                throw new RefusedException(
+                    repository.label() + " has " + REPOSITORY_JDL + " as a symbolic link: JHipster Online does not follow it."
+                );
+            }
+            Files.writeString(
+                target,
+                jdl,
+                StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                java.nio.file.StandardOpenOption.WRITE,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS
+            );
             jHipsterService.generateFromJdl(taskId, dir, REPOSITORY_JDL);
             return commitAndOpenPullRequest(
                 user,
