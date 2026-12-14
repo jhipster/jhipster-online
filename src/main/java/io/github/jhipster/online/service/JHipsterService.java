@@ -329,51 +329,63 @@ public class JHipsterService {
         Process p = processBuilder.start();
         p.getOutputStream().close();
 
-        java.util.concurrent.atomic.AtomicBoolean timedOut = new java.util.concurrent.atomic.AtomicBoolean();
-        // Its own thread: on the shared async executor, the watchdog could wait in the queue behind other jobs
-        // while the generator runs with no time limit.
-        Thread.ofVirtual()
-            .name("generator-watchdog-" + generationId)
+        // One deadline for the process and for reading its output: a child that outlives node and keeps stdout open
+        // would otherwise block the read, and the queue slot, after node has exited.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
+        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<IOException> readFailure = new java.util.concurrent.atomic.AtomicReference<>();
+        // Its own thread, not the shared async executor, so that it never waits in a queue behind other jobs
+        Thread reader = Thread.ofVirtual()
+            .name("generator-output-" + generationId)
             .start(() -> {
-                try {
-                    // Only a process still running is killed: destroying one that has exited closes its output
-                    // stream while the lines it printed last are still being read.
-                    if (!p.waitFor(timeout, TimeUnit.SECONDS)) {
-                        timedOut.set(true);
-                        p.descendants().forEach(ProcessHandle::destroyForcibly);
-                        p.destroyForcibly();
+                try (BufferedReader input = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                    String line;
+                    while ((line = input.readLine()) != null) {
+                        if (!stopped.get()) {
+                            log.debug(line);
+                            this.logsService.addLog(generationId, line);
+                        }
                     }
-                } catch (InterruptedException e) {
-                    log.error("Unable to execute process successfully.", e);
-                    Thread.currentThread().interrupt();
+                } catch (IOException e) {
+                    if (!stopped.get()) {
+                        readFailure.set(e);
+                    }
                 }
             });
 
-        BufferedReader input = new BufferedReader(new InputStreamReader(p.getInputStream()));
-        String line;
-        try (input) {
-            while ((line = input.readLine()) != null) {
-                log.debug(line);
-                this.logsService.addLog(generationId, line);
-            }
-        } catch (IOException e) {
-            if (!timedOut.get()) {
-                throw e;
-            }
-        }
-        int exitCode;
+        boolean finished;
         try {
-            exitCode = p.waitFor();
+            finished = p.waitFor(remainingNanos(deadline), TimeUnit.NANOSECONDS);
+            // Only a process that has exited is drained: its last lines are still being read
+            finished = finished && reader.join(java.time.Duration.ofNanos(remainingNanos(deadline)));
         } catch (InterruptedException e) {
-            p.destroyForcibly();
+            stopped.set(true);
+            stop(p);
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while running the generator", e);
         }
-        if (timedOut.get()) {
+        if (!finished) {
+            // The reader is left to end on its own once the output closes; it no longer writes to the log
+            stopped.set(true);
+            stop(p);
             throw new IOException("The generator took longer than " + timeout + " seconds and was stopped");
         }
+        if (readFailure.get() != null) {
+            throw readFailure.get();
+        }
+        int exitCode = p.exitValue();
         if (exitCode != 0) {
             throw new IOException("The generator failed with exit code " + exitCode);
         }
+    }
+
+    private static long remainingNanos(long deadline) {
+        return Math.max(0, deadline - System.nanoTime());
+    }
+
+    /** Kills the generator and the processes it started that are still its descendants. */
+    private static void stop(Process p) {
+        p.descendants().forEach(ProcessHandle::destroyForcibly);
+        p.destroyForcibly();
     }
 }

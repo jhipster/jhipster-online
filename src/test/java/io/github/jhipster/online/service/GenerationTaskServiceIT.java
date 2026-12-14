@@ -248,4 +248,46 @@ class GenerationTaskServiceIT {
 
         assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.FAILED);
     }
+
+    @Test
+    void aWebsiteTaskFailedByTheSweepEndsItsPolling() {
+        // The worker of a website flow disappeared: nothing writes "Generation failed", the sweep only sets the status
+        String id = UUID.randomUUID().toString();
+        logsService.addLog(id, "Creating `.yo-rc.json` file");
+        assertThat(logsService.getLogs(id)).isEqualTo("Creating `.yo-rc.json` file\n");
+        GenerationTask task = repository.findById(id).orElseThrow();
+        task.setCreatedDate(Instant.now().minus(GenerationTaskService.STALE_AFTER).minus(1, ChronoUnit.HOURS));
+        repository.saveAndFlush(task);
+
+        service.failStaleTasks();
+
+        // A poll after the sweep, with no pending line, gets the line the website stops on, once
+        assertThat(logsService.getLogs(id)).isEqualTo(LogsService.GENERATION_FAILED + "\n");
+        assertThat(logsService.getLogs(id)).isNull();
+    }
+
+    @Test
+    void aSweptTaskStillReturnsItsLastLinesBeforeTheFailure() {
+        String id = UUID.randomUUID().toString();
+        logsService.addLog(id, "Installing");
+        service.flush(id);
+        GenerationTask task = repository.findById(id).orElseThrow();
+        task.setCreatedDate(Instant.now().minus(GenerationTaskService.STALE_AFTER).minus(1, ChronoUnit.HOURS));
+        repository.saveAndFlush(task);
+
+        service.failStaleTasks();
+
+        assertThat(logsService.getLogs(id)).isEqualTo("Installing\n");
+        assertThat(logsService.getLogs(id)).isEqualTo(LogsService.GENERATION_FAILED + "\n");
+    }
+
+    @Test
+    void aFinishedTaskGetsNoSecondLastLine() {
+        String id = UUID.randomUUID().toString();
+        logsService.addLog(id, "Pushing");
+        logsService.addLog(id, LogsService.GENERATION_FINISHED);
+
+        assertThat(logsService.getLogs(id)).isEqualTo("Pushing\n" + LogsService.GENERATION_FINISHED + "\n");
+        assertThat(logsService.getLogs(id)).isNull();
+    }
 }

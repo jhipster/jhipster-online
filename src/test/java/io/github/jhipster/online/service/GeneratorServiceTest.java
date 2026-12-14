@@ -22,6 +22,7 @@ import static io.github.jhipster.online.service.GeneratorService.*;
 import static java.util.Arrays.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -158,17 +159,35 @@ class GeneratorServiceTest {
         final String cwd = buildCwdPath();
         File workingDir = new File(cwd);
 
-        generatorService.generateGitApplication(user, applicationId, applicationConfiguration, "gh-org", "repo", GitProvider.GITHUB);
+        assertThat(generatorService.generateGitApplication(applicationId, applicationConfiguration)).isEqualTo(workingDir);
 
         verify(logsService).addLog(applicationId, "Creating `.yo-rc.json` file");
         verify(jHipsterService).generateApplication(applicationId, workingDir, Long.MAX_VALUE);
         assertThat(new File(cwd + FILE_SEPARATOR + ".yo-rc.json"))
             .isFile()
             .hasContent(applicationConfiguration);
+        verify(gitService, never()).pushNewApplicationToGit(any(), any(), any(), any(), any());
+
+        generatorService.pushGeneratedApplication(user, applicationId, workingDir, "gh-org", "repo", GitProvider.GITHUB);
+
         verify(logsService).addLog(applicationId, "Pushing the application to the Git remote repository");
         verify(gitService).pushNewApplicationToGit(user, workingDir, "gh-org", "repo", GitProvider.GITHUB);
         verify(logsService).addLog(applicationId, "Application successfully pushed!");
         verify(gitService).cleanUpDirectory(workingDir);
+        FileUtils.deleteQuietly(workingDir);
+    }
+
+    @Test
+    void aFailedGitGenerationLeavesNoFolder() throws IOException {
+        final String cwd = buildCwdPath();
+        doThrow(new GeneratorQueue.GeneratorBusyException("The generator is busy, please retry later"))
+            .when(jHipsterService)
+            .generateApplication(applicationId, new File(cwd), Long.MAX_VALUE);
+
+        assertThatThrownBy(() -> generatorService.generateGitApplication(applicationId, applicationConfiguration)).isInstanceOf(
+            GeneratorQueue.GeneratorBusyException.class
+        );
+        assertThat(new File(cwd)).doesNotExist();
     }
 
     private String buildCwdPath() {

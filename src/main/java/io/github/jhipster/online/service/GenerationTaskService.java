@@ -152,15 +152,31 @@ public class GenerationTaskService {
      * under the same lock as the flushes. A poll with nothing new changes no column, so Hibernate issues no update. The
      * website polls every 500 ms while a generation runs, so this adds at most two small updates a second per open
      * generation.
+     * <p>
+     * A task that ended without writing "Generation finished" or "Generation failed" (marked failed by
+     * {@link #failStaleTasks} because its worker disappeared) gets that line here, once the lines before it are read,
+     * so the website stops polling.
      */
     public String readNewLogs(String id) {
         String[] text = new String[1];
         update(id, task -> {
             String since = task.logSince(task.getReadOffset());
+            if (since.isEmpty() && task.getStatus().isFinished() && !endsWithTerminalLine(task.getLog())) {
+                // Ended without its last line, by the stale sweep for example: the website polls until it reads one
+                task.appendLog(
+                    (task.getStatus() == GenerationTaskStatus.SUCCEEDED ? LogsService.GENERATION_FINISHED : LogsService.GENERATION_FAILED) +
+                        "\n"
+                );
+                since = task.logSince(task.getReadOffset());
+            }
             task.setReadOffset(task.getLogLength());
             text[0] = since.isEmpty() ? null : since;
         });
         return text[0];
+    }
+
+    private static boolean endsWithTerminalLine(String log) {
+        return log != null && (log.endsWith(LogsService.GENERATION_FINISHED + "\n") || log.endsWith(LogsService.GENERATION_FAILED + "\n"));
     }
 
     /**

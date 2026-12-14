@@ -170,6 +170,47 @@ class JHipsterServiceTest {
     }
 
     @Test
+    void aChildThatKeepsTheOutputOpenDoesNotOutliveTheTimeout(@TempDir Path tempDir) {
+        // The parent exits while the output is being read, but the child it leaves behind holds stdout open: the read
+        // must stop at the deadline
+        String generationId = "generation-id";
+        Integer previousTimeout = applicationProperties.getJhipsterCmd().getTimeout();
+        applicationProperties.getJhipsterCmd().setTimeout(1);
+        try {
+            JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+            long start = System.nanoTime();
+
+            assertThatThrownBy(() -> service.runProcess(generationId, tempDir.toFile(), "sh", "-c", "echo started; sleep 20 & sleep 0.5"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("took longer than 1 seconds");
+
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(5));
+            verify(logsService).addLog(generationId, "started");
+        } finally {
+            applicationProperties.getJhipsterCmd().setTimeout(previousTimeout);
+        }
+    }
+
+    @Test
+    void aProcessStillRunningAtTheDeadlineIsStopped(@TempDir Path tempDir) {
+        String generationId = "generation-id";
+        Integer previousTimeout = applicationProperties.getJhipsterCmd().getTimeout();
+        applicationProperties.getJhipsterCmd().setTimeout(1);
+        try {
+            JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+            long start = System.nanoTime();
+
+            assertThatThrownBy(() -> service.runProcess(generationId, tempDir.toFile(), "sh", "-c", "echo started; sleep 20"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("took longer than 1 seconds");
+
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(5));
+        } finally {
+            applicationProperties.getJhipsterCmd().setTimeout(previousTimeout);
+        }
+    }
+
+    @Test
     void shouldGenerateApplication(@TempDir Path tempDir) throws IOException {
         String generationId = "generation-id";
         Path temporaryDir = temporaryDirectory(tempDir);
