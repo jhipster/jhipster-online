@@ -244,7 +244,7 @@ public class McpServerConfiguration {
                     .title(tool.title())
                     .readOnlyHint(tool.readOnly())
                     .destructiveHint(!tool.readOnly())
-                    .openWorldHint(false)
+                    .openWorldHint(tool.openWorld())
                     .build()
             )
             .meta(tool.meta())
@@ -383,7 +383,7 @@ public class McpServerConfiguration {
                                 tool.readOnly(),
                                 !tool.readOnly(),
                                 null,
-                                false,
+                                tool.openWorld(),
                                 null
                             )
                         )

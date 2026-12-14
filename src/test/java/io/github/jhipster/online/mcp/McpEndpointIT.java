@@ -352,6 +352,18 @@ class McpEndpointIT {
         assertThat(text).contains("validate_jdl").doesNotStartWith("---");
     }
 
+    @Test
+    void theReadOnlyToolsDoNotClaimToReachOutsideOnline() throws Exception {
+        // openWorldHint is set per tool in both generations; none of these tools reaches GitHub or GitLab
+        for (JsonNode tools : List.of(legacy("tools/list", Map.of()).path("tools"), modern("tools/list", Map.of(), null).path("tools"))) {
+            assertThat(tools.size()).isPositive();
+            for (JsonNode tool : tools) {
+                assertThat(tool.path("annotations").path("openWorldHint").isBoolean()).as(tool.path("name").asString()).isTrue();
+                assertThat(tool.path("annotations").path("openWorldHint").asBoolean()).as(tool.path("name").asString()).isFalse();
+            }
+        }
+    }
+
     // --- MCP Apps ---
 
     @Test

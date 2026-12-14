@@ -117,6 +117,7 @@ final class UpgradeAdvisor {
         Version current = null;
         String source = null;
         boolean inDependenciesOnly = false;
+        boolean dependencyMissing = false;
         String declaredNotPlain = null;
         if (packageJson != null && !packageJson.isBlank()) {
             JsonNode pkg = parseObject(objectMapper, packageJson, "packageJson");
@@ -126,6 +127,7 @@ final class UpgradeAdvisor {
                 inDependenciesOnly = declared != null;
             }
             if (declared == null) {
+                dependencyMissing = true;
                 warnings.add(
                     "package.json declares no generator-jhipster dependency: `jhipster upgrade` stops with \"No generator-jhipster dependency found in your package.json\"."
                 );
@@ -211,6 +213,15 @@ final class UpgradeAdvisor {
                         "\" instead of \"" +
                         declaredNotPlain +
                         "\", the exact version the project was generated with, and commit."
+                );
+            }
+            if (dependencyMissing && current != null) {
+                // The version comes from .yo-rc.json: put it back where `jhipster upgrade` reads it
+                steps.add(
+                    0,
+                    "Add generator-jhipster to package.json's devDependencies at \"" +
+                        current +
+                        "\", the version the project was generated with (from .yo-rc.json), run `npm install`, and commit: without it `jhipster upgrade` stops."
                 );
             }
             if (inDependenciesOnly) {

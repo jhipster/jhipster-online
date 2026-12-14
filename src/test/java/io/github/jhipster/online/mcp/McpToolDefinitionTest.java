@@ -55,6 +55,15 @@ class McpToolDefinitionTest {
     }
 
     @Test
+    void aToolWorksOnOnlinesOwnDataUnlessMarked() {
+        assertThat(tool.openWorld()).isFalse();
+        McpToolDefinition reaching = tool.reachingOutsideOnline();
+        assertThat(reaching.openWorld()).isTrue();
+        assertThat(reaching.name()).isEqualTo(tool.name());
+        assertThat(reaching.requiredScopes(Map.of("target", "repository"))).containsExactly(McpScopes.GIT_WRITE, McpScopes.JDL_READ);
+    }
+
+    @Test
     void scopesThatCannotBeComputedRefuseTheCall() {
         assertThatThrownBy(() -> tool.requiredScopes(Map.of("target", 42))).isInstanceOf(IllegalArgumentException.class);
 

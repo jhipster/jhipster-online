@@ -103,6 +103,36 @@ class UpgradeAdvisorTest {
     }
 
     @Test
+    void aPackageJsonWithoutTheGeneratorGetsAStepToRestoreIt() {
+        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(JSON, yoRc("8.11.0", null), "{}", "9.5.0");
+        assertThat(advice.status()).isEqualTo("upgrade");
+        assertThat(advice.currentVersion()).isEqualTo("8.11.0");
+        assertThat(advice.versionSource()).isEqualTo(".yo-rc.json");
+        assertThat(advice.warnings()).anyMatch(w -> w.contains("No generator-jhipster dependency"));
+        int restore = indexOf(advice, "Add generator-jhipster to package.json's devDependencies at \"8.11.0\"");
+        int upgrade = indexOf(advice, "npx generator-jhipster@9.5.0 upgrade");
+        assertThat(restore).isNotNegative().isLessThan(upgrade);
+    }
+
+    @Test
+    void withoutAPackageJsonNoRestoreStepIsAdded() {
+        // Nothing says the dependency is missing: the project's package.json was simply not given
+        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(JSON, yoRc("8.11.0", null), null, "9.5.0");
+        assertThat(advice.status()).isEqualTo("upgrade");
+        assertThat(advice.warnings()).noneMatch(w -> w.contains("No generator-jhipster dependency"));
+        assertThat(advice.steps()).noneMatch(step -> step.contains("Add generator-jhipster to package.json"));
+    }
+
+    private static int indexOf(UpgradeAdvisor.Advice advice, String text) {
+        for (int i = 0; i < advice.steps().size(); i++) {
+            if (advice.steps().get(i).contains(text)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    @Test
     void appsBeforeEightAreTreatedLikeSeven() {
         UpgradeAdvisor.Advice six = UpgradeAdvisor.advise(JSON, yoRc("6.10.5", "[\"generator-jhipster-x\"]"), null, "9.5.0");
         assertThat(six.status()).isEqualTo("migrate");

@@ -32,6 +32,8 @@ import java.util.function.Function;
  * @param argumentScopes scopes the access token must also grant for these arguments (for instance a
  *     repository target), on top of {@code requiredScopes}
  * @param meta the tool's {@code _meta}, such as the MCP App it renders in; null for none
+ * @param openWorld whether the tool reaches services outside Online, such as GitHub or GitLab (the MCP
+ *     {@code openWorldHint}); false for a tool that works only on Online's own data
  */
 public record McpToolDefinition(
     String name,
@@ -43,12 +45,29 @@ public record McpToolDefinition(
     boolean readOnly,
     Handler handler,
     Function<Map<String, Object>, Set<String>> argumentScopes,
-    Map<String, Object> meta
+    Map<String, Object> meta,
+    boolean openWorld
 ) {
     public McpToolDefinition {
         requiredScopes = Set.copyOf(requiredScopes);
         argumentScopes = argumentScopes == null ? arguments -> Set.of() : argumentScopes;
         meta = meta == null ? null : Map.copyOf(meta);
+    }
+
+    /** A tool that works only on Online's own data. */
+    public McpToolDefinition(
+        String name,
+        String title,
+        String description,
+        Map<String, Object> inputSchema,
+        Map<String, Object> outputSchema,
+        Set<String> requiredScopes,
+        boolean readOnly,
+        Handler handler,
+        Function<Map<String, Object>, Set<String>> argumentScopes,
+        Map<String, Object> meta
+    ) {
+        this(name, title, description, inputSchema, outputSchema, requiredScopes, readOnly, handler, argumentScopes, meta, false);
     }
 
     /** A tool without {@code _meta}. */
@@ -78,6 +97,23 @@ public record McpToolDefinition(
         Handler handler
     ) {
         this(name, title, description, inputSchema, outputSchema, requiredScopes, readOnly, handler, null, null);
+    }
+
+    /** This tool, marked as reaching services outside Online (GitHub, GitLab). */
+    public McpToolDefinition reachingOutsideOnline() {
+        return new McpToolDefinition(
+            name,
+            title,
+            description,
+            inputSchema,
+            outputSchema,
+            requiredScopes,
+            readOnly,
+            handler,
+            argumentScopes,
+            meta,
+            true
+        );
     }
 
     /**
