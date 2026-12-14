@@ -61,6 +61,8 @@ class McpSecurityProbeIT {
         mcpAuthorizationService.revokeAll("probe-active");
         userRepository.findOneByLogin("probe-inactive").ifPresent(userRepository::delete);
         userRepository.findOneByLogin("probe-active").ifPresent(userRepository::delete);
+        mcpAuthorizationService.revokeAll("probe-in-use");
+        userRepository.findOneByLogin("probe-in-use").ifPresent(userRepository::delete);
     }
 
     @Test
@@ -302,6 +304,27 @@ class McpSecurityProbeIT {
             .getResponse()
             .getStatus();
         assertThat(access).isEqualTo(401);
+    }
+
+    @Autowired
+    private io.github.jhipster.online.service.UserService userService;
+
+    @Test
+    void deactivationStopsATokenAlreadyInUse() throws Exception {
+        createUser("probe-in-use", true);
+        String clientId = register("jdl:read", "Probe").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read", "probe-in-use", "probe-pw");
+        // Used once: its authorization is now cached as active
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+
+        User user = userRepository.findOneWithAuthoritiesByLogin("probe-in-use").orElseThrow();
+        io.github.jhipster.online.service.dto.UserDTO update = new io.github.jhipster.online.service.dto.UserDTO(user);
+        update.setActivated(false);
+        userService.updateUser(update);
+
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isUnauthorized());
     }
 
     @Test

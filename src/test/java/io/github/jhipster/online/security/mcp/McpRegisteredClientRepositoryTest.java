@@ -69,11 +69,21 @@ class McpRegisteredClientRepositoryTest {
 
     private final AtomicInteger transactionsRun = new AtomicInteger();
 
+    private boolean inTransaction;
+
+    /** Each write and whether it ran inside the transaction. */
+    private final java.util.List<String> writes = new java.util.ArrayList<>();
+
     private final TransactionOperations transactions = new TransactionOperations() {
         @Override
         public <T> T execute(TransactionCallback<T> action) {
             transactionsRun.incrementAndGet();
-            return action.doInTransaction(new SimpleTransactionStatus());
+            inTransaction = true;
+            try {
+                return action.doInTransaction(new SimpleTransactionStatus());
+            } finally {
+                inTransaction = false;
+            }
         }
     };
 
@@ -87,9 +97,16 @@ class McpRegisteredClientRepositoryTest {
         jdbc = mock(JdbcOperations.class);
         when(jdbc.update(anyString(), any(Object[].class))).thenAnswer(invocation -> {
             Object[] args = invocation.getArguments();
+            writes.add("fetch time" + (inTransaction ? " in transaction" : ""));
             store.setIssuedAt((String) args[2], ((Timestamp) args[1]).toInstant());
             return 1;
         });
+        when(jdbc.queryForList(anyString(), org.mockito.ArgumentMatchers.eq(Timestamp.class), any(Object[].class))).thenAnswer(
+            invocation -> {
+                RegisteredClient stored = store.findById((String) invocation.getArguments()[2]);
+                return stored == null ? java.util.List.of() : java.util.List.of(Timestamp.from(stored.getClientIdIssuedAt()));
+            }
+        );
         repository = new McpRegisteredClientRepository(
             store,
             jdbc,
@@ -157,6 +174,33 @@ class McpRegisteredClientRepositoryTest {
     void savesTheClientAndItsFetchTimeInOneTransaction() {
         assertThat(repository.findByClientId(CLIENT_ID)).isNotNull();
         assertThat(transactionsRun).hasValue(1);
+        assertThat(writes).containsExactly("client in transaction", "fetch time in transaction");
+    }
+
+    @Test
+    void aRefreshThatAnotherRefreshOvertookKeepsTheNewerCopy() {
+        repository.findByClientId(CLIENT_ID);
+        clock.set(start.plus(Duration.ofHours(2)));
+        String id = store.findByClientId(CLIENT_ID).getId();
+        // While this refresh downloads the old document, another request stores the new one
+        doAnswer(invocation -> {
+            store.save(
+                RegisteredClient.from(client(id, clock.instant()))
+                    .redirectUris(uris -> {
+                        uris.clear();
+                        uris.add("https://client.example.com/new");
+                    })
+                    .build()
+            );
+            store.setIssuedAt(id, clock.instant().plusSeconds(1));
+            return client(invocation.getArgument(1), clock.instant());
+        })
+            .when(fetcher)
+            .fetch(anyString(), anyString());
+
+        assertThat(repository.findByClientId(CLIENT_ID).getRedirectUris()).containsExactly("https://client.example.com/new");
+        assertThat(store.findByClientId(CLIENT_ID).getRedirectUris()).containsExactly("https://client.example.com/new");
+        assertThat(store.findByClientId(CLIENT_ID).getClientIdIssuedAt()).isEqualTo(clock.instant().plusSeconds(1));
     }
 
     @Test
@@ -199,12 +243,13 @@ class McpRegisteredClientRepositoryTest {
     }
 
     /** Like the JDBC repository, an update keeps the stored {@code client_id_issued_at}. */
-    private static final class JdbcLikeRepository implements RegisteredClientRepository {
+    private final class JdbcLikeRepository implements RegisteredClientRepository {
 
         private final Map<String, RegisteredClient> byId = new HashMap<>();
 
         @Override
         public void save(RegisteredClient client) {
+            writes.add("client" + (inTransaction ? " in transaction" : ""));
             RegisteredClient sameClientId = findByClientId(client.getClientId());
             if (sameClientId != null && !sameClientId.getId().equals(client.getId())) {
                 throw new IllegalArgumentException("Registered client must be unique. Found duplicate client identifier");

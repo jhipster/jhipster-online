@@ -19,6 +19,7 @@
 
 package io.github.jhipster.online.security.mcp;
 
+import io.github.jhipster.online.security.RequestPaths;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.HashMap;
 import java.util.Map;
@@ -55,9 +56,12 @@ public final class PublicClientRefreshTokenAuthentication {
      */
     public static class Converter implements AuthenticationConverter {
 
+        private final String tokenEndpoint;
+
         private final String revocationEndpoint;
 
-        public Converter(String revocationEndpoint) {
+        public Converter(String tokenEndpoint, String revocationEndpoint) {
+            this.tokenEndpoint = tokenEndpoint;
             this.revocationEndpoint = revocationEndpoint;
         }
 
@@ -66,11 +70,13 @@ public final class PublicClientRefreshTokenAuthentication {
             if (!HttpMethod.POST.matches(request.getMethod())) {
                 return null;
             }
-            boolean revocation = revocationEndpoint.equals(request.getRequestURI().substring(request.getContextPath().length()));
-            if (
-                !revocation &&
-                !AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(request.getParameter(OAuth2ParameterNames.GRANT_TYPE))
-            ) {
+            String path = RequestPaths.of(request);
+            boolean revocation = revocationEndpoint.equals(path);
+            // A refresh at the token endpoint only: the other endpoints (introspection) stay closed to public clients
+            boolean refresh =
+                tokenEndpoint.equals(path) &&
+                AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(request.getParameter(OAuth2ParameterNames.GRANT_TYPE));
+            if (!revocation && !refresh) {
                 return null;
             }
             if (request.getHeader(HttpHeaders.AUTHORIZATION) != null || request.getParameter(OAuth2ParameterNames.CLIENT_SECRET) != null) {

@@ -30,6 +30,9 @@ import org.springframework.test.web.servlet.MvcResult;
 class McpRateLimitIT {
 
     @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Autowired
     private MockMvc mockMvc;
 
     @Autowired
@@ -43,7 +46,10 @@ class McpRateLimitIT {
 
     @org.junit.jupiter.api.AfterEach
     void deleteProbeTasks() {
-        jdbcTemplate.update("delete from generation_task where tool = 'probe'");
+        // The test connections do not auto-commit: the delete is committed in a transaction of its own
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update("delete from generation_task where tool = 'probe'")
+        );
     }
 
     @Test

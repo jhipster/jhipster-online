@@ -200,6 +200,8 @@ public class UserService {
         if (existingUser.getActivated()) {
             return false;
         }
+        // MCP grants are keyed by login: a new account registered with this login must not inherit them
+        mcpAuthorizationService.revokeAll(existingUser.getLogin());
         generationTaskRepository.detachUserLogin(existingUser.getLogin());
         userRepository.delete(existingUser);
         userRepository.flush();
@@ -275,7 +277,9 @@ public class UserService {
      */
     public Optional<UserDTO> updateUser(UserDTO userDTO) {
         // Locked before the current login is read: two concurrent updates are serialized, so the second one renames
-        // the tasks from the login the first one set
+        // the tasks from the login the first one set. RateLimitService.reserveTask locks the same row: a task being
+        // created for the old login commits first and is renamed below, and one created after the rename finds no user
+        // with the old login
         return Optional.of(userRepository.findOneForUpdateById(userDTO.getId()))
             .filter(Optional::isPresent)
             .map(Optional::get)
@@ -283,12 +287,6 @@ public class UserService {
                 this.clearUserCaches(user);
                 String previousLogin = user.getLogin();
                 String login = userDTO.getLogin().toLowerCase();
-                if (!login.equals(previousLogin)) {
-                    // Lock the row as RateLimitService.reserveTask does, before the login changes: a task being
-                    // created for the old login commits first and is renamed below, and one created after the rename
-                    // finds no user with the old login
-                    userRepository.findOneForUpdateByLogin(previousLogin);
-                }
                 user.setLogin(login);
                 if (!login.equals(previousLogin)) {
                     // MCP grants are keyed by login: a later account with the old login must not inherit them
@@ -302,6 +300,10 @@ public class UserService {
                     user.setEmail(userDTO.getEmail().toLowerCase());
                 }
                 user.setImageUrl(userDTO.getImageUrl());
+                if (user.getActivated() && !userDTO.isActivated() && login.equals(previousLogin)) {
+                    // A deactivated account's assistants stop now, not when their cached check expires
+                    mcpAuthorizationService.revokeAll(login);
+                }
                 user.setActivated(userDTO.isActivated());
                 user.setLangKey(userDTO.getLangKey());
                 Set<Authority> managedAuthorities = user.getAuthorities();
@@ -450,6 +452,7 @@ public class UserService {
             .findAllByActivatedIsFalseAndActivationKeyIsNotNullAndCreatedDateBefore(Instant.now().minus(3, ChronoUnit.DAYS))
             .forEach(user -> {
                 log.debug("Deleting not activated user {}", user.getLogin());
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 generationTaskRepository.detachUserLogin(user.getLogin());
                 userRepository.delete(user);
                 this.clearUserCaches(user);

@@ -69,18 +69,32 @@ class McpUserRateLimitProbeIT {
     void mcpRequestsAreLimitedPerUser() throws Exception {
         String clientId = register("jdl:read", "Probe").get("client_id").asString();
         Tokens tokens = authorize(clientId, "jdl:read", "user", "user");
-        int last = 0;
+        java.util.List<Integer> statuses = new java.util.ArrayList<>();
         String retryAfter = null;
         for (int i = 0; i < 4; i++) {
             var response = mockMvc
                 .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
                 .andReturn()
                 .getResponse();
-            last = response.getStatus();
+            statuses.add(response.getStatus());
             retryAfter = response.getHeader("Retry-After");
         }
-        assertThat(last).isEqualTo(429);
+        assertThat(statuses.get(0)).isEqualTo(200);
+        assertThat(statuses.get(1)).isEqualTo(200);
+        assertThat(statuses.get(3)).isEqualTo(429);
         assertThat(retryAfter).isNotBlank();
+
+        // The limit is the user's own: another user still gets through
+        createUser("probe-other-user", true);
+        try {
+            Tokens otherTokens = authorize(clientId, "jdl:read", "probe-other-user", "probe-pw");
+            mockMvc
+                .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + otherTokens.accessToken()))
+                .andExpect(status().isOk());
+        } finally {
+            mcpAuthorizationService.revokeAll("probe-other-user");
+            userRepository.findOneByLogin("probe-other-user").ifPresent(userRepository::delete);
+        }
     }
 
     // --- helpers ---

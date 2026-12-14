@@ -44,6 +44,9 @@ public class McpClientPolicy {
 
     public static final int MAX_CLIENT_NAME_LENGTH = 200;
 
+    /** Length of the stored redirect URI list (the {@code redirect_uris} column): the URIs and their separators. */
+    public static final int MAX_REDIRECT_URIS_LENGTH = 4000;
+
     public static final Set<String> AUTHENTICATION_METHODS = Set.of(
         ClientAuthenticationMethod.NONE.getValue(),
         ClientAuthenticationMethod.CLIENT_SECRET_BASIC.getValue(),
@@ -126,6 +129,14 @@ public class McpClientPolicy {
         if (uri.getFragment() != null) {
             return "redirect_uri must not contain a fragment";
         }
+        if (uri.isOpaque()) {
+            // The response parameters could not be added to it: a native app uses com.example.app:/callback
+            return "redirect_uri must be hierarchical: com.example.app:/callback, not com.example.app:callback";
+        }
+        if (redirectUri.indexOf(',') >= 0) {
+            // The stored list separates its URIs with commas: one holding a comma would come back as two
+            return "redirect_uri must not contain a comma";
+        }
         if (uri.getRawUserInfo() != null) {
             // https://github.com@evil.example/cb goes to evil.example: refuse it rather than show it as github.com
             return "redirect_uri must not contain user information";
@@ -173,6 +184,9 @@ public class McpClientPolicy {
             if (error != null) {
                 return error;
             }
+        }
+        if (String.join(",", redirectUris).length() > MAX_REDIRECT_URIS_LENGTH) {
+            return "redirect_uris are longer than " + MAX_REDIRECT_URIS_LENGTH + " characters in all";
         }
         if (authenticationMethod != null && !AUTHENTICATION_METHODS.contains(authenticationMethod)) {
             return "token_endpoint_auth_method must be one of " + AUTHENTICATION_METHODS;

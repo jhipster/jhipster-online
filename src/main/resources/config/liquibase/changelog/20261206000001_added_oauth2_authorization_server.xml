@@ -8,7 +8,8 @@
         Tables of the OAuth 2.1 authorization server that protects /mcp, from the Spring Authorization Server schemas
         (oauth2-registered-client-schema.sql, oauth2-authorization-schema.sql, oauth2-authorization-consent-schema.sql).
         Changes from those schemas: client_id is 512 characters long so it can hold a client ID metadata document URL,
-        blob columns are longblob, and timestamp columns are datetime (UTC, see serverTimezone in the JDBC URL).
+        and compares case-sensitively (a binary collation: two URLs that differ in case are two clients), blob columns
+        are longblob, and timestamp columns are datetime (UTC, see serverTimezone in the JDBC URL).
     -->
     <changeSet id="20261206000001-1" author="jhipster">
         <createTable tableName="oauth2_registered_client">
@@ -44,6 +45,9 @@
                 <constraints nullable="false"/>
             </column>
         </createTable>
+        <modifySql dbms="mysql">
+            <replace replace="client_id VARCHAR(512)" with="client_id VARCHAR(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"/>
+        </modifySql>
     </changeSet>
 
     <changeSet id="20261206000001-2" author="jhipster">

@@ -337,4 +337,118 @@ class ClientMetadataDocumentFetcherTest {
             .isInstanceOf(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class)
             .hasMessageContaining("dot");
     }
+
+    @Test
+    void aSlowDnsLookupEndsAtTheDeadline() {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        insecure.setTimeout(Duration.ofMillis(300));
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure) {
+            @Override
+            InetAddress[] lookup(String host) throws java.net.UnknownHostException {
+                try {
+                    Thread.sleep(5000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                throw new java.net.UnknownHostException(host);
+            }
+        };
+        long start = System.nanoTime();
+
+        assertThatThrownBy(() -> fetcher.fetch("http://slow-dns.test/client.json", "id")).isInstanceOfSatisfying(
+            ClientMetadataDocumentFetcher.InvalidClientMetadataException.class,
+            e -> {
+                assertThat(e.isTemporary()).isTrue();
+                assertThat(e).hasMessageContaining("in time");
+            }
+        );
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    }
+
+    @Test
+    void headerBytesAreCountedAsSent() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure);
+        // 4,100 lines of 2 characters: 16,400 bytes with their CRLF, over the limit, but 8,200 without them
+        String response = "HTTP/1.1 200 OK\r\n" + "x:\r\n".repeat(4100) + "Content-Length: 2\r\n\r\n{}";
+        try (java.net.ServerSocket server = rawServer(response)) {
+            assertThatThrownBy(() ->
+                fetcher.fetch("http://127.0.0.1:" + server.getLocalPort() + "/headers.json", "id")
+            ).hasMessageContaining("too many headers");
+        }
+    }
+
+    @Test
+    void membersWithTheWrongTypeAreRefused() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        insecure.setMaxBytes(64 * 1024);
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure);
+        java.util.Map<String, String> members = java.util.Map.of(
+            "token_endpoint_auth_method",
+            "5",
+            "grant_types",
+            "\"authorization_code\"",
+            "response_types",
+            "\"code\"",
+            "client_name",
+            "[\"x\"]"
+        );
+        java.util.Map<String, String> served = new java.util.concurrent.ConcurrentHashMap<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(LOOPBACK, 0), 0);
+        server.createContext("/", exchange -> handle(exchange, 200, served.get(exchange.getRequestURI().getPath()), false));
+        server.start();
+        try {
+            for (var member : members.entrySet()) {
+                String path = "/" + member.getKey() + ".json";
+                String clientId = "http://127.0.0.1:" + server.getAddress().getPort() + path;
+                served.put(
+                    path,
+                    "{\"client_id\":\"" +
+                        clientId +
+                        "\",\"redirect_uris\":[\"http://127.0.0.1/cb\"],\"" +
+                        member.getKey() +
+                        "\":" +
+                        member.getValue() +
+                        "}"
+                );
+                assertThatThrownBy(() -> fetcher.fetch(clientId, "id"))
+                    .as(member.getKey())
+                    .isInstanceOfSatisfying(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class, e -> {
+                        assertThat(e).hasMessageContaining(member.getKey() + " must be");
+                        assertThat(e.isTemporary()).isFalse();
+                    });
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void theHostStandingForAMissingNameIsCheckedAsAName() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        // Every host resolves to the local server
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure) {
+            @Override
+            InetAddress[] lookup(String host) {
+                return new InetAddress[] { LOOPBACK };
+            }
+        };
+        String host = String.join(".", java.util.Collections.nCopies(4, "a".repeat(60)));
+        java.util.concurrent.atomic.AtomicReference<String> body = new java.util.concurrent.atomic.AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(LOOPBACK, 0), 0);
+        server.createContext("/", exchange -> handle(exchange, 200, body.get(), false));
+        server.start();
+        try {
+            String clientId = "http://" + host + ":" + server.getAddress().getPort() + "/client.json";
+            body.set("{\"client_id\":\"" + clientId + "\",\"redirect_uris\":[\"http://127.0.0.1/cb\"]}");
+
+            assertThatThrownBy(() -> fetcher.fetch(clientId, "id")).hasMessageContaining("client_name is longer than");
+        } finally {
+            server.stop(0);
+        }
+    }
 }

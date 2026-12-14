@@ -19,6 +19,7 @@
 
 package io.github.jhipster.online.web.filter;
 
+import io.github.jhipster.online.security.RequestPaths;
 import io.github.jhipster.online.service.RateLimitService;
 import io.github.jhipster.online.service.RateLimitService.RateLimitExceededException;
 import jakarta.servlet.FilterChain;
@@ -26,6 +27,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -60,13 +63,41 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }, rateLimitService::consumeMcpRequest);
     }
 
-    /** Limits requests to these authorization server paths per client address. */
-    public static RateLimitFilter perAddress(RateLimitService rateLimitService, Set<String> paths) {
+    /**
+     * Limits requests to these authorization server paths per client address.
+     *
+     * @param loadBalancerHops addresses a load balancer appends after the client's, see
+     *     {@code application.mcp.rate-limits.load-balancer-hops}
+     */
+    public static RateLimitFilter perAddress(RateLimitService rateLimitService, Set<String> paths, int loadBalancerHops) {
         return new RateLimitFilter(
-            request ->
-                paths.contains(request.getRequestURI().substring(request.getContextPath().length())) ? request.getRemoteAddr() : null,
+            request -> paths.contains(RequestPaths.of(request)) ? clientAddress(request, loadBalancerHops) : null,
             rateLimitService::consumeAuthorizationRequest
         );
+    }
+
+    /**
+     * The client's address. Tomcat's RemoteIpValve has already read {@code X-Forwarded-For} from the right, up to the
+     * first address that is not a trusted proxy: it gives that one as the remote address, and leaves the addresses
+     * before it in the header. Behind a load balancer that appends {@code hops} addresses of its own after the client's,
+     * the remote address is the load balancer's: the client is the address it appended just before them.
+     */
+    static String clientAddress(HttpServletRequest request, int loadBalancerHops) {
+        if (loadBalancerHops <= 0) {
+            return request.getRemoteAddr();
+        }
+        List<String> remaining = new ArrayList<>();
+        java.util.Enumeration<String> headers = request.getHeaders("X-Forwarded-For");
+        while (headers != null && headers.hasMoreElements()) {
+            for (String address : headers.nextElement().split(",")) {
+                if (!address.isBlank()) {
+                    remaining.add(address.strip());
+                }
+            }
+        }
+        // The remote address is the last load balancer address; the others, if any, are the last remaining ones
+        int client = remaining.size() - loadBalancerHops;
+        return client >= 0 ? remaining.get(client) : request.getRemoteAddr();
     }
 
     @Override

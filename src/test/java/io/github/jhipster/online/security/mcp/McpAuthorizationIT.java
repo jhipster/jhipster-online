@@ -362,6 +362,239 @@ class McpAuthorizationIT {
             .andExpect(status().isUnauthorized());
     }
 
+    @Autowired
+    private org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService authorizationService;
+
+    private static final org.springframework.security.oauth2.server.authorization.OAuth2TokenType CODE =
+        new org.springframework.security.oauth2.server.authorization.OAuth2TokenType("code");
+
+    /** What a code exchange saves: a new access token, and the code marked used. */
+    private static org.springframework.security.oauth2.server.authorization.OAuth2Authorization exchanged(
+        org.springframework.security.oauth2.server.authorization.OAuth2Authorization read,
+        String accessToken
+    ) {
+        Instant now = Instant.now();
+        return org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(read)
+            .accessToken(
+                new org.springframework.security.oauth2.core.OAuth2AccessToken(
+                    org.springframework.security.oauth2.core.OAuth2AccessToken.TokenType.BEARER,
+                    accessToken,
+                    now,
+                    now.plusSeconds(300)
+                )
+            )
+            .token(
+                read.getToken(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode.class).getToken(),
+                metadata ->
+                    metadata.put(
+                        org.springframework.security.oauth2.server.authorization.OAuth2Authorization.Token.INVALIDATED_METADATA_NAME,
+                        true
+                    )
+            )
+            .build();
+    }
+
+    /** What a refresh saves: a new access token and a new refresh token. */
+    private static org.springframework.security.oauth2.server.authorization.OAuth2Authorization rotated(
+        org.springframework.security.oauth2.server.authorization.OAuth2Authorization read,
+        String suffix
+    ) {
+        Instant now = Instant.now();
+        return org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(read)
+            .accessToken(
+                new org.springframework.security.oauth2.core.OAuth2AccessToken(
+                    org.springframework.security.oauth2.core.OAuth2AccessToken.TokenType.BEARER,
+                    "access-" + suffix,
+                    now,
+                    now.plusSeconds(300)
+                )
+            )
+            .refreshToken(new org.springframework.security.oauth2.core.OAuth2RefreshToken("refresh-" + suffix, now, now.plusSeconds(3600)))
+            .build();
+    }
+
+    @Test
+    void anAuthorizationCodeGivesTokensOnceEvenToTwoExchangesAtOnce() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        String code = authorizationCode(clientId, "jdl:read", Pkce.create(), login());
+        // Both exchanges read the unused code before either saves
+        var first = authorizationService.findByToken(code, CODE);
+        var second = authorizationService.findByToken(code, CODE);
+
+        authorizationService.save(exchanged(first, "access-first"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            authorizationService.save(exchanged(second, "access-second"))
+        ).isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
+
+        assertThat(authorizationService.findById(first.getId()).getAccessToken().getToken().getTokenValue()).isEqualTo("access-first");
+    }
+
+    @Test
+    void aCodeExchangeAfterARevocationDoesNotBringTheGrantBack() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        String code = authorizationCode(clientId, "jdl:read", Pkce.create(), login());
+        var read = authorizationService.findByToken(code, CODE);
+
+        mcpAuthorizationService.revokeAll("user");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authorizationService.save(exchanged(read, "access-late"))).isInstanceOf(
+            org.springframework.security.oauth2.core.OAuth2AuthenticationException.class
+        );
+        assertThat(authorizationService.findById(read.getId())).isNull();
+    }
+
+    @Test
+    void twoRefreshesThatBothReadTheTokenRevokeTheGrant() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        // Each refresh runs on its own thread, as the guard remembers the presented token per thread: both read the
+        // active token before either saves
+        java.util.concurrent.CountDownLatch bothRead = new java.util.concurrent.CountDownLatch(2);
+        Callable<Boolean> refresh = () -> {
+            var read = authorizationService.findByToken(
+                tokens.refreshToken(),
+                org.springframework.security.oauth2.server.authorization.OAuth2TokenType.REFRESH_TOKEN
+            );
+            bothRead.countDown();
+            assertThat(bothRead.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                authorizationService.save(rotated(read, Thread.currentThread().getName()));
+                return true;
+            } catch (org.springframework.security.oauth2.core.OAuth2AuthenticationException e) {
+                return false;
+            }
+        };
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        List<Boolean> saved;
+        try {
+            List<Future<Boolean>> futures = executor.invokeAll(List.of(refresh, refresh), 30, TimeUnit.SECONDS);
+            saved = List.of(futures.get(0).get(), futures.get(1).get());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(saved).containsExactlyInAnyOrder(true, false);
+        // The loser is a replay: the grant is revoked, the winner's tokens included
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isUnauthorized());
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from oauth2_authorization a join oauth2_registered_client c on c.id = a.registered_client_id where c.client_id = ?",
+                Integer.class,
+                clientId
+            )
+        ).isZero();
+    }
+
+    @Test
+    void aRefreshThatReadTheTokenBeforeItsRevocationIsRefused() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        var read = authorizationService.findByToken(
+            tokens.refreshToken(),
+            org.springframework.security.oauth2.server.authorization.OAuth2TokenType.REFRESH_TOKEN
+        );
+
+        // The client revokes the refresh token while the refresh is running (another thread, as another request)
+        Executors.newSingleThreadExecutor()
+            .submit(() -> {
+                mockMvc
+                    .perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", clientId))
+                    .andExpect(status().isOk());
+                return null;
+            })
+            .get(30, TimeUnit.SECONDS);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authorizationService.save(rotated(read, "late"))).isInstanceOf(
+            org.springframework.security.oauth2.core.OAuth2AuthenticationException.class
+        );
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", "refresh-late")
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void aRevokedAccessTokenStaysRevokedAfterARefresh() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+
+        mockMvc
+            .perform(
+                post("/oauth2/revoke")
+                    .param("token", tokens.accessToken())
+                    .param("token_type_hint", "access_token")
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isOk());
+
+        // Revoking the access token ends the grant: the refresh token cannot bring a token back
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("invalid_grant"));
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void aRetiredRefreshTokenPresentedByAnotherClientRevokesNothing() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        String otherClientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        MvcResult refreshed = mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isOk())
+            .andReturn();
+        String currentAccessToken = JSON.readTree(refreshed.getResponse().getContentAsString()).get("access_token").asString();
+
+        // The retired token, presented at the revocation endpoint by another client, is not found: nothing is revoked
+        mockMvc.perform(post("/oauth2/revoke").param("token", tokens.refreshToken()).param("client_id", otherClientId));
+
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + currentAccessToken)).andExpect(status().isOk());
+    }
+
+    @Test
+    void publicClientsCannotIntrospectWithARefreshGrantType() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        mockMvc
+            .perform(
+                post("/oauth2/introspect")
+                    .param("token", tokens.refreshToken())
+                    .param("grant_type", "refresh_token")
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void clientIdsAreCaseSensitive() {
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "select collation_name from information_schema.columns where table_name = 'oauth2_registered_client' and column_name = 'client_id'",
+                String.class
+            )
+        ).isEqualTo("utf8mb4_bin");
+    }
+
     @Test
     void publicClientRevokesItsOwnRefreshToken() throws Exception {
         mockMvc
@@ -471,6 +704,48 @@ class McpAuthorizationIT {
     }
 
     @Test
+    void anAuthorizationIsKeptWhileItsLongestLivedTokenWorks() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        String registeredClientId = registeredClientRepository.findByClientId(clientId).getId();
+        // The refresh token expired two days ago, but the access token lives on (lifetimes are configured apart)
+        java.sql.Timestamp twoDaysAgo = java.sql.Timestamp.from(Instant.now().minus(2, java.time.temporal.ChronoUnit.DAYS));
+        java.sql.Timestamp later = java.sql.Timestamp.from(Instant.now().plusSeconds(3600));
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update(
+                "update oauth2_authorization set refresh_token_expires_at = ?, access_token_expires_at = ?, " +
+                    "authorization_code_expires_at = ? where registered_client_id = ?",
+                twoDaysAgo,
+                later,
+                twoDaysAgo,
+                registeredClientId
+            )
+        );
+
+        mcpAuthorizationService.removeExpired();
+
+        String rows = "select count(*) from oauth2_authorization where registered_client_id = ?";
+        assertThat(jdbcTemplate.queryForObject(rows, Integer.class, registeredClientId)).isEqualTo(1);
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+    }
+
+    @Test
+    void aClientWhoseConsentWasRemovedStaysListedWhileItHoldsATokenThatWorks() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        authorize(clientId, "jdl:read");
+        String registeredClientId = registeredClientRepository.findByClientId(clientId).getId();
+        // A denied scope upgrade removes the consent, and leaves the earlier authorization
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update("delete from oauth2_authorization_consent where registered_client_id = ?", registeredClientId)
+        );
+
+        mockMvc
+            .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.clientId == '" + clientId + "')].scopes[0]").value("jdl:read"));
+    }
+
+    @Test
     void authorizationLeftAtTheConsentPageIsRemovedAfterADay() throws Exception {
         String clientId = register("jdl:read").get("client_id").asString();
         // The user gets to the consent page and closes the tab: the row holds a state, but no code or token
@@ -554,6 +829,30 @@ class McpAuthorizationIT {
     }
 
     @Test
+    void authorizationWithoutScopeNorRedirectUriGoesToTheOnlyCallback() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Pkce pkce = Pkce.create();
+        MvcResult result = mockMvc
+            .perform(
+                get("/oauth2/authorize")
+                    .queryParam("response_type", "code")
+                    .queryParam("client_id", clientId)
+                    .queryParam("state", "client-state")
+                    .queryParam("code_challenge", pkce.challenge())
+                    .queryParam("code_challenge_method", "S256")
+                    .queryParam("resource", RESOURCE)
+                    .session(login())
+            )
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+        UriComponents redirect = UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl()).build();
+        assertThat(redirect.toUriString()).startsWith(REDIRECT_URI);
+        assertThat(redirect.getQueryParams().getFirst("error")).isEqualTo("invalid_scope");
+        assertThat(redirect.getQueryParams().getFirst("state")).isEqualTo("client-state");
+        assertThat(redirect.getQueryParams().getFirst("iss")).isNotNull();
+    }
+
+    @Test
     void websiteTokenIsRefusedOnMcp() throws Exception {
         mockMvc
             .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken()))
@@ -633,6 +932,28 @@ class McpAuthorizationIT {
                     .queryParam("response_type", "code")
                     .queryParam("client_id", clientId)
                     .queryParam("redirect_uri", REDIRECT_URI)
+                    .queryParam("scope", "jdl:read")
+                    .queryParam("resource", "https://other.example/mcp")
+                    .queryParam("state", "s1")
+            )
+            .andExpect(status().isFound())
+            .andExpect(
+                header().string(
+                    HttpHeaders.LOCATION,
+                    org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.startsWith(REDIRECT_URI + "?error=invalid_target"),
+                        org.hamcrest.Matchers.containsString("&state=s1"),
+                        org.hamcrest.Matchers.containsString("&iss=")
+                    )
+                )
+            );
+        // Without a callback the client registered, the error cannot be redirected: it is answered here
+        mockMvc
+            .perform(
+                get("/oauth2/authorize")
+                    .queryParam("response_type", "code")
+                    .queryParam("client_id", clientId)
+                    .queryParam("redirect_uri", "http://127.0.0.1:9999/other")
                     .queryParam("scope", "jdl:read")
                     .queryParam("resource", "https://other.example/mcp")
             )

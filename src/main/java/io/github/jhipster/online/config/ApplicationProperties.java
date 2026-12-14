@@ -299,8 +299,13 @@ public class ApplicationProperties {
         public java.util.List<String> mcpAllowedOrigins() {
             java.util.List<String> origins = new java.util.ArrayList<>();
             java.net.URI issuerUri = java.net.URI.create(issuer);
-            // Scheme and host are case-insensitive; the /mcp origin check compares in lower case
-            origins.add((issuerUri.getScheme() + "://" + issuerUri.getRawAuthority()).toLowerCase(java.util.Locale.ROOT));
+            // Scheme and host are case-insensitive; the /mcp origin check compares in lower case. A browser leaves out
+            // the default port of the scheme in Origin, so the issuer's origin does too.
+            String scheme = issuerUri.getScheme().toLowerCase(java.util.Locale.ROOT);
+            int port = issuerUri.getPort();
+            boolean defaultPort = port == -1 || (scheme.equals("https") && port == 443) || (scheme.equals("http") && port == 80);
+            String host = issuerUri.getHost() != null ? issuerUri.getHost() : issuerUri.getRawAuthority();
+            origins.add((scheme + "://" + host + (defaultPort ? "" : ":" + port)).toLowerCase(java.util.Locale.ROOT));
             allowedOrigins
                 .stream()
                 .map(origin -> origin.strip().toLowerCase(java.util.Locale.ROOT))
@@ -447,6 +452,22 @@ public class ApplicationProperties {
 
             /** Requests to the authorization endpoints (sign-in, consent, authorize, token, register, revoke, introspect) per IP and minute. */
             private int authorizationRequestsPerMinute = 30;
+
+            /**
+             * Addresses a load balancer appends to {@code X-Forwarded-For} after the client's and that are not trusted
+             * proxies, such as the forwarding rule address of Google App Engine flexible ({@code CLIENT_IP,
+             * GLOBAL_FORWARDING_RULE_IP}). The per-address limits skip them: without this, every client would share the
+             * load balancer's limit.
+             */
+            private int loadBalancerHops = 0;
+
+            public int getLoadBalancerHops() {
+                return loadBalancerHops;
+            }
+
+            public void setLoadBalancerHops(int loadBalancerHops) {
+                this.loadBalancerHops = loadBalancerHops;
+            }
 
             public boolean isEnabled() {
                 return enabled;

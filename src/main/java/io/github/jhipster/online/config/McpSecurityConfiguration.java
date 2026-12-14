@@ -375,7 +375,7 @@ public class McpSecurityConfiguration {
                     .clientAuthentication(clientAuthentication ->
                         clientAuthentication
                             .authenticationConverters(converters ->
-                                converters.add(0, new PublicClientRefreshTokenAuthentication.Converter("/oauth2/revoke"))
+                                converters.add(0, new PublicClientRefreshTokenAuthentication.Converter("/oauth2/token", "/oauth2/revoke"))
                             )
                             .authenticationProviders(providers ->
                                 providers.add(0, new PublicClientRefreshTokenAuthentication.Provider(registeredClientRepository))
@@ -435,9 +435,18 @@ public class McpSecurityConfiguration {
                     .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE), browserAuthorizationRequest())
                     .defaultAuthenticationEntryPointFor(McpSecurityConfiguration::unauthorizedClient, request -> true)
             )
-            .addFilterBefore(RateLimitFilter.perAddress(rateLimitService, RATE_LIMITED_PATHS), SecurityContextHolderFilter.class)
             .addFilterBefore(
-                new ResourceIndicatorFilter(properties.getResource(), Set.of("/oauth2/authorize", "/oauth2/token")),
+                RateLimitFilter.perAddress(rateLimitService, RATE_LIMITED_PATHS, properties.getRateLimits().getLoadBalancerHops()),
+                SecurityContextHolderFilter.class
+            )
+            .addFilterBefore(
+                new ResourceIndicatorFilter(
+                    properties.getResource(),
+                    Set.of("/oauth2/authorize", "/oauth2/token"),
+                    "/oauth2/authorize",
+                    registeredClientRepository,
+                    issuer
+                ),
                 SecurityContextHolderFilter.class
             );
         return http.build();
@@ -481,7 +490,10 @@ public class McpSecurityConfiguration {
                     .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
                     .frameOptions(frameOptions -> frameOptions.deny())
             )
-            .addFilterBefore(RateLimitFilter.perAddress(rateLimitService, RATE_LIMITED_PAGES), SecurityContextHolderFilter.class);
+            .addFilterBefore(
+                RateLimitFilter.perAddress(rateLimitService, RATE_LIMITED_PAGES, properties.getRateLimits().getLoadBalancerHops()),
+                SecurityContextHolderFilter.class
+            );
         return http.build();
     }
 
@@ -641,13 +653,28 @@ public class McpSecurityConfiguration {
     private static void requireScope(OAuth2AuthorizationCodeRequestAuthenticationContext context) {
         OAuth2AuthorizationCodeRequestAuthenticationToken request = context.getAuthentication();
         if (request.getScopes().isEmpty()) {
+            OAuth2AuthorizationCodeRequestAuthenticationToken errorRequest = request;
+            Set<String> registered = context.getRegisteredClient().getRedirectUris();
+            if (StringUtils.isBlank(request.getRedirectUri()) && registered.size() == 1) {
+                // The validator before this one allowed the omitted redirect_uri because the client registered only
+                // one: the error goes there, with the state, like any other authorization error
+                errorRequest = new OAuth2AuthorizationCodeRequestAuthenticationToken(
+                    request.getAuthorizationUri(),
+                    request.getClientId(),
+                    (org.springframework.security.core.Authentication) request.getPrincipal(),
+                    registered.iterator().next(),
+                    request.getState(),
+                    request.getScopes(),
+                    request.getAdditionalParameters()
+                );
+            }
             throw new OAuth2AuthorizationCodeRequestAuthenticationException(
                 new OAuth2Error(
                     OAuth2ErrorCodes.INVALID_SCOPE,
                     "OAuth 2.0 Parameter: scope is required, see the scopes_supported of the protected resource metadata",
                     null
                 ),
-                request
+                errorRequest
             );
         }
     }

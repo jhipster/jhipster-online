@@ -87,6 +87,11 @@ public class ClientMetadataDocumentFetcher {
         return thread;
     });
 
+    /** DNS lookups, on threads of their own so that a fetch can stop waiting for one at its deadline. */
+    private static final java.util.concurrent.ExecutorService DNS_LOOKUPS = Executors.newThreadPerTaskExecutor(
+        Thread.ofVirtual().name("client-metadata-dns-", 0).factory()
+    );
+
     /** At most this many documents are downloaded at once, so unauthenticated requests cannot take every thread. */
     static final int MAX_CONCURRENT_FETCHES = 4;
 
@@ -145,14 +150,40 @@ public class ClientMetadataDocumentFetcher {
 
     private byte[] download(String clientId) {
         URI uri = checkUrl(clientId);
+        // One deadline from the DNS lookup to the last byte: a slow resolver must not hold a fetch slot past it
+        long deadline = System.nanoTime() + properties.getTimeout().toNanos();
         try {
-            return get(uri, resolve(uri.getHost()));
+            InetAddress address = resolveBefore(uri.getHost(), deadline);
+            return get(uri, address, Duration.ofNanos(Math.max(0, deadline - System.nanoTime())));
         } catch (InvalidClientMetadataException e) {
             throw e;
         } catch (RuntimeException e) {
             // A malformed answer must end as a refused document, never as a server error.
             throw new InvalidClientMetadataException("the client metadata document could not be read", e);
         }
+    }
+
+    private InetAddress resolveBefore(String host, long deadline) {
+        java.util.concurrent.Future<InetAddress> lookup = DNS_LOOKUPS.submit(() -> resolve(host));
+        try {
+            return lookup.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            lookup.cancel(true);
+            throw InvalidClientMetadataException.temporary("the host of client_id could not be resolved in time", e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw InvalidClientMetadataException.temporary("the host of client_id could not be resolved", e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw InvalidClientMetadataException.temporary("interrupted while resolving the host of client_id", e);
+        }
+    }
+
+    /** The DNS lookup itself. */
+    InetAddress[] lookup(String host) throws UnknownHostException {
+        return InetAddress.getAllByName(host);
     }
 
     /**
@@ -163,7 +194,7 @@ public class ClientMetadataDocumentFetcher {
         String bare = bareHost(host);
         InetAddress[] addresses;
         try {
-            addresses = InetAddress.getAllByName(bare);
+            addresses = lookup(bare);
         } catch (UnknownHostException e) {
             // Temporary on purpose: Java cannot tell a deleted domain from a DNS server that failed, and refusing
             // the stored client on a DNS hiccup would sign every user of that assistant out. A lapsed domain keeps
@@ -185,10 +216,14 @@ public class ClientMetadataDocumentFetcher {
      * host of {@code uri}, not the address. No proxy, no redirect, and the whole exchange ends at the timeout.
      */
     byte[] get(URI uri, InetAddress address) {
+        return get(uri, address, properties.getTimeout());
+    }
+
+    private byte[] get(URI uri, InetAddress address, Duration remaining) {
         boolean https = "https".equalsIgnoreCase(uri.getScheme());
         String host = bareHost(uri.getHost());
         int port = uri.getPort() != -1 ? uri.getPort() : https ? 443 : 80;
-        int timeout = (int) Math.max(1, properties.getTimeout().toMillis());
+        int timeout = (int) Math.max(1, remaining.toMillis());
         Socket raw = new Socket(Proxy.NO_PROXY);
         // Socket timeouts bound each read; the watchdog bounds the whole exchange, so a server that trickles its
         // answer cannot hold this thread.
@@ -221,16 +256,20 @@ public class ClientMetadataDocumentFetcher {
             out.flush();
             InputStream in = new BufferedInputStream(socket.getInputStream());
             String statusLine = readLine(in);
+            // Bytes as sent: each line with its CRLF, the status line included
+            int headerBytes = statusLine.length() + 2;
             String[] status = statusLine.split(" ", 3);
             if (status.length < 2 || !status[0].startsWith("HTTP/1.")) {
                 throw new InvalidClientMetadataException("the client metadata server did not answer in HTTP/1.1");
             }
             Map<String, String> headers = new HashMap<>();
-            int headerBytes = 0;
-            for (String line = readLine(in); !line.isEmpty(); line = readLine(in)) {
-                headerBytes += line.length();
+            for (String line = readLine(in); ; line = readLine(in)) {
+                headerBytes += line.length() + 2;
                 if (headerBytes > MAX_HEADER_BYTES) {
                     throw new InvalidClientMetadataException("the client metadata server sent too many headers");
+                }
+                if (line.isEmpty()) {
+                    break;
                 }
                 int colon = line.indexOf(':');
                 if (colon > 0) {
@@ -393,7 +432,11 @@ public class ClientMetadataDocumentFetcher {
             throw new InvalidClientMetadataException("token_endpoint_auth_method must be none");
         }
         List<String> redirectUris = strings(document, "redirect_uris");
+        // Without a name, the host stands for it: checked like a name, as it is stored like one
         String clientName = text(document, "client_name");
+        if (clientName == null) {
+            clientName = URI.create(clientId).getHost();
+        }
         String error = McpClientPolicy.checkMetadata(
             redirectUris,
             authenticationMethod,
@@ -407,7 +450,7 @@ public class ClientMetadataDocumentFetcher {
         RegisteredClient.Builder builder = RegisteredClient.withId(id)
             .clientId(clientId)
             .clientIdIssuedAt(Instant.now())
-            .clientName(clientName != null ? clientName : URI.create(clientId).getHost())
+            .clientName(clientName)
             .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
             .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
             .redirectUris(uris -> uris.addAll(redirectUris));
@@ -482,15 +525,26 @@ public class ClientMetadataDocumentFetcher {
         return !(firstTwelveZero || (first16 == 0x64 && second16 == 0xff9b) || first16 == 0x2002 || (first16 == 0x2001 && second16 == 0));
     }
 
+    /** A string member, or null when absent (or JSON null). A member present with another type is refused. */
     private static String text(JsonNode document, String name) {
         JsonNode node = document.get(name);
-        return node != null && node.isString() ? node.asString() : null;
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isString()) {
+            throw new InvalidClientMetadataException(name + " must be a string");
+        }
+        return node.asString();
     }
 
+    /** An array of strings, or null when absent (or JSON null). A member present with another type is refused. */
     private static List<String> strings(JsonNode document, String name) {
         JsonNode node = document.get(name);
-        if (node == null || !node.isArray()) {
+        if (node == null || node.isNull()) {
             return null;
+        }
+        if (!node.isArray()) {
+            throw new InvalidClientMetadataException(name + " must be an array of strings");
         }
         List<String> values = new ArrayList<>();
         for (JsonNode value : node) {

@@ -99,4 +99,17 @@ class McpIssuerConfigurationTest {
         environment.setActiveProfiles(JHipsterConstants.SPRING_PROFILE_PRODUCTION);
         return environment;
     }
+
+    @Test
+    void theIssuerOriginLeavesOutTheDefaultPort() {
+        ApplicationProperties.Mcp mcp = new ApplicationProperties.Mcp();
+        mcp.setIssuer("https://App.Example:443/online");
+        assertThat(mcp.mcpAllowedOrigins()).containsExactly("https://app.example");
+        mcp.setIssuer("http://app.example:80");
+        assertThat(mcp.mcpAllowedOrigins()).containsExactly("http://app.example");
+        mcp.setIssuer("https://app.example:8443");
+        assertThat(mcp.mcpAllowedOrigins()).containsExactly("https://app.example:8443");
+        mcp.setIssuer("http://[::1]:8080");
+        assertThat(mcp.mcpAllowedOrigins()).containsExactly("http://[::1]:8080");
+    }
 }

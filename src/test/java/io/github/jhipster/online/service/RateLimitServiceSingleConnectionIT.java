@@ -54,6 +54,9 @@ import org.springframework.test.context.TestPropertySource;
 class RateLimitServiceSingleConnectionIT {
 
     @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Autowired
     private RateLimitService rateLimitService;
 
     @Autowired
@@ -64,7 +67,10 @@ class RateLimitServiceSingleConnectionIT {
 
     @AfterEach
     void deleteProbeTasks() {
-        jdbcTemplate.update("delete from generation_task where tool = 'probe'");
+        // The test connections do not auto-commit: the delete is committed in a transaction of its own
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update("delete from generation_task where tool = 'probe'")
+        );
     }
 
     @Test

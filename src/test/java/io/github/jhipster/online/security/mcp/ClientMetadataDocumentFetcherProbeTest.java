@@ -40,11 +40,13 @@ class ClientMetadataDocumentFetcherProbeTest {
             properties.setTimeout(Duration.ofSeconds(1));
             ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(properties);
             long start = System.nanoTime();
-            try {
-                fetcher.fetch("http://127.0.0.1:" + server.getAddress().getPort() + "/client.json", "id");
-            } catch (ClientMetadataDocumentFetcher.InvalidClientMetadataException e) {
-                // expected
-            }
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                fetcher.fetch("http://127.0.0.1:" + server.getAddress().getPort() + "/client.json", "id")
+            ).isInstanceOfSatisfying(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class, e ->
+                assertThat(e.isTemporary())
+                    // A timeout is temporary: the stored copy of the client stays usable
+                    .isTrue()
+            );
             long seconds = Duration.ofNanos(System.nanoTime() - start).toSeconds();
             assertThat(seconds).isLessThan(3);
         } finally {

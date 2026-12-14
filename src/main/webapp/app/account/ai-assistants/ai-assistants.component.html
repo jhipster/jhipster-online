@@ -27,7 +27,7 @@
             <h5 class="card-title mb-1">{{ name(authorization) }}</h5>
             <div class="small text-muted text-break" *ngIf="authorization.clientName">{{ authorization.clientId }}</div>
             <div class="small text-muted">
-              Last used: {{ authorization.lastUsed ? (authorization.lastUsed | date: 'medium') : 'never' }}
+              Last token issued: {{ authorization.lastUsed ? (authorization.lastUsed | date: 'medium') : 'never' }}
             </div>
           </div>
           <div *ngIf="confirming !== authorization.id">
@@ -37,8 +37,17 @@
           </div>
           <div *ngIf="confirming === authorization.id" class="text-end">
             <div class="small mb-1">Revoke {{ name(authorization) }}?</div>
-            <button type="button" class="btn btn-danger btn-sm me-1" (click)="revoke(authorization)">Revoke</button>
-            <button type="button" class="btn btn-secondary btn-sm" (click)="cancelRevoke()">Cancel</button>
+            <button
+              type="button"
+              class="btn btn-danger btn-sm me-1"
+              [disabled]="revoking === authorization.id"
+              (click)="revoke(authorization)"
+            >
+              Revoke
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" [disabled]="revoking === authorization.id" (click)="cancelRevoke()">
+              Cancel
+            </button>
           </div>
         </div>
         <ul class="mb-0 mt-2">

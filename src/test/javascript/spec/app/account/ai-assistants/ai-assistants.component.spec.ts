@@ -17,7 +17,8 @@
  * limitations under the License.
  */
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, Subject, throwError } from 'rxjs';
 
 import { JhonlineTestModule } from '../../../test.module';
 import { AiAssistantsComponent } from 'app/account/ai-assistants/ai-assistants.component';
@@ -91,6 +92,43 @@ describe('Component Tests', () => {
       comp.revoke(claude);
       expect(comp.authorizations).toEqual([claude]);
       expect(comp.error).toBe(true);
+    });
+
+    it('treats an assistant already revoked elsewhere as removed', () => {
+      spyOn(service, 'query').and.returnValue(of([claude, other]));
+      spyOn(service, 'revoke').and.returnValue(throwError(new HttpErrorResponse({ status: 404 })));
+      comp.ngOnInit();
+      comp.revoke(claude);
+      expect(comp.authorizations).toEqual([other]);
+      expect(comp.revoked).toBe('Claude');
+      expect(comp.error).toBe(false);
+    });
+
+    it('clears the error once a retried revocation succeeds', () => {
+      spyOn(service, 'query').and.returnValue(of([claude]));
+      const revoke = spyOn(service, 'revoke').and.returnValue(throwError(new HttpErrorResponse({ status: 500 })));
+      comp.ngOnInit();
+      comp.revoke(claude);
+      expect(comp.error).toBe(true);
+      revoke.and.returnValue(of({}));
+      comp.revoke(claude);
+      expect(comp.error).toBe(false);
+      expect(comp.authorizations).toEqual([]);
+    });
+
+    it('sends one request when the confirmation is clicked twice', () => {
+      spyOn(service, 'query').and.returnValue(of([claude]));
+      const pending = new Subject<{}>();
+      spyOn(service, 'revoke').and.returnValue(pending);
+      comp.ngOnInit();
+      comp.revoke(claude);
+      comp.revoke(claude);
+      expect(service.revoke).toHaveBeenCalledTimes(1);
+      expect(comp.revoking).toBe('a1');
+      pending.next({});
+      pending.complete();
+      expect(comp.revoking).toBeNull();
+      expect(comp.authorizations).toEqual([]);
     });
   });
 });

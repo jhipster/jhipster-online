@@ -94,11 +94,12 @@ at startup would sign out every AI assistant at each restart and would differ fr
 
 Give it in the `MCP_SIGNING_KEY` environment variable (Spring setting `application.mcp.signing-key`), as a PKCS#8 PEM RSA
 private key of 2048 bits or more. Use the same key on every instance, keep it out of Git, and store it like the JWT key above.
-Generate one with:
+Generate one outside the checkout, so that it never ends up in Git or in a Docker image built from it (`.dockerignore`
+also leaves out `*.pem` files):
 
 ```
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out mcp-signing-key.pem
-export MCP_SIGNING_KEY="$(cat mcp-signing-key.pem)"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out ~/mcp-signing-key.pem
+export MCP_SIGNING_KEY="$(cat ~/mcp-signing-key.pem)"
 ```
 
 The value is the whole PEM file, line breaks included. On the official website it is the `MCP_SIGNING_KEY` secret of the
@@ -109,7 +110,8 @@ The production profile also needs the public URL of the server in `MCP_ISSUER` (
 such as `https://start.jhipster.tech`: it is the OAuth issuer, and AI assistants connect to `<issuer>/mcp`. Without it, the
 issuer falls back to `jhipster.mail.base-url`, and the application does not start while that is still its
 `http://my-server-url-to-change` placeholder. Setting `MCP_ISSUER` to an empty string does not fall back: the
-application refuses to start. The `gcp` profile sets it for the official website.
+application refuses to start. The `gcp` profile defaults it to `https://start.jhipster.tech` for the official website,
+and `MCP_ISSUER` overrides it there too.
 
 ### Behind a reverse proxy
 
@@ -120,8 +122,15 @@ own address (the rate limits of the AI assistants' sign-in and token endpoints a
 host and scheme. `X-Forwarded-Prefix` is not applied: serve the application at the root of its host.
 
 Private addresses are trusted as proxies by default. When your proxy or load balancer has a public address, give it in
-`TRUSTED_PROXIES` (a regular expression), or every client is seen with the proxy's address. A proxy that rewrites `Host`
-must send `X-Forwarded-Host`, or set the issuer in `MCP_ISSUER` (see above).
+`TRUSTED_PROXIES` (a regular expression), or every client is seen with the proxy's address. A load balancer that appends
+addresses of its own after the client's that you cannot list, such as the forwarding rule address of Google App Engine
+flexible (`X-Forwarded-For: CLIENT_IP,GLOBAL_FORWARDING_RULE_IP`), is told with
+`application.mcp.rate-limits.load-balancer-hops` (`LOAD_BALANCER_HOPS` in the `gcp` profile, which sets 1): the
+per-address limits skip that many addresses.
+
+A proxy that rewrites `Host` must send `X-Forwarded-Host`: the browser's redirects and the URLs the server builds, such as
+the `Link` headers of paginated lists, use that host. `MCP_ISSUER` only sets the OAuth issuer and the MCP resource; it does
+not replace `X-Forwarded-Host`.
 
 ### Mail
 

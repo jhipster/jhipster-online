@@ -51,6 +51,11 @@ class McpClientPolicyTest {
         assertThat(McpClientPolicy.checkRedirectUri("https://github.com@evil.example/cb")).isNotNull();
         assertThat(McpClientPolicy.checkRedirectUri("https://user:password@claude.ai/api/mcp/auth_callback")).isNotNull();
         assertThat(McpClientPolicy.checkRedirectUri("http://claude.ai@127.0.0.1:9999/callback")).isNotNull();
+        // A native callback must be hierarchical: the response parameters cannot be added to an opaque URI
+        assertThat(McpClientPolicy.checkRedirectUri("com.example.app:/callback")).isNull();
+        assertThat(McpClientPolicy.checkRedirectUri("com.example.app:callback")).isNotNull();
+        // The stored list is comma separated
+        assertThat(McpClientPolicy.checkRedirectUri("https://client.example/cb?format=a,b")).isNotNull();
     }
 
     @Test
@@ -74,6 +79,11 @@ class McpClientPolicyTest {
         assertThat(McpClientPolicy.checkMetadata(uris, null, List.of("refresh_token", "client_credentials"), null, null)).isNotNull();
         assertThat(McpClientPolicy.checkMetadata(uris, null, null, List.of("token"), null)).isNotNull();
         assertThat(McpClientPolicy.checkMetadata(uris, null, null, null, "x".repeat(201))).isNotNull();
+        // The stored list must fit its column, separators included
+        String longUri = "https://example.com/" + "a".repeat(1979);
+        assertThat(McpClientPolicy.checkMetadata(List.of(longUri, longUri), null, null, null, null)).isNull();
+        assertThat(McpClientPolicy.checkMetadata(List.of(longUri, longUri, "https://example.com/c"), null, null, null, null)).isNotNull();
+        assertThat(McpClientPolicy.checkMetadata(List.of("https://example.com/" + "a".repeat(3981)), null, null, null, null)).isNotNull();
     }
 
     @Test

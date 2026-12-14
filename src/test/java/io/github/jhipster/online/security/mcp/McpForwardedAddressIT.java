@@ -69,8 +69,20 @@ class McpForwardedAddressIT {
         assertThat(tokenRequest("198.51.100.99, 203.0.113.20")).isEqualTo(429);
     }
 
+    @Test
+    void anEncodedSpellingOfTheEndpointUsesTheSameLimit() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            assertThat(tokenRequest("203.0.113.50")).isNotEqualTo(429);
+        }
+        assertThat(tokenRequest("203.0.113.50", "/oauth2/%74oken")).isEqualTo(429);
+    }
+
     private int tokenRequest(String forwardedFor) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/oauth2/token"))
+        return tokenRequest(forwardedFor, "/oauth2/token");
+    }
+
+    private int tokenRequest(String forwardedFor, String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
             .header("X-Forwarded-For", forwardedFor)
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token"))

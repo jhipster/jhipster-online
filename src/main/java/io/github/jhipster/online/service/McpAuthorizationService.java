@@ -24,7 +24,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -69,35 +71,52 @@ public class McpAuthorizationService {
         "(a.authorization_code_value is not null and a.authorization_code_expires_at > ? and " +
         "(a.authorization_code_metadata is null or a.authorization_code_metadata not like ?)))";
 
-    /** The clients this user allowed, with the scopes they hold and when they last got a token. */
+    /**
+     * The clients holding a token or a sign-in code that still works for this user, with the scopes they hold and when
+     * they last got a token. Not one whose tokens were all revoked (at the revocation endpoint, or after a refresh token
+     * replay) or expired, nor one whose code expired unused. Built from the authorizations, not the consents: a client
+     * whose consent was removed (a denied scope upgrade) can still hold a working token, and must stay listed so the
+     * user can revoke it.
+     */
     @Transactional(readOnly = true)
     public List<McpClientAuthorization> findForUser(String login) {
-        // Only clients holding a token or a sign-in code that still works: not one whose tokens were all revoked (at the
-        // revocation endpoint, or after a refresh token replay) or expired, nor one whose code expired unused.
         Timestamp now = Timestamp.from(java.time.Instant.now());
-        return jdbcTemplate.query(
-            "select rc.id, rc.client_id, rc.client_name, c.authorities, " +
-                "(select max(a.access_token_issued_at) from oauth2_authorization a " +
-                "where a.registered_client_id = c.registered_client_id and a.principal_name = c.principal_name) as last_used " +
-                "from oauth2_authorization_consent c join oauth2_registered_client rc on rc.id = c.registered_client_id " +
-                "where c.principal_name = ? and exists (select 1 from oauth2_authorization a " +
-                "where a.registered_client_id = c.registered_client_id and a.principal_name = c.principal_name and " +
+        Map<String, ClientRow> clients = new LinkedHashMap<>();
+        jdbcTemplate.query(
+            "select rc.id, rc.client_id, rc.client_name, a.authorized_scopes, a.access_token_issued_at, c.authorities " +
+                "from oauth2_authorization a join oauth2_registered_client rc on rc.id = a.registered_client_id " +
+                "left join oauth2_authorization_consent c on c.registered_client_id = a.registered_client_id " +
+                "and c.principal_name = a.principal_name " +
+                "where a.principal_name = ? and " +
                 LIVE_AUTHORIZATION +
-                ") order by rc.client_name",
-            (rs, rowNum) -> {
-                Timestamp lastUsed = rs.getTimestamp("last_used");
-                return new McpClientAuthorization(
-                    rs.getString("id"),
-                    rs.getString("client_id"),
-                    rs.getString("client_name"),
-                    Arrays.stream(rs.getString("authorities").split(","))
+                " order by rc.client_name, rc.id",
+            rs -> {
+                ClientRow client = clients.computeIfAbsent(rs.getString("id"), id -> {
+                    try {
+                        return new ClientRow(id, rs.getString("client_id"), rs.getString("client_name"));
+                    } catch (java.sql.SQLException e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+                String authorities = rs.getString("authorities");
+                if (authorities != null) {
+                    Arrays.stream(authorities.split(","))
                         .map(String::trim)
                         .filter(authority -> authority.startsWith("SCOPE_"))
                         .map(authority -> authority.substring("SCOPE_".length()))
-                        .sorted()
-                        .toList(),
-                    lastUsed != null ? lastUsed.toInstant() : null
-                );
+                        .forEach(client.scopes::add);
+                }
+                String authorizedScopes = rs.getString("authorized_scopes");
+                if (authorizedScopes != null) {
+                    Arrays.stream(authorizedScopes.split(","))
+                        .map(String::trim)
+                        .filter(scope -> !scope.isEmpty())
+                        .forEach(client.scopes::add);
+                }
+                Timestamp issued = rs.getTimestamp("access_token_issued_at");
+                if (issued != null && (client.lastTokenIssued == null || issued.toInstant().isAfter(client.lastTokenIssued))) {
+                    client.lastTokenIssued = issued.toInstant();
+                }
             },
             login,
             now,
@@ -107,6 +126,34 @@ public class McpAuthorizationService {
             now,
             INVALIDATED
         );
+        return clients
+            .values()
+            .stream()
+            .map(client ->
+                new McpClientAuthorization(
+                    client.id,
+                    client.clientId,
+                    client.clientName,
+                    List.copyOf(client.scopes),
+                    client.lastTokenIssued
+                )
+            )
+            .toList();
+    }
+
+    private static final class ClientRow {
+
+        private final String id;
+        private final String clientId;
+        private final String clientName;
+        private final java.util.SortedSet<String> scopes = new java.util.TreeSet<>();
+        private Instant lastTokenIssued;
+
+        private ClientRow(String id, String clientId, String clientName) {
+            this.id = id;
+            this.clientId = clientId;
+            this.clientName = clientName;
+        }
     }
 
     /**
@@ -172,9 +219,17 @@ public class McpAuthorizationService {
         // it was created, and its client can then be removed with the other unused ones.
         int authorizations = jdbcTemplate.update(
             "delete from oauth2_authorization where " +
-                "coalesce(refresh_token_expires_at, access_token_expires_at, authorization_code_expires_at) < ? " +
+                // Every expiry it has passed, not only the first one set: access and refresh lifetimes are configured
+                // apart, and either can be the longer
+                "((refresh_token_expires_at is not null or access_token_expires_at is not null " +
+                "or authorization_code_expires_at is not null) " +
+                "and (refresh_token_expires_at is null or refresh_token_expires_at < ?) " +
+                "and (access_token_expires_at is null or access_token_expires_at < ?) " +
+                "and (authorization_code_expires_at is null or authorization_code_expires_at < ?)) " +
                 "or (refresh_token_expires_at is null and access_token_expires_at is null " +
                 "and authorization_code_expires_at is null and created_at < ?)",
+            dayAgo,
+            dayAgo,
             dayAgo,
             dayAgo
         );

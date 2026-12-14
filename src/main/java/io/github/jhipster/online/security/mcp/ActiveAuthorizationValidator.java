@@ -22,7 +22,7 @@ package io.github.jhipster.online.security.mcp;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import java.time.Duration;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -49,6 +49,9 @@ public class ActiveAuthorizationValidator implements OAuth2TokenValidator<Jwt> {
 
     private final Cache<String, Boolean> cache;
 
+    /** Counts evictions, so that a lookup running while one happens does not cache what it read before it. */
+    private final AtomicLong evictions = new AtomicLong();
+
     public ActiveAuthorizationValidator(JdbcTemplate jdbcTemplate, Duration cacheTimeToLive) {
         this.jdbcTemplate = jdbcTemplate;
         this.cache = CacheBuilder.newBuilder().maximumSize(10_000).expireAfterWrite(cacheTimeToLive).build();
@@ -60,17 +63,25 @@ public class ActiveAuthorizationValidator implements OAuth2TokenValidator<Jwt> {
         if (authorizationId == null) {
             return OAuth2TokenValidatorResult.failure(REVOKED);
         }
+        Boolean cached = cache.getIfPresent(authorizationId);
         boolean active;
-        try {
-            active = cache.get(authorizationId, () -> exists(authorizationId));
-        } catch (ExecutionException e) {
-            throw new IllegalStateException(e.getCause());
+        if (cached != null) {
+            active = cached;
+        } else {
+            // A revocation between the read and the put must win: the put is undone when one happened meanwhile
+            long before = evictions.get();
+            active = exists(authorizationId);
+            cache.put(authorizationId, active);
+            if (evictions.get() != before) {
+                cache.invalidate(authorizationId);
+            }
         }
         return active ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(REVOKED);
     }
 
     /** Forgets what the cache knows about this authorization, after a revocation on this instance. */
     public void evict(String authorizationId) {
+        evictions.incrementAndGet();
         cache.invalidate(authorizationId);
     }
 

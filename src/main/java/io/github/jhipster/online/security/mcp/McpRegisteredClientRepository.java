@@ -23,6 +23,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -138,6 +139,11 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
         }
         try {
             transactions.executeWithoutResult(status -> {
+                if (existing != null && supersededSince(existing.getId(), lastFetch)) {
+                    // Another request refreshed this client after this one read it: its copy is newer, keep it
+                    LOG.debug("Client {} was refreshed by a concurrent request", clientId);
+                    return;
+                }
                 save(fetched);
                 int updated = jdbc.update(
                     "update oauth2_registered_client set client_id_issued_at = ? where id = ?",
@@ -159,5 +165,19 @@ public class McpRegisteredClientRepository implements RegisteredClientRepository
             return saved;
         }
         return delegate.findByClientId(clientId);
+    }
+
+    /** Locks the client's row, and tells whether its stored fetch time is no longer the one this request read. */
+    private boolean supersededSince(String id, Instant lastFetch) {
+        List<Timestamp> stored = jdbc.queryForList(
+            "select client_id_issued_at from oauth2_registered_client where id = ? for update",
+            Timestamp.class,
+            id
+        );
+        if (stored.isEmpty()) {
+            return false;
+        }
+        Timestamp fetchedAt = stored.get(0);
+        return fetchedAt != null && (lastFetch == null || fetchedAt.toInstant().isAfter(lastFetch));
     }
 }

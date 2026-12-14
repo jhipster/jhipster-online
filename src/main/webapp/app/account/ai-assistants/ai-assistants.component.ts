@@ -16,6 +16,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit } from '@angular/core';
 
 import { AiAssistantAuthorization, AiAssistantsService } from './ai-assistants.service';
@@ -39,6 +40,7 @@ export class AiAssistantsComponent implements OnInit {
   error = false;
   confirming: string | null = null;
   revoked: string | null = null;
+  revoking: string | null = null;
 
   constructor(private aiAssistantsService: AiAssistantsService) {}
 
@@ -79,16 +81,31 @@ export class AiAssistantsComponent implements OnInit {
   }
 
   revoke(authorization: AiAssistantAuthorization): void {
+    // One request at a time: a second click would send a second DELETE, which finds nothing and reports an error
+    if (this.revoking) {
+      return;
+    }
+    this.revoking = authorization.id;
     this.aiAssistantsService.revoke(authorization.id).subscribe({
-      next: () => {
+      next: () => this.removed(authorization),
+      error: (response: HttpErrorResponse) => {
+        this.revoking = null;
         this.confirming = null;
-        this.revoked = this.name(authorization);
-        this.authorizations = this.authorizations.filter(a => a.id !== authorization.id);
-      },
-      error: () => {
-        this.confirming = null;
-        this.error = true;
+        if (response.status === 404) {
+          // Already revoked, from another tab for example: the assistant has no access either way
+          this.removed(authorization);
+        } else {
+          this.error = true;
+        }
       },
     });
+  }
+
+  private removed(authorization: AiAssistantAuthorization): void {
+    this.revoking = null;
+    this.confirming = null;
+    this.error = false;
+    this.revoked = this.name(authorization);
+    this.authorizations = this.authorizations.filter(a => a.id !== authorization.id);
   }
 }
