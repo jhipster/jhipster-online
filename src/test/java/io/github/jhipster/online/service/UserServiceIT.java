@@ -148,7 +148,7 @@ class UserServiceIT {
         assertThat(
             generationTaskRepository.countByUserLoginAndCreatedDateAfter(DEFAULT_LOGIN, Instant.now().minus(1, ChronoUnit.DAYS))
         ).isZero();
-        assertThat(generationTaskRepository.findById("task-of-deleted-johndoe")).isPresent();
+        assertThat(taskRowExists("task-of-deleted-johndoe")).isTrue();
     }
 
     @Test
@@ -265,7 +265,7 @@ class UserServiceIT {
         generationTaskRepository.flush();
 
         assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-not-activated-johndoe", DEFAULT_LOGIN)).isEmpty();
-        assertThat(generationTaskRepository.findById("task-of-not-activated-johndoe")).isPresent();
+        assertThat(taskRowExists("task-of-not-activated-johndoe")).isTrue();
     }
 
     @Test
@@ -288,7 +288,7 @@ class UserServiceIT {
         generationTaskRepository.flush();
 
         assertThat(generationTaskRepository.findOneByIdAndUserLogin("task-of-replaced-johndoe", DEFAULT_LOGIN)).isEmpty();
-        assertThat(generationTaskRepository.findById("task-of-replaced-johndoe")).isPresent();
+        assertThat(taskRowExists("task-of-replaced-johndoe")).isTrue();
     }
 
     @Test
@@ -324,5 +324,11 @@ class UserServiceIT {
                 .stream()
                 .noneMatch(user -> Constants.ANONYMOUS_USER.equals(user.getLogin()))
         ).isTrue();
+    }
+
+    /** Whether the task's row is still in the database, read with JDBC rather than from the persistence context. */
+    private boolean taskRowExists(String id) {
+        Integer count = jdbcTemplate.queryForObject("select count(*) from generation_task where id = ?", Integer.class, id);
+        return count != null && count == 1;
     }
 }

@@ -19,6 +19,7 @@
 package io.github.jhipster.online.service;
 
 import com.google.common.util.concurrent.Striped;
+import io.github.jhipster.online.config.ApplicationProperties;
 import io.github.jhipster.online.domain.GenerationTask;
 import io.github.jhipster.online.domain.enums.GenerationTaskStatus;
 import io.github.jhipster.online.repository.GenerationTaskRepository;
@@ -61,9 +62,15 @@ public class GenerationTaskService {
 
     /**
      * A task still queued or running after this long was left behind by a crash or a restart: it no longer counts
-     * against the user's quota, and it is marked as failed.
+     * against the user's quota, and it is marked as failed. This is the minimum: {@link #staleAfter()} is longer when
+     * the configured queue wait and execution timeout allow a live task to run longer.
      */
     static final Duration STALE_AFTER = Duration.ofHours(1);
+
+    /** Time added to the longest allowed queue wait and run before a task counts as left behind. */
+    static final Duration STALE_MARGIN = Duration.ofMinutes(10);
+
+    private final Duration staleAfter;
 
     /** Writes of one task's log that may fail in a row before its pending lines are dropped. */
     static final int MAX_FLUSH_FAILURES = 5;
@@ -79,6 +86,12 @@ public class GenerationTaskService {
     private final Map<String, StringBuilder> pendingLogs = new ConcurrentHashMap<>();
 
     /**
+     * Final status changes not written yet, because their write failed: retried with the pending log lines, so a task
+     * whose last log line was written also gets its final status.
+     */
+    private final Map<String, Consumer<GenerationTask>> pendingFinishes = new ConcurrentHashMap<>();
+
+    /**
      * Number of locks that serialize changes to tasks. A task always uses the same lock and no lock is removed while in
      * use; with this many, lazily created and weakly held, unrelated tasks seldom share one.
      */
@@ -86,8 +99,13 @@ public class GenerationTaskService {
 
     private final Striped<Lock> locks = Striped.lazyWeakLock(LOCK_STRIPES);
 
-    public GenerationTaskService(GenerationTaskRepository repository, PlatformTransactionManager transactionManager) {
+    public GenerationTaskService(
+        GenerationTaskRepository repository,
+        PlatformTransactionManager transactionManager,
+        ApplicationProperties applicationProperties
+    ) {
         this.repository = repository;
+        this.staleAfter = staleAfter(applicationProperties.getJhipsterCmd());
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -135,13 +153,17 @@ public class GenerationTaskService {
     }
 
     private void finish(String id, GenerationTaskStatus status, Map<String, Object> result) {
-        update(id, task -> {
+        Instant finishedDate = Instant.now();
+        String resultJson = result != null && !result.isEmpty() ? JSON.writeValueAsString(result) : null;
+        // Kept until written: if this write fails, the next flush writes the final status with the log lines
+        pendingFinishes.put(id, task -> {
             task.setStatus(status);
-            task.setFinishedDate(Instant.now());
-            if (result != null && !result.isEmpty()) {
-                task.setResult(JSON.writeValueAsString(result));
+            task.setFinishedDate(finishedDate);
+            if (resultJson != null) {
+                task.setResult(resultJson);
             }
         });
+        update(id, task -> {});
     }
 
     /**
@@ -199,7 +221,17 @@ public class GenerationTaskService {
     }
 
     public long countActiveTasks(String userLogin) {
-        return repository.countByUserLoginAndStatusInAndCreatedDateAfter(userLogin, ACTIVE, Instant.now().minus(STALE_AFTER));
+        return repository.countByUserLoginAndStatusInAndCreatedDateAfter(userLogin, ACTIVE, Instant.now().minus(staleAfter));
+    }
+
+    /** How long a task may stay queued or running before it counts as left behind: see {@link #STALE_AFTER}. */
+    public Duration staleAfter() {
+        return staleAfter;
+    }
+
+    static Duration staleAfter(ApplicationProperties.JhipsterCmd cmd) {
+        Duration longestLiveTask = Duration.ofSeconds((long) cmd.getQueueTimeout() + cmd.getTimeout()).plus(STALE_MARGIN);
+        return longestLiveTask.compareTo(STALE_AFTER) > 0 ? longestLiveTask : STALE_AFTER;
     }
 
     public long countTasksSince(String userLogin, Instant after) {
@@ -211,7 +243,9 @@ public class GenerationTaskService {
      */
     @Scheduled(fixedDelay = 1000)
     public void flushAll() {
-        for (String id : List.copyOf(pendingLogs.keySet())) {
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>(pendingLogs.keySet());
+        ids.addAll(pendingFinishes.keySet());
+        for (String id : ids) {
             try {
                 flush(id);
                 flushFailures.remove(id);
@@ -220,6 +254,7 @@ public class GenerationTaskService {
                 if (failures >= MAX_FLUSH_FAILURES) {
                     LOG.error("Dropping the pending log of task {} after {} failed writes", id, failures, e);
                     pendingLogs.remove(id);
+                    pendingFinishes.remove(id);
                     flushFailures.remove(id);
                 } else {
                     LOG.warn("Unable to write the log of task {}", id, e);
@@ -229,16 +264,16 @@ public class GenerationTaskService {
     }
 
     /**
-     * Marks tasks left queued or running for more than {@link #STALE_AFTER} as failed. Runs every 10 minutes.
+     * Marks tasks left queued or running for more than {@link #staleAfter()} as failed. Runs every 10 minutes.
      */
     @Scheduled(fixedDelay = 600_000, initialDelay = 60_000)
     public void failStaleTasks() {
         Instant now = Instant.now();
         Integer failed = transactionTemplate.execute(status ->
-            repository.failStale(ACTIVE, GenerationTaskStatus.FAILED, now, now.minus(STALE_AFTER))
+            repository.failStale(ACTIVE, GenerationTaskStatus.FAILED, now, now.minus(staleAfter))
         );
         if (failed != null && failed > 0) {
-            LOG.warn("Marked {} generation tasks left queued or running for more than {} as failed", failed, STALE_AFTER);
+            LOG.warn("Marked {} generation tasks left queued or running for more than {} as failed", failed, staleAfter);
         }
     }
 
@@ -268,10 +303,11 @@ public class GenerationTaskService {
         try {
             for (int attempt = 1; ; attempt++) {
                 String pending = takePending(id);
+                Consumer<GenerationTask> finishing = pendingFinishes.get(id);
                 try {
                     transactionTemplate.executeWithoutResult(status -> {
                         Optional<GenerationTask> existing = repository.findById(id);
-                        if (existing.isEmpty() && pending.isEmpty()) {
+                        if (existing.isEmpty() && pending.isEmpty() && finishing == null) {
                             // Unknown task and nothing to write: never create a row from a read
                             return;
                         }
@@ -279,9 +315,15 @@ public class GenerationTaskService {
                         if (!pending.isEmpty()) {
                             task.appendLog(pending);
                         }
+                        if (finishing != null) {
+                            finishing.accept(task);
+                        }
                         change.accept(task);
                         repository.saveAndFlush(task);
                     });
+                    if (finishing != null) {
+                        pendingFinishes.remove(id, finishing);
+                    }
                     return;
                 } catch (OptimisticLockingFailureException e) {
                     restorePending(id, pending);

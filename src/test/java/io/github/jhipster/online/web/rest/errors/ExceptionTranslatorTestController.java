@@ -60,6 +60,11 @@ public class ExceptionTranslatorTestController {
         throw new BadCredentialsException("test authentication failed!");
     }
 
+    @GetMapping("/service-invalid-password")
+    public void serviceInvalidPassword() {
+        throw new io.github.jhipster.online.service.InvalidPasswordException();
+    }
+
     @GetMapping("/bad-request-alert")
     public void badRequestAlert() {
         throw new BadRequestAlertException("test bad request", "entity", "testkey");

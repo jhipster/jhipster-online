@@ -78,6 +78,18 @@ public class JHipsterService {
     private static final String NODE_PERMISSION = "--permission";
     // Heap cap of a generator process, so that one generation cannot take all the instance's memory.
     private static final String NODE_MAX_HEAP = "--max-old-space-size=";
+
+    /** How often the processes started by the generator are recorded, so a stop reaches those it leaves behind. */
+    private static final long PROCESS_TRACKING_INTERVAL_MS = 100;
+
+    /** How long a stop waits for the killed processes to end. */
+    private static final long STOP_WAIT_SECONDS = 5;
+
+    /**
+     * Environment variable that marks every process of one run: children inherit it, so a stop finds those that were
+     * reparented before the tracker saw them (on Linux, through {@code /proc}).
+     */
+    static final String RUN_MARKER = "JHIPSTER_ONLINE_RUN";
     private static final String NODE_ALLOW_FS_READ = "--allow-fs-read=";
     private static final String NODE_ALLOW_FS_WRITE = "--allow-fs-write=";
     private static final List<String> NODE_EXTRA_PERMISSIONS = List.of("--allow-child-process", "--allow-worker", "--allow-addons");
@@ -251,15 +263,35 @@ public class JHipsterService {
     private Path resolveInstallPath() throws IOException {
         String output;
         int exitValue;
+        Process process = new ProcessBuilder(jhipsterCommand, INSTALL_PATH).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        process.getOutputStream().close();
+        // The read has the same deadline as the process: a probe that stalls with its output open must not hold this
+        // lock, and the callers waiting on it, past the timeout
+        java.util.concurrent.CompletableFuture<String> read = new java.util.concurrent.CompletableFuture<>();
+        Thread.ofVirtual()
+            .name("generator-install-path")
+            .start(() -> {
+                try {
+                    read.complete(new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    read.completeExceptionally(e);
+                }
+            });
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
         try {
-            Process process = new ProcessBuilder(jhipsterCommand, INSTALL_PATH).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                throw new IOException("Timeout while running \"" + jhipsterCommand + " " + INSTALL_PATH + "\"");
+            if (!process.waitFor(remainingNanos(deadline), TimeUnit.NANOSECONDS)) {
+                throw new java.util.concurrent.TimeoutException();
             }
+            output = read.get(remainingNanos(deadline), TimeUnit.NANOSECONDS);
             exitValue = process.exitValue();
+        } catch (java.util.concurrent.TimeoutException e) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+            process.destroyForcibly();
+            throw new IOException("Timeout while running \"" + jhipsterCommand + " " + INSTALL_PATH + "\"", e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new IOException("Could not read the output of \"" + jhipsterCommand + " " + INSTALL_PATH + "\"", e.getCause());
         } catch (InterruptedException e) {
+            process.destroyForcibly();
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while running \"" + jhipsterCommand + " " + INSTALL_PATH + "\"", e);
         }
@@ -326,8 +358,26 @@ public class JHipsterService {
         processBuilder.environment().putIfAbsent("NODE_NO_WARNINGS", "1");
         // A generator that asks a question fails at once instead of waiting for the timeout.
         processBuilder.environment().put("CI", "true");
+        String marker = RUN_MARKER + "=" + java.util.UUID.randomUUID();
+        processBuilder.environment().put(RUN_MARKER, marker.substring(RUN_MARKER.length() + 1));
         Process p = processBuilder.start();
         p.getOutputStream().close();
+        // descendants() only sees the processes still attached to node: a child left behind when its parent exits is
+        // reparented and no longer listed. Record them while they are attached, so a stop reaches them all.
+        java.util.Set<ProcessHandle> started = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        java.util.concurrent.atomic.AtomicBoolean tracking = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread tracker = Thread.ofVirtual()
+            .name("generator-processes-" + generationId)
+            .start(() -> {
+                while (tracking.get()) {
+                    p.descendants().forEach(started::add);
+                    try {
+                        Thread.sleep(PROCESS_TRACKING_INTERVAL_MS);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            });
 
         // One deadline for the process and for reading its output: a child that outlives node and keeps stdout open
         // would otherwise block the read, and the queue slot, after node has exited.
@@ -360,14 +410,17 @@ public class JHipsterService {
             finished = finished && reader.join(java.time.Duration.ofNanos(remainingNanos(deadline)));
         } catch (InterruptedException e) {
             stopped.set(true);
-            stop(p);
+            stop(p, started, marker);
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while running the generator", e);
+        } finally {
+            tracking.set(false);
+            tracker.interrupt();
         }
         if (!finished) {
             // The reader is left to end on its own once the output closes; it no longer writes to the log
             stopped.set(true);
-            stop(p);
+            stop(p, started, marker);
             throw new IOException("The generator took longer than " + timeout + " seconds and was stopped");
         }
         if (readFailure.get() != null) {
@@ -383,9 +436,74 @@ public class JHipsterService {
         return Math.max(0, deadline - System.nanoTime());
     }
 
-    /** Kills the generator and the processes it started that are still its descendants. */
-    private static void stop(Process p) {
-        p.descendants().forEach(ProcessHandle::destroyForcibly);
+    /**
+     * Kills the generator and every process it started, including those reparented after their parent exited, and
+     * waits a little for them to end, so the queue slot is freed once they are gone.
+     */
+    private void stop(Process p, java.util.Set<ProcessHandle> started, String marker) {
+        java.util.Set<ProcessHandle> all = new java.util.LinkedHashSet<>(started);
+        p.descendants().forEach(all::add);
+        all.addAll(markedProcesses(marker));
+        for (ProcessHandle handle : java.util.List.copyOf(all)) {
+            handle.descendants().forEach(all::add);
+        }
+        all.forEach(ProcessHandle::destroyForcibly);
         p.destroyForcibly();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(STOP_WAIT_SECONDS);
+        for (ProcessHandle handle : all) {
+            try {
+                handle.onExit().get(remainingNanos(deadline), TimeUnit.NANOSECONDS);
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+                log.warn("Generator process {} did not end after it was killed", handle.pid());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /**
+     * The processes whose environment holds {@code marker} ({@code NAME=value}), read from {@code /proc}: empty where
+     * there is no {@code /proc}, or for a process whose environment cannot be read.
+     */
+    static java.util.Set<ProcessHandle> markedProcesses(String marker) {
+        Path proc = Paths.get("/proc");
+        if (!Files.isDirectory(proc)) {
+            return java.util.Set.of();
+        }
+        byte[] needle = (marker + "\0").getBytes(StandardCharsets.UTF_8);
+        long self = ProcessHandle.current().pid();
+        java.util.Set<ProcessHandle> found = new java.util.LinkedHashSet<>();
+        try (java.nio.file.DirectoryStream<Path> entries = Files.newDirectoryStream(proc, "[0-9]*")) {
+            for (Path entry : entries) {
+                try {
+                    long pid = Long.parseLong(entry.getFileName().toString());
+                    if (pid != self && contains(Files.readAllBytes(entry.resolve("environ")), needle)) {
+                        ProcessHandle.of(pid).ifPresent(found::add);
+                    }
+                } catch (IOException | RuntimeException e) {
+                    // Gone meanwhile, or not ours to read
+                }
+            }
+        } catch (IOException e) {
+            // No /proc listing: the tracked processes are all a stop can reach
+        }
+        return found;
+    }
+
+    /** Whether {@code needle} starts {@code environ} or follows one of its NUL separators. */
+    private static boolean contains(byte[] environ, byte[] needle) {
+        outer: for (int start = 0; start + needle.length <= environ.length; start++) {
+            if (start > 0 && environ[start - 1] != 0) {
+                continue;
+            }
+            for (int i = 0; i < needle.length; i++) {
+                if (environ[start + i] != needle[i]) {
+                    continue outer;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 }

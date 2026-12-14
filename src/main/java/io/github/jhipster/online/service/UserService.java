@@ -269,7 +269,9 @@ public class UserService {
      * @return updated user.
      */
     public Optional<UserDTO> updateUser(UserDTO userDTO) {
-        return Optional.of(userRepository.findById(userDTO.getId()))
+        // Locked before the current login is read: two concurrent updates are serialized, so the second one renames
+        // the tasks from the login the first one set
+        return Optional.of(userRepository.findOneForUpdateById(userDTO.getId()))
             .filter(Optional::isPresent)
             .map(Optional::get)
             .map(user -> {
