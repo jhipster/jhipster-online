@@ -260,6 +260,9 @@ public class ApplicationProperties {
         /** Issuer of the authorization server: the public base URL of JHipster Online, without a trailing slash. */
         private String issuer = "http://localhost:8080";
 
+        /** Whether a non-blank issuer was configured, rather than the development default above. */
+        private boolean issuerConfigured;
+
         /** Path of the MCP endpoint; its canonical URI (issuer + path) is the only accepted token audience. */
         private String path = "/mcp";
 
@@ -311,11 +314,17 @@ public class ApplicationProperties {
         }
 
         public void setIssuer(String issuer) {
-            // An empty variable (MCP_ISSUER set to nothing) keeps the default instead of breaking the startup.
+            // An empty variable (MCP_ISSUER set to nothing) keeps the development default instead of breaking the
+            // startup; production refuses to start without a configured issuer (see McpSecurityConfiguration).
             if (issuer == null || issuer.isBlank()) {
                 return;
             }
             this.issuer = issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer;
+            this.issuerConfigured = true;
+        }
+
+        public boolean isIssuerConfigured() {
+            return issuerConfigured;
         }
 
         public String getPath() {

@@ -89,7 +89,8 @@ public class RateLimitService {
 
     /**
      * Creates a task for this user if the quotas allow one more. The user's row is locked while counting and
-     * creating, so concurrent requests (from any instance) cannot both pass the check.
+     * creating, so concurrent requests (from any instance) cannot both pass the check. The task is inserted in the same
+     * transaction: a reservation holds one connection, never one while waiting for another.
      *
      * @throws RateLimitExceededException when a quota is reached.
      */
@@ -99,7 +100,7 @@ public class RateLimitService {
                 throw new IllegalArgumentException("Unknown user " + userLogin);
             }
             checkNewTask(userLogin);
-            return generationTaskService.create(id, userLogin, tool);
+            return generationTaskService.createInCurrentTransaction(id, userLogin, tool);
         });
     }
 

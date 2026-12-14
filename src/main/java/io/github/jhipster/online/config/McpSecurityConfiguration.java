@@ -218,11 +218,20 @@ public class McpSecurityConfiguration {
     /**
      * The public URL of this server: the OAuth issuer, and {@code <issuer>/mcp} is the MCP resource. Tokens carry it and
      * clients check it, so in production it must be this server's real URL: the application refuses to start when it
-     * is still the placeholder of {@code jhipster.mail.base-url}, or not an absolute http(s) URL.
+     * is empty (the development default is then left), still the placeholder of {@code jhipster.mail.base-url}, or not
+     * an absolute http(s) URL.
      */
     static String issuer(ApplicationProperties.Mcp properties, Environment environment) {
         String issuer = properties.getIssuer();
         if (environment.acceptsProfiles(Profiles.of(JHipsterConstants.SPRING_PROFILE_PRODUCTION))) {
+            if (!properties.isIssuerConfigured()) {
+                // MCP_ISSUER set to an empty string leaves the development default, which must never be advertised
+                throw new IllegalStateException(
+                    "application.mcp.issuer (environment variable MCP_ISSUER) is empty: set it in production to the public URL " +
+                        "of this server, such as https://start.jhipster.tech, or leave MCP_ISSUER unset to fall back to " +
+                        "jhipster.mail.base-url."
+                );
+            }
             URI uri = issuer == null ? null : URI.create(issuer);
             boolean absolute = uri != null && uri.getHost() != null && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()));
             if (!absolute || issuer.contains(BASE_URL_PLACEHOLDER)) {

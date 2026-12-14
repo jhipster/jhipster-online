@@ -114,14 +114,20 @@ public class GenerationTaskService {
      * Creates a queued task owned by {@code userLogin}.
      */
     public GenerationTask create(String id, String userLogin, String tool) {
-        return transactionTemplate.execute(status -> {
-            GenerationTask task = new GenerationTask();
-            task.setId(id);
-            task.setUserLogin(userLogin);
-            task.setTool(tool);
-            task.setStatus(GenerationTaskStatus.QUEUED);
-            return repository.saveAndFlush(task);
-        });
+        return transactionTemplate.execute(status -> createInCurrentTransaction(id, userLogin, tool));
+    }
+
+    /**
+     * Creates a queued task in the caller's transaction, on its connection: {@link RateLimitService#reserveTask} counts
+     * the quotas and creates the task under one lock of the user row, without asking the pool for a second connection.
+     */
+    GenerationTask createInCurrentTransaction(String id, String userLogin, String tool) {
+        GenerationTask task = new GenerationTask();
+        task.setId(id);
+        task.setUserLogin(userLogin);
+        task.setTool(tool);
+        task.setStatus(GenerationTaskStatus.QUEUED);
+        return repository.saveAndFlush(task);
     }
 
     /**

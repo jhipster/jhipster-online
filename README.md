@@ -108,7 +108,8 @@ no key is needed: one is made at startup and a warning is logged.
 The production profile also needs the public URL of the server in `MCP_ISSUER` (Spring setting `application.mcp.issuer`),
 such as `https://start.jhipster.tech`: it is the OAuth issuer, and AI assistants connect to `<issuer>/mcp`. Without it, the
 issuer falls back to `jhipster.mail.base-url`, and the application does not start while that is still its
-`http://my-server-url-to-change` placeholder. The `gcp` profile sets it for the official website.
+`http://my-server-url-to-change` placeholder. Setting `MCP_ISSUER` to an empty string does not fall back: the
+application refuses to start. The `gcp` profile sets it for the official website.
 
 ### Behind a reverse proxy
 

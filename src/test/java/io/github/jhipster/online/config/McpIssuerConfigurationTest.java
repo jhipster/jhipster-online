@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.mock.env.MockEnvironment;
 import tech.jhipster.config.JHipsterConstants;
 
@@ -42,6 +43,34 @@ class McpIssuerConfigurationTest {
         assertThatThrownBy(() -> McpSecurityConfiguration.issuer(mcp("ftp://start.jhipster.tech"), production())).isInstanceOf(
             IllegalStateException.class
         );
+    }
+
+    @Test
+    void refusesAnEmptyIssuerInProduction() {
+        // MCP_ISSUER="" resolves the placeholder in application-prod.yml to blank: the development default must not stay
+        assertThatThrownBy(() -> McpSecurityConfiguration.issuer(mcp(""), production()))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("MCP_ISSUER")
+            .hasMessageContaining("empty");
+        assertThatThrownBy(() -> McpSecurityConfiguration.issuer(mcp("  "), production())).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> McpSecurityConfiguration.issuer(new ApplicationProperties.Mcp(), production())).isInstanceOf(
+            IllegalStateException.class
+        );
+    }
+
+    @Test
+    void refusesMcpIssuerSetToAnEmptyStringInProduction() {
+        // As in application-prod.yml: an empty MCP_ISSUER wins over the jhipster.mail.base-url fallback
+        MockEnvironment environment = production();
+        environment.setProperty("MCP_ISSUER", "");
+        environment.setProperty("jhipster.mail.base-url", "https://start.jhipster.tech");
+        environment.setProperty("application.mcp.issuer", "${MCP_ISSUER:${jhipster.mail.base-url}}");
+        ApplicationProperties properties = Binder.get(environment).bindOrCreate("application", ApplicationProperties.class);
+
+        assertThat(properties.getMcp().getIssuer()).isEqualTo("http://localhost:8080");
+        assertThatThrownBy(() -> McpSecurityConfiguration.issuer(properties.getMcp(), environment))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("MCP_ISSUER");
     }
 
     @Test
