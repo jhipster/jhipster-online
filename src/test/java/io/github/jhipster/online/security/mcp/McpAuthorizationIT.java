@@ -745,6 +745,63 @@ class McpAuthorizationIT {
     }
 
     @Test
+    void anAuthorizationRequestCannotInsertAGrantBetweenTheTwoDeletesOfARevocation() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        var granted = authorizationService.findByToken(authorizationCode(clientId, "jdl:read", Pkce.create(), login()), CODE);
+        var reused = grantedFromStoredConsent(granted, "code-reused");
+        // The revocation runs its two deletes, in its own order and isolation, and stops between them
+        org.springframework.transaction.annotation.Isolation isolation = McpAuthorizationService.class
+            .getMethod("revokeAll", String.class)
+            .getAnnotation(org.springframework.transaction.annotation.Transactional.class)
+            .isolation();
+        assertThat(isolation).isEqualTo(org.springframework.transaction.annotation.Isolation.REPEATABLE_READ);
+        var revocation = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        revocation.setIsolationLevel(isolation.value());
+        java.util.concurrent.CountDownLatch authorizationsDeleted = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch resume = new java.util.concurrent.CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> revoke = executor.submit(() ->
+                revocation.executeWithoutResult(status -> {
+                    jdbcTemplate.update("delete from oauth2_authorization where principal_name = ?", "user");
+                    authorizationsDeleted.countDown();
+                    try {
+                        resume.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    jdbcTemplate.update("delete from oauth2_authorization_consent where principal_name = ?", "user");
+                })
+            );
+            assertThat(authorizationsDeleted.await(30, TimeUnit.SECONDS)).isTrue();
+
+            // The consent is still there: the request may only insert its authorization once the revocation is over
+            Future<Boolean> save = executor.submit(() -> {
+                try {
+                    authorizationService.save(reused);
+                    return true;
+                } catch (org.springframework.security.oauth2.core.OAuth2AuthenticationException refused) {
+                    return false;
+                }
+            });
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> save.get(2, TimeUnit.SECONDS)).isInstanceOf(
+                java.util.concurrent.TimeoutException.class
+            );
+            resume.countDown();
+            revoke.get(30, TimeUnit.SECONDS);
+
+            // It then finds the consent gone and is refused
+            assertThat(save.get(30, TimeUnit.SECONDS)).isFalse();
+            assertThat(
+                jdbcTemplate.queryForObject("select count(*) from oauth2_authorization where principal_name = ?", Integer.class, "user")
+            ).isZero();
+        } finally {
+            resume.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void anAuthorizationGrantedFromAStoredConsentIsSaved() throws Exception {
         String clientId = register("jdl:read").get("client_id").asString();
         var granted = authorizationService.findByToken(authorizationCode(clientId, "jdl:read", Pkce.create(), login()), CODE);

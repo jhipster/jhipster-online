@@ -31,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -156,7 +157,9 @@ public class McpAuthorizationService {
      *
      * @return whether there was anything to revoke.
      */
-    @Transactional
+    // Repeatable read whatever the connection default: the delete of the authorizations must lock the gaps it scanned,
+    // so that an authorization request reusing the consent cannot insert a new one before the consent is deleted
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public boolean revoke(String login, String registeredClientId) {
         List<String> authorizationIds = jdbcTemplate.queryForList(
             "select id from oauth2_authorization where principal_name = ? and registered_client_id = ?",
@@ -183,7 +186,9 @@ public class McpAuthorizationService {
     }
 
     /** Revokes every client of this user: when the account is deleted, its password changes or is reset, or its login changes. */
-    @Transactional
+    // Repeatable read whatever the connection default: the delete of the authorizations must lock the gaps it scanned,
+    // so that an authorization request reusing the consent cannot insert a new one before the consent is deleted
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void revokeAll(String login) {
         for (String table : List.of("mcp_retired_refresh_token", "mcp_retired_access_token")) {
             jdbcTemplate.update(
