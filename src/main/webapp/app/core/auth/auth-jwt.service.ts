@@ -18,12 +18,15 @@
  */
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
-import { map, retry } from 'rxjs/operators';
+import { BehaviorSubject, Observable, of } from 'rxjs';
+import { catchError, map, retry } from 'rxjs/operators';
 import { LocalStorageService, SessionStorageService } from 'ngx-webstorage';
 
 import { Login } from 'app/core/login/login.model';
 import { CSRFService } from './csrf.service';
+
+/** Kept for the browser tab, so the warning stays after a reload until the sign-out succeeds. */
+const SIGN_OUT_FAILED = 'mcpSignOutFailed';
 
 type JwtToken = {
   id_token: string;
@@ -31,12 +34,16 @@ type JwtToken = {
 
 @Injectable({ providedIn: 'root' })
 export class AuthServerProvider {
+  private signOutFailed: BehaviorSubject<boolean>;
+
   constructor(
     private http: HttpClient,
     private $localStorage: LocalStorageService,
     private $sessionStorage: SessionStorageService,
     private csrfService: CSRFService,
-  ) {}
+  ) {
+    this.signOutFailed = new BehaviorSubject<boolean>(this.$sessionStorage.retrieve(SIGN_OUT_FAILED) === true);
+  }
 
   getToken(): string {
     return this.$localStorage.retrieve('authenticationToken') || this.$sessionStorage.retrieve('authenticationToken') || '';
@@ -54,18 +61,44 @@ export class AuthServerProvider {
       this.$sessionStorage.clear('authenticationToken');
       // The assistant sign-in page keeps a session of its own: end it too, so the next person on this browser does not
       // approve an assistant as this user. Only a browser that used that page holds its CSRF cookie.
-      if (!this.csrfService.getCSRF()) {
-        observer.complete();
-        return undefined;
-      }
-      // Retried once; a failure that stays is shown by the application's HTTP error alert, so the user knows the
-      // assistant sign-in session may still be open on this browser
-      const signOut = this.http
-        .post<void>(SERVER_API_URL + 'login/sign-out', null)
-        .pipe(retry(1))
-        .subscribe({ complete: () => observer.complete(), error: () => observer.complete() });
+      const signOut = this.endSignInPageSession().subscribe(() => observer.complete());
       return () => signOut.unsubscribe();
     });
+  }
+
+  /** Tries again to end the session of the assistant sign-in page, after a sign-out that could not. */
+  retrySignInPageSignOut(): void {
+    this.endSignInPageSession().subscribe();
+  }
+
+  /** Whether the last sign-out could not end the session of the assistant sign-in page. */
+  signInPageSignOutFailed(): Observable<boolean> {
+    return this.signOutFailed.asObservable();
+  }
+
+  /** Ends the session of the assistant sign-in page, retried once; a lasting failure is remembered and shown. */
+  private endSignInPageSession(): Observable<void> {
+    if (!this.csrfService.getCSRF()) {
+      this.setSignOutFailed(false);
+      return of(undefined);
+    }
+    return this.http.post<void>(SERVER_API_URL + 'login/sign-out', null).pipe(
+      retry(1),
+      map(() => this.setSignOutFailed(false)),
+      catchError(() => {
+        this.setSignOutFailed(true);
+        return of(undefined);
+      }),
+    );
+  }
+
+  private setSignOutFailed(failed: boolean): void {
+    if (failed) {
+      this.$sessionStorage.store(SIGN_OUT_FAILED, true);
+    } else {
+      this.$sessionStorage.clear(SIGN_OUT_FAILED);
+    }
+    this.signOutFailed.next(failed);
   }
 
   private authenticateSuccess(response: JwtToken, rememberMe: boolean): void {

@@ -45,6 +45,7 @@ describe('Service Tests', () => {
       httpMock = TestBed.inject(HttpTestingController);
       localStorage.clear.mockClear();
       sessionStorage.clear.mockClear();
+      sessionStorage.store.mockClear();
     });
 
     afterEach(() => {
@@ -73,16 +74,27 @@ describe('Service Tests', () => {
       expect(localStorage.clear).toHaveBeenCalledWith('authenticationToken');
     });
 
-    it('should sign out of the website even when the session could not be ended', () => {
-      csrf = 'stale';
+    it('should sign out of the website and show a lasting warning when the session could not be ended', () => {
+      csrf = 'token';
       let completed = false;
+      let failed: boolean | undefined;
+      service.signInPageSignOutFailed().subscribe(value => (failed = value));
       service.logout().subscribe({ complete: () => (completed = true) });
 
       httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
       expect(completed).toBe(false);
-      // Retried once, then the failure is left to the HTTP error alert
+      // Retried once before the failure is shown
       httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
       expect(completed).toBe(true);
+      expect(localStorage.clear).toHaveBeenCalledWith('authenticationToken');
+      expect(failed).toBe(true);
+      expect(sessionStorage.store).toHaveBeenCalledWith('mcpSignOutFailed', true);
+
+      // Trying again from the warning ends the session and removes the warning
+      service.retrySignInPageSignOut();
+      httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 204, statusText: 'No Content' });
+      expect(failed).toBe(false);
+      expect(sessionStorage.clear).toHaveBeenCalledWith('mcpSignOutFailed');
     });
   });
 });
