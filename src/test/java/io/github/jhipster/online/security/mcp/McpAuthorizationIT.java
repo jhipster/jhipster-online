@@ -647,6 +647,78 @@ class McpAuthorizationIT {
     }
 
     @Test
+    void aPasswordChangeEndsTheSignInSessionsOpenedBefore() throws Throwable {
+        String clientId = register("jdl:read").get("client_id").asString();
+        MockHttpSession session = login();
+        consentState(clientId, "jdl:read", Pkce.create(), session);
+
+        withAnotherPasswordHash(() -> {
+            // The consent page sends the session back to sign in, with the new password
+            mockMvc
+                .perform(
+                    get("/oauth2/consent").session(session).param("client_id", clientId).param("scope", "jdl:read").param("state", "s")
+                )
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, org.hamcrest.Matchers.endsWith("/login")));
+            assertThat(session.isInvalid()).isTrue();
+        });
+    }
+
+    @Test
+    void aSignInSessionOpenedBeforeAPasswordChangeCannotApproveAnAssistant() throws Throwable {
+        String clientId = register("jdl:read").get("client_id").asString();
+        MockHttpSession session = login();
+        String state = consentState(clientId, "jdl:read", Pkce.create(), session);
+
+        withAnotherPasswordHash(() -> {
+            // The approval goes to the authorization endpoint: it is refused there too, and no code is issued
+            MvcResult approval = mockMvc
+                .perform(
+                    post("/oauth2/authorize").session(session).param("client_id", clientId).param("state", state).param("scope", "jdl:read")
+                )
+                .andReturn();
+            String location = approval.getResponse().getRedirectedUrl();
+            assertThat(location == null || !location.contains("code=")).isTrue();
+            assertThat(session.isInvalid()).isTrue();
+            assertThat(
+                jdbcTemplate.queryForObject(
+                    "select count(*) from oauth2_authorization where principal_name = ? and authorization_code_value is not null",
+                    Integer.class,
+                    "user"
+                )
+            ).isZero();
+        });
+    }
+
+    @Test
+    void aSignInSessionKeepsWorkingWhileThePasswordStaysTheSame() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        MockHttpSession session = login();
+        consentState(clientId, "jdl:read", Pkce.create(), session);
+        // Another sign-in of the same account changes nothing
+        login();
+
+        consentState(clientId, "jdl:read", Pkce.create(), session);
+        assertThat(session.isInvalid()).isFalse();
+    }
+
+    /** Runs the checks while the user's stored password hash is another one, as after a change or a reset. */
+    private void withAnotherPasswordHash(org.junit.jupiter.api.function.Executable checks) throws Throwable {
+        var transactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        String previous = jdbcTemplate.queryForObject("select password_hash from jhi_user where login = ?", String.class, "user");
+        transactions.executeWithoutResult(status ->
+            jdbcTemplate.update("update jhi_user set password_hash = ? where login = ?", "$2a$10$" + "x".repeat(53), "user")
+        );
+        try {
+            checks.execute();
+        } finally {
+            transactions.executeWithoutResult(status ->
+                jdbcTemplate.update("update jhi_user set password_hash = ? where login = ?", previous, "user")
+            );
+        }
+    }
+
+    @Test
     void aConsentApprovalThatReadItsAuthorizationBeforeARevocationDoesNotBringTheGrantBack() throws Exception {
         String clientId = register("jdl:read").get("client_id").asString();
         String state = consentState(clientId, "jdl:read", Pkce.create(), login());

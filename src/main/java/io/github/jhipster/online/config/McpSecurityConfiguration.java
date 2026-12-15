@@ -40,6 +40,7 @@ import io.github.jhipster.online.security.mcp.McpSigningKeys;
 import io.github.jhipster.online.security.mcp.PublicClientRefreshTokenAuthentication;
 import io.github.jhipster.online.security.mcp.RefreshTokenReplayGuard;
 import io.github.jhipster.online.security.mcp.ResourceIndicatorFilter;
+import io.github.jhipster.online.security.mcp.SignInSessionCredentialsFilter;
 import io.github.jhipster.online.security.mcp.TransactionalAuthorizationStores;
 import io.github.jhipster.online.service.RateLimitService;
 import io.github.jhipster.online.web.filter.RateLimitFilter;
@@ -356,7 +357,8 @@ public class McpSecurityConfiguration {
         McpClientPolicy policy,
         RateLimitService rateLimitService,
         RSAKey mcpSigningKey,
-        ActiveAuthorizationValidator activeAuthorizationValidator
+        ActiveAuthorizationValidator activeAuthorizationValidator,
+        JdbcTemplate jdbcTemplate
     ) {
         OAuth2AuthorizationServerConfigurer authorizationServer = new OAuth2AuthorizationServerConfigurer();
         JwtGenerator jwtGenerator = new JwtGenerator(new NimbusJwtEncoder(mcpJwkSource));
@@ -462,7 +464,9 @@ public class McpSecurityConfiguration {
                     issuer
                 ),
                 SecurityContextHolderFilter.class
-            );
+            )
+            // The authorization endpoint takes the approval of the consent page: a stale session must not send it
+            .addFilterAfter(new SignInSessionCredentialsFilter(jdbcTemplate), SecurityContextHolderFilter.class);
         return http.build();
     }
 
@@ -487,16 +491,19 @@ public class McpSecurityConfiguration {
         HttpSecurity http,
         UserDetailsService userDetailsService,
         PasswordEncoder passwordEncoder,
-        RateLimitService rateLimitService
+        RateLimitService rateLimitService,
+        JdbcTemplate jdbcTemplate
     ) {
         DaoAuthenticationProvider authenticationProvider = new DaoAuthenticationProvider(userDetailsService);
         authenticationProvider.setPasswordEncoder(passwordEncoder);
         // The principal is stored with each authorization, as JSON: keep it a plain login.
         authenticationProvider.setForcePrincipalAsString(true);
+        // Not a bean: Spring Boot would also register it as a servlet filter for every request
+        SignInSessionCredentialsFilter signInSessionCredentialsFilter = new SignInSessionCredentialsFilter(jdbcTemplate);
         http.securityMatcher(LOGIN_PAGE, CONSENT_PAGE, SIGN_OUT)
             .authenticationManager(new ProviderManager(authenticationProvider))
             .authorizeHttpRequests(authorize -> authorize.requestMatchers(LOGIN_PAGE).permitAll().anyRequest().authenticated())
-            .formLogin(form -> form.loginPage(LOGIN_PAGE).permitAll())
+            .formLogin(form -> form.loginPage(LOGIN_PAGE).permitAll().successHandler(signInSessionCredentialsFilter.successHandler()))
             // The token is in a cookie as well as in the forms, so the website can send it when it signs out
             .csrf(csrf -> csrf.spa())
             .logout(logout ->
@@ -516,7 +523,8 @@ public class McpSecurityConfiguration {
             .addFilterBefore(
                 RateLimitFilter.perAddress(rateLimitService, RATE_LIMITED_PAGES, properties.getRateLimits().getLoadBalancerHops()),
                 SecurityContextHolderFilter.class
-            );
+            )
+            .addFilterAfter(signInSessionCredentialsFilter, SecurityContextHolderFilter.class);
         return http.build();
     }
 
