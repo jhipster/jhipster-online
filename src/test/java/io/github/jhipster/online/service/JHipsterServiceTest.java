@@ -236,8 +236,9 @@ class JHipsterServiceTest {
         Integer previousTimeout = applicationProperties.getJhipsterCmd().getTimeout();
         String previousCmd = applicationProperties.getJhipsterCmd().getCmd();
         applicationProperties.getJhipsterCmd().setTimeout(1);
-        // Exits at once, but leaves a child holding its output open
-        applicationProperties.getJhipsterCmd().setCmd(createFakeJHipsterCommand("sleep 20 &").toString());
+        // Stays alive without printing anything: the read stalls until the deadline. (A parent that exits at once
+        // would not do: the JDK may replace the pipe of an exited process with an empty stream before the read.)
+        applicationProperties.getJhipsterCmd().setCmd(createFakeJHipsterCommand("sleep 20").toString());
         try {
             JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
             long start = System.nanoTime();
