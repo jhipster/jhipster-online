@@ -88,14 +88,20 @@ public class ClientMetadataDocumentFetcher {
     });
 
     /** DNS lookups, on threads of their own so that a fetch can stop waiting for one at its deadline. */
-    private static final java.util.concurrent.ExecutorService DNS_LOOKUPS = Executors.newThreadPerTaskExecutor(
-        Thread.ofVirtual().name("client-metadata-dns-", 0).factory()
-    );
+    private static final java.util.concurrent.ThreadFactory DNS_LOOKUPS = Thread.ofVirtual().name("client-metadata-dns-", 0).factory();
 
     /** At most this many documents are downloaded at once, so unauthenticated requests cannot take every thread. */
     static final int MAX_CONCURRENT_FETCHES = 4;
 
     private final Semaphore concurrentFetches = new Semaphore(MAX_CONCURRENT_FETCHES);
+
+    /**
+     * At most this many DNS lookups run at once, counted until each lookup thread ends rather than until its fetch
+     * stops waiting: a resolver that does not answer cannot pile up lookups behind the fetch slots.
+     */
+    static final int MAX_DNS_LOOKUPS = 2 * MAX_CONCURRENT_FETCHES;
+
+    private final Semaphore dnsLookups = new Semaphore(MAX_DNS_LOOKUPS);
 
     /** A document that failed is not fetched again for a minute. */
     private final Cache<String, InvalidClientMetadataException> recentFailures = CacheBuilder.newBuilder()
@@ -140,6 +146,8 @@ public class ClientMetadataDocumentFetcher {
         }
         try {
             return toRegisteredClient(clientId, id, download(clientId));
+        } catch (ServerBusyException e) {
+            throw e;
         } catch (InvalidClientMetadataException e) {
             recentFailures.put(clientId, e);
             throw e;
@@ -164,11 +172,31 @@ public class ClientMetadataDocumentFetcher {
     }
 
     private InetAddress resolveBefore(String host, long deadline) {
-        java.util.concurrent.Future<InetAddress> lookup = DNS_LOOKUPS.submit(() -> resolve(host));
+        // This server's own load, like a full set of fetch slots: temporary
+        if (!dnsLookups.tryAcquire()) {
+            throw new ServerBusyException("too many client metadata hosts are being resolved, retry later");
+        }
+        java.util.concurrent.CompletableFuture<InetAddress> result = new java.util.concurrent.CompletableFuture<>();
+        Thread lookup;
         try {
-            return lookup.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            lookup = DNS_LOOKUPS.newThread(() -> {
+                try {
+                    result.complete(resolve(host));
+                } catch (Throwable e) {
+                    result.completeExceptionally(e);
+                } finally {
+                    dnsLookups.release();
+                }
+            });
+            lookup.start();
+        } catch (RuntimeException | Error e) {
+            dnsLookups.release();
+            throw e;
+        }
+        try {
+            return result.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (java.util.concurrent.TimeoutException e) {
-            lookup.cancel(true);
+            lookup.interrupt();
             throw InvalidClientMetadataException.temporary("the host of client_id could not be resolved in time", e);
         } catch (java.util.concurrent.ExecutionException e) {
             if (e.getCause() instanceof RuntimeException runtime) {
@@ -176,6 +204,7 @@ public class ClientMetadataDocumentFetcher {
             }
             throw InvalidClientMetadataException.temporary("the host of client_id could not be resolved", e.getCause());
         } catch (InterruptedException e) {
+            lookup.interrupt();
             Thread.currentThread().interrupt();
             throw InvalidClientMetadataException.temporary("interrupted while resolving the host of client_id", e);
         }
@@ -589,6 +618,14 @@ public class ClientMetadataDocumentFetcher {
 
         public boolean isTemporary() {
             return temporary;
+        }
+    }
+
+    /** This server's own load, not the client's document: temporary, and not remembered as a failure of the client. */
+    static class ServerBusyException extends InvalidClientMetadataException {
+
+        ServerBusyException(String message) {
+            super(message, true);
         }
     }
 }

@@ -365,6 +365,9 @@ class McpAuthorizationIT {
     @Autowired
     private org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService authorizationService;
 
+    @Autowired
+    private org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService authorizationConsentService;
+
     private static final org.springframework.security.oauth2.server.authorization.OAuth2TokenType CODE =
         new org.springframework.security.oauth2.server.authorization.OAuth2TokenType("code");
 
@@ -547,6 +550,116 @@ class McpAuthorizationIT {
         mockMvc
             .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
             .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void revokingAnAccessTokenThatARefreshReplacedEndsTheGrant() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        String otherClientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        MvcResult refreshed = mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode refreshedTokens = JSON.readTree(refreshed.getResponse().getContentAsString());
+        String newAccessToken = refreshedTokens.get("access_token").asString();
+        // The replaced token still passes validation until it expires
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+
+        // Another client cannot revoke it
+        mockMvc
+            .perform(post("/oauth2/revoke").param("token", tokens.accessToken()).param("client_id", otherClientId))
+            .andExpect(status().is4xxClientError());
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + newAccessToken)).andExpect(status().isOk());
+
+        // Its own client can, with or without a type hint, and the whole grant ends
+        mockMvc
+            .perform(
+                post("/oauth2/revoke")
+                    .param("token", tokens.accessToken())
+                    .param("token_type_hint", "access_token")
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isOk());
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
+            .andExpect(status().isUnauthorized());
+        mockMvc
+            .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + newAccessToken))
+            .andExpect(status().isUnauthorized());
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", refreshedTokens.get("refresh_token").asString())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isBadRequest());
+        // Revoking it again changes nothing, and is still a success
+        mockMvc
+            .perform(post("/oauth2/revoke").param("token", tokens.accessToken()).param("client_id", clientId))
+            .andExpect(status().isOk());
+    }
+
+    @Test
+    void signingOutOfTheWebsiteEndsTheSignInPageSessionAndKeepsTheGrants() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        MockHttpSession session = login();
+
+        // Without the CSRF token, another site cannot sign the user out
+        mockMvc.perform(post("/login/sign-out").session(session)).andExpect(status().isForbidden());
+        assertThat(session.isInvalid()).isFalse();
+
+        mockMvc.perform(post("/login/sign-out").session(session).with(csrf())).andExpect(status().isNoContent());
+        assertThat(session.isInvalid()).isTrue();
+        mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken())).andExpect(status().isOk());
+    }
+
+    @Test
+    void aConsentApprovalThatReadItsAuthorizationBeforeARevocationDoesNotBringTheGrantBack() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        String state = consentState(clientId, "jdl:read", Pkce.create(), login());
+        // The approval reads the pending authorization, then the user revokes everything before it saves
+        var read = authorizationService.findByToken(
+            state,
+            new org.springframework.security.oauth2.server.authorization.OAuth2TokenType("state")
+        );
+        assertThat(read).isNotNull();
+        mcpAuthorizationService.revokeAll("user");
+
+        // The approval saves the consent first, then the authorization with its new code
+        authorizationConsentService.save(
+            org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent.withId(
+                read.getRegisteredClientId(),
+                read.getPrincipalName()
+            )
+                .scope("jdl:read")
+                .build()
+        );
+        Instant now = Instant.now();
+        var approved = org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(read)
+            .token(
+                new org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode("code-late", now, now.plusSeconds(300))
+            )
+            .build();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authorizationService.save(approved)).isInstanceOf(
+            org.springframework.security.oauth2.core.OAuth2AuthenticationException.class
+        );
+
+        assertThat(authorizationService.findById(read.getId())).isNull();
+        assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from oauth2_authorization_consent where registered_client_id = ?",
+                Integer.class,
+                read.getRegisteredClientId()
+            )
+        ).isZero();
     }
 
     @Test

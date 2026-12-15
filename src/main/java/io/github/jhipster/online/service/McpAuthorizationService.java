@@ -170,7 +170,10 @@ public class McpAuthorizationService {
             login,
             registeredClientId
         );
-        authorizationIds.forEach(id -> jdbcTemplate.update("delete from mcp_retired_refresh_token where authorization_id = ?", id));
+        authorizationIds.forEach(id -> {
+            jdbcTemplate.update("delete from mcp_retired_refresh_token where authorization_id = ?", id);
+            jdbcTemplate.update("delete from mcp_retired_access_token where authorization_id = ?", id);
+        });
         int authorizations = jdbcTemplate.update(
             "delete from oauth2_authorization where principal_name = ? and registered_client_id = ?",
             login,
@@ -189,10 +192,12 @@ public class McpAuthorizationService {
     /** Revokes every client of this user: when the account is deleted, its password changes or is reset, or its login changes. */
     @Transactional
     public void revokeAll(String login) {
-        jdbcTemplate.update(
-            "delete from mcp_retired_refresh_token where authorization_id in (select id from oauth2_authorization where principal_name = ?)",
-            login
-        );
+        for (String table : List.of("mcp_retired_refresh_token", "mcp_retired_access_token")) {
+            jdbcTemplate.update(
+                "delete from " + table + " where authorization_id in (select id from oauth2_authorization where principal_name = ?)",
+                login
+            );
+        }
         List<String> authorizationIds = jdbcTemplate.queryForList(
             "select id from oauth2_authorization where principal_name = ?",
             String.class,
@@ -214,6 +219,7 @@ public class McpAuthorizationService {
     public void removeExpired() {
         Instant now = Instant.now();
         jdbcTemplate.update("delete from mcp_retired_refresh_token where expires_at < ?", Timestamp.from(now));
+        jdbcTemplate.update("delete from mcp_retired_access_token where expires_at < ?", Timestamp.from(now));
         Timestamp dayAgo = Timestamp.from(now.minus(1, ChronoUnit.DAYS));
         // A row left at the consent page (the tab was closed) has no code or token, so no expiry: it goes a day after
         // it was created, and its client can then be removed with the other unused ones.

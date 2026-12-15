@@ -1,0 +1,85 @@
+/**
+ * Copyright 2017-2024 the original author or authors from the JHipster project.
+ *
+ * This file is part of the JHipster Online project, see https://github.com/jhipster/jhipster-online
+ * for more information.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { TestBed } from '@angular/core/testing';
+import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
+import { LocalStorageService, SessionStorageService } from 'ngx-webstorage';
+
+import { AuthServerProvider } from 'app/core/auth/auth-jwt.service';
+import { CSRFService } from 'app/core/auth/csrf.service';
+
+describe('Service Tests', () => {
+  describe('AuthServerProvider', () => {
+    let service: AuthServerProvider;
+    let httpMock: HttpTestingController;
+    let csrf: string;
+    const localStorage = { clear: jest.fn(), retrieve: jest.fn(), store: jest.fn() };
+    const sessionStorage = { clear: jest.fn(), retrieve: jest.fn(), store: jest.fn() };
+
+    beforeEach(() => {
+      csrf = '';
+      TestBed.configureTestingModule({
+        imports: [HttpClientTestingModule],
+        providers: [
+          { provide: LocalStorageService, useValue: localStorage },
+          { provide: SessionStorageService, useValue: sessionStorage },
+          { provide: CSRFService, useValue: { getCSRF: () => csrf } },
+        ],
+      });
+      service = TestBed.inject(AuthServerProvider);
+      httpMock = TestBed.inject(HttpTestingController);
+      localStorage.clear.mockClear();
+      sessionStorage.clear.mockClear();
+    });
+
+    afterEach(() => {
+      httpMock.verify();
+    });
+
+    it('should only forget the token when the assistant sign-in page was never used', () => {
+      let completed = false;
+      service.logout().subscribe({ complete: () => (completed = true) });
+
+      httpMock.expectNone(SERVER_API_URL + 'login/sign-out');
+      expect(localStorage.clear).toHaveBeenCalledWith('authenticationToken');
+      expect(sessionStorage.clear).toHaveBeenCalledWith('authenticationToken');
+      expect(completed).toBe(true);
+    });
+
+    it('should end the session of the assistant sign-in page', () => {
+      csrf = 'token';
+      let completed = false;
+      service.logout().subscribe({ complete: () => (completed = true) });
+
+      const req = httpMock.expectOne({ method: 'POST', url: SERVER_API_URL + 'login/sign-out' });
+      expect(completed).toBe(false);
+      req.flush(null, { status: 204, statusText: 'No Content' });
+      expect(completed).toBe(true);
+      expect(localStorage.clear).toHaveBeenCalledWith('authenticationToken');
+    });
+
+    it('should sign out of the website even when the session could not be ended', () => {
+      csrf = 'stale';
+      let completed = false;
+      service.logout().subscribe({ complete: () => (completed = true) });
+
+      httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 403, statusText: 'Forbidden' });
+      expect(completed).toBe(true);
+    });
+  });
+});

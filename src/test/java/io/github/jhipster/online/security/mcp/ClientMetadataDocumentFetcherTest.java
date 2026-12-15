@@ -367,6 +367,53 @@ class ClientMetadataDocumentFetcherTest {
     }
 
     @Test
+    void lookupsThatOutliveTheirDeadlineStillCountAgainstTheDnsLimit() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        insecure.setTimeout(Duration.ofMillis(100));
+        java.util.concurrent.CountDownLatch resolverAnswers = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger finished = new java.util.concurrent.atomic.AtomicInteger();
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure) {
+            @Override
+            InetAddress[] lookup(String host) throws java.net.UnknownHostException {
+                // Like a blocked native resolver: an interrupt does not end the wait
+                boolean answered = false;
+                while (!answered) {
+                    try {
+                        answered = resolverAnswers.await(10, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        // keep waiting
+                    }
+                }
+                finished.incrementAndGet();
+                throw new java.net.UnknownHostException(host);
+            }
+        };
+        for (int i = 0; i < ClientMetadataDocumentFetcher.MAX_DNS_LOOKUPS; i++) {
+            String clientId = "http://stuck-" + i + ".test/client.json";
+            assertThatThrownBy(() -> fetcher.fetch(clientId, "id")).hasMessageContaining("in time");
+        }
+
+        // Every fetch slot is free again, but the resolver is not: the next lookup is not started
+        assertThatThrownBy(() -> fetcher.fetch("http://next.test/client.json", "id")).isInstanceOfSatisfying(
+            ClientMetadataDocumentFetcher.InvalidClientMetadataException.class,
+            e -> {
+                assertThat(e.isTemporary()).isTrue();
+                assertThat(e).hasMessageContaining("being resolved");
+            }
+        );
+
+        // Once the stuck lookups end, the same client is looked up again: the busy resolver was not its failure
+        resolverAnswers.countDown();
+        long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (finished.get() < ClientMetadataDocumentFetcher.MAX_DNS_LOOKUPS && System.nanoTime() < until) {
+            Thread.sleep(10);
+        }
+        Thread.sleep(50);
+        assertThatThrownBy(() -> fetcher.fetch("http://next.test/client.json", "id")).hasMessageContaining("could not be resolved");
+    }
+
+    @Test
     void headerBytesAreCountedAsSent() throws Exception {
         ApplicationProperties.Mcp.ClientMetadata insecure = properties();
         insecure.setAllowInsecure(true);

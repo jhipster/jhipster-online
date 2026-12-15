@@ -225,10 +225,12 @@ To achieve this, first build a docker image of your app by running:
 docker build -t jhonline .
 ```
 
-Then run, with the MCP signing key described in [MCP signing key](#mcp-signing-key) (the `prod` profile does not start without it):
+Then run, with the stored MCP signing key described in [MCP signing key](#mcp-signing-key) (the `prod` profile does not
+start without it). Use the same key every time: access tokens signed with another key stop working when the container
+is recreated.
 
 ```
-export MCP_SIGNING_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072)"
+export MCP_SIGNING_KEY="$(cat ~/mcp-signing-key.pem)"
 docker compose -f src/main/docker/app.yml up -d
 ```
 

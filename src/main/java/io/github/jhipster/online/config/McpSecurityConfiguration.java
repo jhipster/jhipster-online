@@ -61,6 +61,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.ProviderManager;
@@ -115,6 +116,7 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -145,6 +147,12 @@ public class McpSecurityConfiguration {
     public static final String LOGIN_PAGE = "/login";
 
     public static final String CONSENT_PAGE = "/oauth2/consent";
+
+    /**
+     * Ends the session of the login and consent pages: the website calls it when the user signs out, so the next person
+     * on the same browser does not reach the consent page as that user. It keeps the user's assistant grants.
+     */
+    public static final String SIGN_OUT = "/login/sign-out";
 
     public static final String CONSENT_ACTION = "consent_action";
 
@@ -479,10 +487,19 @@ public class McpSecurityConfiguration {
         authenticationProvider.setPasswordEncoder(passwordEncoder);
         // The principal is stored with each authorization, as JSON: keep it a plain login.
         authenticationProvider.setForcePrincipalAsString(true);
-        http.securityMatcher(LOGIN_PAGE, CONSENT_PAGE)
+        http.securityMatcher(LOGIN_PAGE, CONSENT_PAGE, SIGN_OUT)
             .authenticationManager(new ProviderManager(authenticationProvider))
             .authorizeHttpRequests(authorize -> authorize.requestMatchers(LOGIN_PAGE).permitAll().anyRequest().authenticated())
             .formLogin(form -> form.loginPage(LOGIN_PAGE).permitAll())
+            // The token is in a cookie as well as in the forms, so the website can send it when it signs out
+            .csrf(csrf -> csrf.spa())
+            .logout(logout ->
+                logout
+                    .logoutUrl(SIGN_OUT)
+                    .invalidateHttpSession(true)
+                    .clearAuthentication(true)
+                    .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
+            )
             .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE)))
             .headers(headers ->
                 headers

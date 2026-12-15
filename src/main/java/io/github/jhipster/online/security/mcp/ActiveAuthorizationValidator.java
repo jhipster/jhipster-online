@@ -23,6 +23,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -52,6 +53,9 @@ public class ActiveAuthorizationValidator implements OAuth2TokenValidator<Jwt> {
     /** Counts evictions, so that a lookup running while one happens does not cache what it read before it. */
     private final AtomicLong evictions = new AtomicLong();
 
+    /** Held by an eviction, and by a lookup while it checks the counter and caches what it read. */
+    private final ReentrantLock publication = new ReentrantLock();
+
     public ActiveAuthorizationValidator(JdbcTemplate jdbcTemplate, Duration cacheTimeToLive) {
         this.jdbcTemplate = jdbcTemplate;
         this.cache = CacheBuilder.newBuilder().maximumSize(10_000).expireAfterWrite(cacheTimeToLive).build();
@@ -68,12 +72,17 @@ public class ActiveAuthorizationValidator implements OAuth2TokenValidator<Jwt> {
         if (cached != null) {
             active = cached;
         } else {
-            // A revocation between the read and the put must win: the put is undone when one happened meanwhile
+            // A revocation between the read and the put must win: the value is cached only when no eviction happened
+            // since the read began, checked and put under the lock an eviction takes, so no request ever sees it
             long before = evictions.get();
             active = exists(authorizationId);
-            cache.put(authorizationId, active);
-            if (evictions.get() != before) {
-                cache.invalidate(authorizationId);
+            publication.lock();
+            try {
+                if (evictions.get() == before) {
+                    cache.put(authorizationId, active);
+                }
+            } finally {
+                publication.unlock();
             }
         }
         return active ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(REVOKED);
@@ -81,8 +90,13 @@ public class ActiveAuthorizationValidator implements OAuth2TokenValidator<Jwt> {
 
     /** Forgets what the cache knows about this authorization, after a revocation on this instance. */
     public void evict(String authorizationId) {
-        evictions.incrementAndGet();
-        cache.invalidate(authorizationId);
+        publication.lock();
+        try {
+            evictions.incrementAndGet();
+            cache.invalidate(authorizationId);
+        } finally {
+            publication.unlock();
+        }
     }
 
     private boolean exists(String authorizationId) {

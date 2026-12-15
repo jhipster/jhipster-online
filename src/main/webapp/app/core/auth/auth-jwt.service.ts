@@ -23,6 +23,7 @@ import { map } from 'rxjs/operators';
 import { LocalStorageService, SessionStorageService } from 'ngx-webstorage';
 
 import { Login } from 'app/core/login/login.model';
+import { CSRFService } from './csrf.service';
 
 type JwtToken = {
   id_token: string;
@@ -34,6 +35,7 @@ export class AuthServerProvider {
     private http: HttpClient,
     private $localStorage: LocalStorageService,
     private $sessionStorage: SessionStorageService,
+    private csrfService: CSRFService,
   ) {}
 
   getToken(): string {
@@ -50,7 +52,16 @@ export class AuthServerProvider {
     return new Observable(observer => {
       this.$localStorage.clear('authenticationToken');
       this.$sessionStorage.clear('authenticationToken');
-      observer.complete();
+      // The assistant sign-in page keeps a session of its own: end it too, so the next person on this browser does not
+      // approve an assistant as this user. Only a browser that used that page holds its CSRF cookie.
+      if (!this.csrfService.getCSRF()) {
+        observer.complete();
+        return undefined;
+      }
+      const signOut = this.http
+        .post<void>(SERVER_API_URL + 'login/sign-out', null)
+        .subscribe({ complete: () => observer.complete(), error: () => observer.complete() });
+      return () => signOut.unsubscribe();
     });
   }
 

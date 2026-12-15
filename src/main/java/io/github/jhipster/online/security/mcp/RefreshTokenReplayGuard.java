@@ -27,15 +27,16 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
-import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
@@ -63,6 +64,8 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
 
     static final String TABLE = "mcp_retired_refresh_token";
 
+    static final String ACCESS_TABLE = "mcp_retired_access_token";
+
     private final OAuth2AuthorizationService delegate;
 
     private final JdbcTemplate jdbcTemplate;
@@ -76,6 +79,12 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
      * Set by {@link #findByToken}, read by the {@link #save} of the same request.
      */
     private final ThreadLocal<String[]> presentedRefreshToken = new ThreadLocal<>();
+
+    /**
+     * The ID of the authorization a lookup of this request found in the store. Its save must not insert it again once
+     * a revocation deleted it: the consent page saves the authorization it read at the start of the request.
+     */
+    private final ThreadLocal<String> loadedAuthorizationId = new ThreadLocal<>();
 
     /**
      * @param onRevoked told the ID of each authorization this guard revokes, so caches can forget it at once
@@ -96,7 +105,9 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
     public void save(OAuth2Authorization authorization) {
         String[] presented = presentedRefreshToken.get();
         presentedRefreshToken.remove();
-        Boolean saved = transactions.execute(status -> saveInTransaction(authorization, presented));
+        boolean loaded = authorization.getId().equals(loadedAuthorizationId.get());
+        loadedAuthorizationId.remove();
+        Boolean saved = transactions.execute(status -> saveInTransaction(authorization, presented, loaded));
         if (!Boolean.TRUE.equals(saved)) {
             throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
         }
@@ -109,21 +120,37 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
      *     <li>a rotation whose refresh token was revoked, or whose grant was deleted, in the meantime is refused, and
      *     the revocation stays;</li>
      *     <li>a code exchange whose code another exchange used first, or whose grant was revoked, is refused: a code
-     *     gives tokens once.</li>
+     *     gives tokens once;</li>
+     *     <li>any other save of an authorization this request read from the store, and that a revocation deleted
+     *     since, does not insert it again: a consent approval is refused, and the consent it saved just before goes
+     *     too; a revocation has nothing left to do.</li>
      * </ul>
      * A revoked access token ends its whole grant: a refresh must not bring back a token the client revoked.
      *
      * @return false when the save is refused
      */
-    private boolean saveInTransaction(OAuth2Authorization authorization, String[] presented) {
+    private boolean saveInTransaction(OAuth2Authorization authorization, String[] presented, boolean loaded) {
         String id = authorization.getId();
         boolean stored = !jdbcTemplate
             .queryForList("select id from oauth2_authorization where id = ? for update", String.class, id)
             .isEmpty();
         OAuth2Authorization existing = stored ? delegate.findById(id) : null;
         String presentedToken = presented != null && presented[0].equals(id) ? presented[1] : null;
-        if (presentedToken != null && !presentedToken.equals(refreshTokenValue(authorization))) {
-            // A rotation
+        boolean rotation = presentedToken != null && !presentedToken.equals(refreshTokenValue(authorization));
+        if (loaded && existing == null && !rotation && !exchangesCode(authorization, null)) {
+            if (isAccessTokenInvalidated(authorization) || isRefreshTokenInvalidated(authorization)) {
+                // A revocation that another one, or the account page, got to first
+                return true;
+            }
+            log.warn(
+                "An authorization of client {} for {} was revoked while it was being saved: refused",
+                authorization.getRegisteredClientId(),
+                authorization.getPrincipalName()
+            );
+            deleteConsent(authorization);
+            return false;
+        }
+        if (rotation) {
             if (existing == null) {
                 return false;
             }
@@ -155,22 +182,34 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         }
         String previous = refreshTokenValue(existing);
         if (previous != null && !previous.equals(refreshTokenValue(authorization))) {
-            OAuth2RefreshToken token = existing.getRefreshToken().getToken();
-            Instant expiresAt = token.getExpiresAt() != null ? token.getExpiresAt() : Instant.now().plus(90, ChronoUnit.DAYS);
-            try {
-                jdbcTemplate.update(
-                    "insert into " + TABLE + " (token_hash, authorization_id, expires_at) values (?, ?, ?)",
-                    hash(previous),
-                    id,
-                    Timestamp.from(expiresAt)
-                );
-            } catch (DuplicateKeyException e) {
-                // Two refreshes with the same token at once: the first one already retired it.
-            }
+            // Remembered, so that its use after the rotation is seen as a replay
+            retire(TABLE, previous, existing.getRefreshToken().getToken().getExpiresAt(), id);
         }
-        jdbcTemplate.update("delete from " + TABLE + " where expires_at < ?", Timestamp.from(Instant.now()));
+        String previousAccess = accessTokenValue(existing);
+        if (previousAccess != null && !previousAccess.equals(accessTokenValue(authorization))) {
+            // A replaced access token still passes validation until it expires: a revocation of it must find its grant
+            retire(ACCESS_TABLE, previousAccess, existing.getAccessToken().getToken().getExpiresAt(), id);
+        }
+        Timestamp now = Timestamp.from(Instant.now());
+        jdbcTemplate.update("delete from " + TABLE + " where expires_at < ?", now);
+        jdbcTemplate.update("delete from " + ACCESS_TABLE + " where expires_at < ?", now);
         delegate.save(authorization);
         return true;
+    }
+
+    /** Remembers a replaced token by its hash until it would have expired. */
+    private void retire(String table, String token, Instant tokenExpiresAt, String authorizationId) {
+        Instant expiresAt = tokenExpiresAt != null ? tokenExpiresAt : Instant.now().plus(90, ChronoUnit.DAYS);
+        try {
+            jdbcTemplate.update(
+                "insert into " + table + " (token_hash, authorization_id, expires_at) values (?, ?, ?)",
+                hash(token),
+                authorizationId,
+                Timestamp.from(expiresAt)
+            );
+        } catch (DuplicateKeyException e) {
+            // Two refreshes with the same token at once: the first one already retired it
+        }
     }
 
     /**
@@ -179,7 +218,8 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
      */
     private static boolean exchangesCode(OAuth2Authorization authorization, OAuth2Authorization existing) {
         OAuth2Authorization.Token<OAuth2AuthorizationCode> code = authorization.getToken(OAuth2AuthorizationCode.class);
-        if (code == null || !code.isInvalidated() || authorization.getAccessToken() == null) {
+        // A revocation marks the access token invalidated; a code exchange issues a valid one
+        if (code == null || !code.isInvalidated() || authorization.getAccessToken() == null || isAccessTokenInvalidated(authorization)) {
             return false;
         }
         String issued = authorization.getAccessToken().getToken().getTokenValue();
@@ -195,6 +235,7 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
 
     private void removeInTransaction(OAuth2Authorization authorization) {
         jdbcTemplate.update("delete from " + TABLE + " where authorization_id = ?", authorization.getId());
+        jdbcTemplate.update("delete from " + ACCESS_TABLE + " where authorization_id = ?", authorization.getId());
         delegate.remove(authorization);
     }
 
@@ -205,23 +246,36 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
 
     /**
      * A miss on a refresh token, in a refresh request, that matches a rotated refresh token revokes its authorization.
+     * A miss on an access token, or a token of unknown type, that a refresh replaced finds its authorization, holding
+     * that token: a revocation of it then ends the grant, and an introspection sees the token the resource server still
+     * accepts.
      */
     @Override
     public OAuth2Authorization findByToken(String token, OAuth2TokenType tokenType) {
         presentedRefreshToken.remove();
+        loadedAuthorizationId.remove();
         OAuth2Authorization found = transactions.execute(status -> findByTokenInTransaction(token, tokenType));
-        if (found != null && token != null && OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
-            presentedRefreshToken.set(new String[] { found.getId(), token });
+        if (found != null) {
+            loadedAuthorizationId.set(found.getId());
+            if (token != null && OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
+                presentedRefreshToken.set(new String[] { found.getId(), token });
+            }
         }
         return found;
     }
 
     private OAuth2Authorization findByTokenInTransaction(String token, OAuth2TokenType tokenType) {
         OAuth2Authorization found = delegate.findByToken(token, tokenType);
+        if (found != null || token == null) {
+            return found;
+        }
+        if (tokenType == null || OAuth2TokenType.ACCESS_TOKEN.equals(tokenType)) {
+            return findByReplacedAccessToken(token);
+        }
         // Only a refresh request: a revocation or introspection of a token of unknown type comes from any client, and
         // must not revoke another client's grant
-        if (found != null || token == null || !OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
-            return found;
+        if (!OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
+            return null;
         }
         List<String> replayed = jdbcTemplate.queryForList(
             "select authorization_id from " + TABLE + " where token_hash = ? and expires_at >= ?",
@@ -239,6 +293,39 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
     }
 
     /**
+     * The authorization of an access token that a refresh replaced, with that token in place of the current one. The
+     * endpoint that asked checks that it belongs to the calling client, and a revocation saves it with the token marked
+     * invalidated, which ends the grant (see {@link #saveInTransaction}).
+     */
+    private OAuth2Authorization findByReplacedAccessToken(String token) {
+        List<Map.Entry<String, Instant>> rows = jdbcTemplate.query(
+            "select authorization_id, expires_at from " + ACCESS_TABLE + " where token_hash = ? and expires_at >= ?",
+            (resultSet, row) -> Map.entry(resultSet.getString("authorization_id"), resultSet.getTimestamp("expires_at").toInstant()),
+            hash(token),
+            Timestamp.from(Instant.now())
+        );
+        if (rows.isEmpty()) {
+            return null;
+        }
+        OAuth2Authorization authorization = delegate.findById(rows.get(0).getKey());
+        if (authorization == null || authorization.getAccessToken() == null) {
+            return null;
+        }
+        OAuth2AccessToken current = authorization.getAccessToken().getToken();
+        Instant expiresAt = rows.get(0).getValue();
+        OAuth2AccessToken replaced = new OAuth2AccessToken(current.getTokenType(), token, null, expiresAt, current.getScopes());
+        return OAuth2Authorization.from(authorization).token(replaced).build();
+    }
+
+    private void deleteConsent(OAuth2Authorization authorization) {
+        jdbcTemplate.update(
+            "delete from oauth2_authorization_consent where registered_client_id = ? and principal_name = ?",
+            authorization.getRegisteredClientId(),
+            authorization.getPrincipalName()
+        );
+    }
+
+    /**
      * Revokes the authorization, and its consent: the token leaked, so the client must ask the user's consent again,
      * as after a revocation on the account page.
      */
@@ -250,11 +337,7 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
             reason
         );
         removeInTransaction(authorization);
-        jdbcTemplate.update(
-            "delete from oauth2_authorization_consent where registered_client_id = ? and principal_name = ?",
-            authorization.getRegisteredClientId(),
-            authorization.getPrincipalName()
-        );
+        deleteConsent(authorization);
         String authorizationId = authorization.getId();
         afterCommit(() -> onRevoked.accept(authorizationId));
     }
@@ -277,6 +360,17 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
 
     private static boolean isAccessTokenInvalidated(OAuth2Authorization authorization) {
         return authorization.getAccessToken() != null && authorization.getAccessToken().isInvalidated();
+    }
+
+    private static boolean isRefreshTokenInvalidated(OAuth2Authorization authorization) {
+        return authorization.getRefreshToken() != null && authorization.getRefreshToken().isInvalidated();
+    }
+
+    private static String accessTokenValue(OAuth2Authorization authorization) {
+        if (authorization == null || authorization.getAccessToken() == null) {
+            return null;
+        }
+        return authorization.getAccessToken().getToken().getTokenValue();
     }
 
     private static String refreshTokenValue(OAuth2Authorization authorization) {
