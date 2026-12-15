@@ -38,6 +38,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -147,7 +148,8 @@ public class JdlMetadataService {
      * saved with the visibility that allowed the read, even when the owner changes both meanwhile. Empty when the user
      * cannot read it; the content is null when the model has none.
      */
-    @Transactional(readOnly = true)
+    // Repeatable read, whatever the connection's default: both reads use one InnoDB snapshot
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<ReadableModel> findReadableWithContent(String id, String userLogin) {
         return findReadable(id, userLogin).map(jdlMetadata -> new ReadableModel(jdlMetadata, findContent(id).orElse(null)));
     }
