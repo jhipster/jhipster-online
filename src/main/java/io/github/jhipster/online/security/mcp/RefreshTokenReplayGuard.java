@@ -117,15 +117,20 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
      *     since, does not insert it again: a consent approval is refused, and the consent it saved just before goes
      *     too; a revocation has nothing left to do;</li>
      *     <li>a new authorization that already holds a code was granted without the consent page, from the consent
-     *     the request read: it is inserted, then the consent is locked and must still cover its scopes, or the insert
-     *     is rolled back. A revocation deletes the authorizations before the consent, so it either deletes this one
-     *     too (the insert came first and the revocation waited for it) or committed first and the consent is gone.</li>
+     *     the request read: it first takes the user's grant lock (see {@link McpGrantLock}), which a revocation of the
+     *     user's grants takes too, and the consent must still cover its scopes, or the save is refused. Whatever the
+     *     isolation level, a revocation either commits first, and the consent is gone, or waits and deletes this grant
+     *     too.</li>
      * </ul>
      * A revoked access token ends its whole grant: a refresh must not bring back a token the client revoked.
      *
      * @return false when the save is refused
      */
     private boolean saveInTransaction(OAuth2Authorization authorization, String[] presented, boolean loaded) {
+        boolean fromStoredConsent = !loaded && grantedFromStoredConsent(authorization);
+        if (fromStoredConsent && !McpGrantLock.lock(jdbcTemplate, authorization.getPrincipalName())) {
+            throw consentRevoked(authorization);
+        }
         String id = authorization.getId();
         boolean stored = !jdbcTemplate
             .queryForList("select id from oauth2_authorization where id = ? for update", String.class, id)
@@ -188,18 +193,22 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         jdbcTemplate.update("delete from " + TABLE + " where expires_at < ?", now);
         jdbcTemplate.update("delete from " + ACCESS_TABLE + " where expires_at < ?", now);
         delegate.save(authorization);
-        if (existing == null && !loaded && grantedFromStoredConsent(authorization) && !consentCovers(authorization)) {
-            log.warn(
-                "The consent of client {} for {} was revoked while an authorization was being granted from it: refused",
-                authorization.getRegisteredClientId(),
-                authorization.getPrincipalName()
-            );
+        if (fromStoredConsent && existing == null && !consentCovers(authorization)) {
             // Rolls the insert back
-            throw new OAuth2AuthenticationException(
-                new OAuth2Error(OAuth2ErrorCodes.ACCESS_DENIED, "The consent was revoked while the authorization was being granted", null)
-            );
+            throw consentRevoked(authorization);
         }
         return true;
+    }
+
+    private static OAuth2AuthenticationException consentRevoked(OAuth2Authorization authorization) {
+        log.warn(
+            "The consent of client {} for {} was revoked while an authorization was being granted from it: refused",
+            authorization.getRegisteredClientId(),
+            authorization.getPrincipalName()
+        );
+        return new OAuth2AuthenticationException(
+            new OAuth2Error(OAuth2ErrorCodes.ACCESS_DENIED, "The consent was revoked while the authorization was being granted", null)
+        );
     }
 
     /** A new authorization with an unused code and no token: the authorization request reused a stored consent. */

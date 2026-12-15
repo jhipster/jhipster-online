@@ -745,59 +745,81 @@ class McpAuthorizationIT {
     }
 
     @Test
-    void anAuthorizationRequestCannotInsertAGrantBetweenTheTwoDeletesOfARevocation() throws Exception {
+    void anAuthorizationRequestReusingTheConsentWaitsForTheGrantLockOfTheUser() throws Exception {
         String clientId = register("jdl:read").get("client_id").asString();
         var granted = authorizationService.findByToken(authorizationCode(clientId, "jdl:read", Pkce.create(), login()), CODE);
         var reused = grantedFromStoredConsent(granted, "code-reused");
-        // The revocation runs its two deletes, in its own order and isolation, and stops between them
-        org.springframework.transaction.annotation.Isolation isolation = McpAuthorizationService.class
-            .getMethod("revokeAll", String.class)
-            .getAnnotation(org.springframework.transaction.annotation.Transactional.class)
-            .isolation();
-        assertThat(isolation).isEqualTo(org.springframework.transaction.annotation.Isolation.REPEATABLE_READ);
-        var revocation = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
-        revocation.setIsolationLevel(isolation.value());
-        java.util.concurrent.CountDownLatch authorizationsDeleted = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.CountDownLatch resume = new java.util.concurrent.CountDownLatch(1);
+
+        // A transaction at read committed holds the lock a revocation takes first: the request waits for it to end,
+        // before it inserts anything
+        Future<Boolean> save = whileHolding(
+            status -> assertThat(McpGrantLock.lock(jdbcTemplate, "user")).isTrue(),
+            () -> authorizationService.save(reused)
+        );
+
+        assertThat(save.get(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(authorizationService.findById(reused.getId())).isNotNull();
+    }
+
+    @Test
+    void aRevocationInsideAReadCommittedTransactionStillCatchesAGrantReusingTheConsent() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        var granted = authorizationService.findByToken(authorizationCode(clientId, "jdl:read", Pkce.create(), login()), CODE);
+        var reused = grantedFromStoredConsent(granted, "code-reused");
+
+        // As when the account service revokes the grants in its own transaction, at read committed
+        Future<Boolean> save = whileHolding(status -> mcpAuthorizationService.revokeAll("user"), () -> authorizationService.save(reused));
+
+        assertThat(save.get(30, TimeUnit.SECONDS)).isFalse();
+        assertThat(
+            jdbcTemplate.queryForObject("select count(*) from oauth2_authorization where principal_name = ?", Integer.class, "user")
+        ).isZero();
+    }
+
+    /**
+     * Runs the work in a transaction at read committed on a thread of its own, starts the save on another thread
+     * while that transaction is open, checks that the save waits for it, then commits it.
+     *
+     * @return whether the save succeeded
+     */
+    private Future<Boolean> whileHolding(java.util.function.Consumer<org.springframework.transaction.TransactionStatus> work, Runnable save)
+        throws Exception {
+        var holder = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        holder.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            Future<?> revoke = executor.submit(() ->
-                revocation.executeWithoutResult(status -> {
-                    jdbcTemplate.update("delete from oauth2_authorization where principal_name = ?", "user");
-                    authorizationsDeleted.countDown();
+            Future<?> holding = executor.submit(() ->
+                holder.executeWithoutResult(status -> {
+                    work.accept(status);
+                    held.countDown();
                     try {
-                        resume.await(30, TimeUnit.SECONDS);
+                        release.await(30, TimeUnit.SECONDS);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
-                    jdbcTemplate.update("delete from oauth2_authorization_consent where principal_name = ?", "user");
                 })
             );
-            assertThat(authorizationsDeleted.await(30, TimeUnit.SECONDS)).isTrue();
-
-            // The consent is still there: the request may only insert its authorization once the revocation is over
-            Future<Boolean> save = executor.submit(() -> {
+            assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<Boolean> saving = executor.submit(() -> {
                 try {
-                    authorizationService.save(reused);
+                    save.run();
                     return true;
                 } catch (org.springframework.security.oauth2.core.OAuth2AuthenticationException refused) {
                     return false;
                 }
             });
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> save.get(2, TimeUnit.SECONDS)).isInstanceOf(
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> saving.get(2, TimeUnit.SECONDS)).isInstanceOf(
                 java.util.concurrent.TimeoutException.class
             );
-            resume.countDown();
-            revoke.get(30, TimeUnit.SECONDS);
-
-            // It then finds the consent gone and is refused
-            assertThat(save.get(30, TimeUnit.SECONDS)).isFalse();
-            assertThat(
-                jdbcTemplate.queryForObject("select count(*) from oauth2_authorization where principal_name = ?", Integer.class, "user")
-            ).isZero();
+            release.countDown();
+            holding.get(30, TimeUnit.SECONDS);
+            saving.get(30, TimeUnit.SECONDS);
+            return saving;
         } finally {
-            resume.countDown();
-            executor.shutdownNow();
+            release.countDown();
+            executor.shutdown();
         }
     }
 

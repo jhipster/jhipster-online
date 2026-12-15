@@ -19,6 +19,7 @@
 
 package io.github.jhipster.online.service;
 
+import io.github.jhipster.online.security.mcp.McpGrantLock;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -31,7 +32,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -157,10 +157,10 @@ public class McpAuthorizationService {
      *
      * @return whether there was anything to revoke.
      */
-    // Repeatable read whatever the connection default: the delete of the authorizations must lock the gaps it scanned,
-    // so that an authorization request reusing the consent cannot insert a new one before the consent is deleted
-    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    @Transactional
     public boolean revoke(String login, String registeredClientId) {
+        // As in revokeAll
+        McpGrantLock.lock(jdbcTemplate, login);
         List<String> authorizationIds = jdbcTemplate.queryForList(
             "select id from oauth2_authorization where principal_name = ? and registered_client_id = ?",
             String.class,
@@ -171,7 +171,6 @@ public class McpAuthorizationService {
             jdbcTemplate.update("delete from mcp_retired_refresh_token where authorization_id = ?", id);
             jdbcTemplate.update("delete from mcp_retired_access_token where authorization_id = ?", id);
         });
-        // Authorizations before the consent, as in revokeAll
         int authorizations = jdbcTemplate.update(
             "delete from oauth2_authorization where principal_name = ? and registered_client_id = ?",
             login,
@@ -186,19 +185,17 @@ public class McpAuthorizationService {
     }
 
     /** Revokes every client of this user: when the account is deleted, its password changes or is reset, or its login changes. */
-    // Repeatable read whatever the connection default: the delete of the authorizations must lock the gaps it scanned,
-    // so that an authorization request reusing the consent cannot insert a new one before the consent is deleted
-    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    @Transactional
     public void revokeAll(String login) {
+        // An authorization request that reuses a consent of this user waits until this revocation commits, then finds
+        // the consent gone (see RefreshTokenReplayGuard): the delete below cannot miss a grant inserted meanwhile
+        McpGrantLock.lock(jdbcTemplate, login);
         for (String table : List.of("mcp_retired_refresh_token", "mcp_retired_access_token")) {
             jdbcTemplate.update(
                 "delete from " + table + " where authorization_id in (select id from oauth2_authorization where principal_name = ?)",
                 login
             );
         }
-        // Authorizations first, then consents: an authorization request that reused a consent inserts its
-        // authorization and then locks that consent (see RefreshTokenReplayGuard), so either this delete waits for the
-        // insert and removes it, or the request finds the consent gone and is refused.
         jdbcTemplate.update("delete from oauth2_authorization where principal_name = ?", login);
         jdbcTemplate.update("delete from oauth2_authorization_consent where principal_name = ?", login);
     }
