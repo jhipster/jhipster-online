@@ -17,9 +17,9 @@
  * limitations under the License.
  */
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject, Observable, of } from 'rxjs';
-import { catchError, map, retry, switchMap } from 'rxjs/operators';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { BehaviorSubject, Observable, defer, of } from 'rxjs';
+import { catchError, map, retry } from 'rxjs/operators';
 import { LocalStorageService, SessionStorageService } from 'ngx-webstorage';
 
 import { Login } from 'app/core/login/login.model';
@@ -60,7 +60,7 @@ export class AuthServerProvider {
       this.$localStorage.clear('authenticationToken');
       this.$sessionStorage.clear('authenticationToken');
       // The assistant sign-in page keeps a session of its own: end it too, so the next person on this browser does not
-      // approve an assistant as this user. Only a browser that used that page holds its CSRF cookie.
+      // approve an assistant as this user.
       const signOut = this.endSignInPageSession().subscribe(() => observer.complete());
       return () => signOut.unsubscribe();
     });
@@ -77,16 +77,12 @@ export class AuthServerProvider {
   }
 
   /**
-   * Ends the session of the assistant sign-in page, retried once; a lasting failure is remembered and shown. Without a CSRF
-   * cookie there is nothing to end, unless an earlier sign-out failed: the cookie may be gone while the session is not, so
-   * the page is loaded again to get a token first.
+   * Ends the session of the assistant sign-in page, retried once; a lasting failure is remembered and shown. It is sent
+   * even without a CSRF cookie, since the cookie can be gone while the session is not: the server then refuses the request
+   * and sets a new cookie, which the retry sends.
    */
   private endSignInPageSession(): Observable<void> {
-    if (!this.csrfService.getCSRF() && !this.signOutFailed.value) {
-      return of(undefined);
-    }
-    return this.csrfToken().pipe(
-      switchMap(() => this.http.post<void>(SERVER_API_URL + 'login/sign-out', null)),
+    return defer(() => this.http.post<void>(SERVER_API_URL + 'login/sign-out', null, { headers: this.csrfHeaders() })).pipe(
       retry(1),
       map(() => this.setSignOutFailed(false)),
       catchError(() => {
@@ -96,18 +92,10 @@ export class AuthServerProvider {
     );
   }
 
-  /** Makes sure the CSRF cookie the sign-out needs is there: the sign-in page sets it. */
-  private csrfToken(): Observable<void> {
-    if (this.csrfService.getCSRF()) {
-      return of(undefined);
-    }
-    return this.http.get(SERVER_API_URL + 'login', { responseType: 'text' }).pipe(
-      map(() => {
-        if (!this.csrfService.getCSRF()) {
-          throw new Error('The sign-in page did not set a CSRF cookie');
-        }
-      }),
-    );
+  /** The CSRF token of the sign-in page, read from its cookie at each attempt. */
+  private csrfHeaders(): HttpHeaders {
+    const token = this.csrfService.getCSRF();
+    return token ? new HttpHeaders({ 'X-XSRF-TOKEN': token }) : new HttpHeaders();
   }
 
   private setSignOutFailed(failed: boolean): void {

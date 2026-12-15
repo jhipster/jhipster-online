@@ -52,14 +52,24 @@ describe('Service Tests', () => {
       httpMock.verify();
     });
 
-    it('should only forget the token when the assistant sign-in page was never used', () => {
+    it('should end the session of the sign-in page even when its CSRF cookie is missing', () => {
       let completed = false;
+      let failed: boolean | undefined;
+      service.signInPageSignOutFailed().subscribe(value => (failed = value));
       service.logout().subscribe({ complete: () => (completed = true) });
 
-      httpMock.expectNone(SERVER_API_URL + 'login/sign-out');
+      // Refused without a token, and the refusal sets a new cookie that the retry sends
+      const refused = httpMock.expectOne({ method: 'POST', url: SERVER_API_URL + 'login/sign-out' });
+      expect(refused.request.headers.has('X-XSRF-TOKEN')).toBe(false);
+      csrf = 'new-token';
+      refused.flush(null, { status: 403, statusText: 'Forbidden' });
+      const retried = httpMock.expectOne({ method: 'POST', url: SERVER_API_URL + 'login/sign-out' });
+      expect(retried.request.headers.get('X-XSRF-TOKEN')).toBe('new-token');
+      retried.flush(null, { status: 204, statusText: 'No Content' });
+      expect(completed).toBe(true);
+      expect(failed).toBe(false);
       expect(localStorage.clear).toHaveBeenCalledWith('authenticationToken');
       expect(sessionStorage.clear).toHaveBeenCalledWith('authenticationToken');
-      expect(completed).toBe(true);
     });
 
     it('should end the session of the assistant sign-in page', () => {
@@ -97,41 +107,25 @@ describe('Service Tests', () => {
       expect(sessionStorage.clear).toHaveBeenCalledWith('mcpSignOutFailed');
     });
 
-    describe('when the CSRF cookie is gone after a failed sign-out', () => {
+    it('should send the new CSRF cookie when trying again after a failed sign-out whose cookie is gone', () => {
+      csrf = 'token';
       let failed: boolean | undefined;
+      service.signInPageSignOutFailed().subscribe(value => (failed = value));
+      service.logout().subscribe();
+      httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
+      httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
+      expect(failed).toBe(true);
+      csrf = '';
 
-      beforeEach(() => {
-        csrf = 'token';
-        service.signInPageSignOutFailed().subscribe(value => (failed = value));
-        service.logout().subscribe();
-        httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
-        httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
-        expect(failed).toBe(true);
-        csrf = '';
-      });
-
-      it('should end the session once the sign-in page set the cookie', () => {
-        service.retrySignInPageSignOut();
-
-        const page = httpMock.expectOne({ method: 'GET', url: SERVER_API_URL + 'login' });
-        csrf = 'new-token';
-        page.flush('page');
-        httpMock
-          .expectOne({ method: 'POST', url: SERVER_API_URL + 'login/sign-out' })
-          .flush(null, { status: 204, statusText: 'No Content' });
-        expect(failed).toBe(false);
-      });
-
-      it('should keep the warning when no token can be had', () => {
-        service.retrySignInPageSignOut();
-
-        // Tried twice, and the page never sets the cookie
-        httpMock.expectOne({ method: 'GET', url: SERVER_API_URL + 'login' }).flush('page');
-        httpMock.expectOne({ method: 'GET', url: SERVER_API_URL + 'login' }).flush('page');
-        httpMock.expectNone(SERVER_API_URL + 'login/sign-out');
-        expect(failed).toBe(true);
-        expect(sessionStorage.clear).not.toHaveBeenCalledWith('mcpSignOutFailed');
-      });
+      service.retrySignInPageSignOut();
+      const refused = httpMock.expectOne(SERVER_API_URL + 'login/sign-out');
+      csrf = 'new-token';
+      refused.flush(null, { status: 403, statusText: 'Forbidden' });
+      expect(failed).toBe(true);
+      const retried = httpMock.expectOne(SERVER_API_URL + 'login/sign-out');
+      expect(retried.request.headers.get('X-XSRF-TOKEN')).toBe('new-token');
+      retried.flush(null, { status: 204, statusText: 'No Content' });
+      expect(failed).toBe(false);
     });
   });
 });

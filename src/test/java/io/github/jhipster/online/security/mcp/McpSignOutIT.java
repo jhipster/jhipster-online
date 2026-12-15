@@ -51,7 +51,7 @@ class McpSignOutIT {
     private int port;
 
     @Test
-    void aWebsiteWhoseCsrfCookieIsGoneGetsANewOneFromTheSignInPageAndSignsOut() throws Exception {
+    void aWebsiteWhoseCsrfCookieIsGoneGetsANewOneFromTheRefusedSignOutAndSignsOut() throws Exception {
         assertThat(send(get("/login")).statusCode()).isEqualTo(200);
         String token = csrfCookie().orElseThrow();
         HttpResponse<Void> signIn = send(
@@ -73,12 +73,19 @@ class McpSignOutIT {
             .toList()
             .forEach(cookie -> cookies.getCookieStore().remove(null, cookie));
         assertThat(csrfCookie()).isEmpty();
-        assertThat(send(signOut(null)).statusCode()).isEqualTo(403);
 
-        assertThat(send(get("/login")).statusCode()).isEqualTo(200);
+        // Refused without the token, and the refusal sets a new cookie: the website's retry sends it
+        assertThat(send(signOut(null)).statusCode()).isEqualTo(403);
         assertThat(send(signOut(csrfCookie().orElseThrow())).statusCode()).isEqualTo(204);
         // The session is over: the consent page asks to sign in again
         assertThat(send(get("/oauth2/consent?client_id=x&scope=jdl:read&state=s")).statusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void aWebsiteThatNeverUsedTheSignInPageCanStillSignOutOfIt() throws Exception {
+        // The website cannot tell a browser that never used the page from one whose CSRF cookie is gone: it always signs out
+        assertThat(send(signOut(null)).statusCode()).isEqualTo(403);
+        assertThat(send(signOut(csrfCookie().orElseThrow())).statusCode()).isEqualTo(204);
     }
 
     private Optional<String> csrfCookie() {
