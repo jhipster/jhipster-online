@@ -96,5 +96,42 @@ describe('Service Tests', () => {
       expect(failed).toBe(false);
       expect(sessionStorage.clear).toHaveBeenCalledWith('mcpSignOutFailed');
     });
+
+    describe('when the CSRF cookie is gone after a failed sign-out', () => {
+      let failed: boolean | undefined;
+
+      beforeEach(() => {
+        csrf = 'token';
+        service.signInPageSignOutFailed().subscribe(value => (failed = value));
+        service.logout().subscribe();
+        httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
+        httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
+        expect(failed).toBe(true);
+        csrf = '';
+      });
+
+      it('should end the session once the sign-in page set the cookie', () => {
+        service.retrySignInPageSignOut();
+
+        const page = httpMock.expectOne({ method: 'GET', url: SERVER_API_URL + 'login' });
+        csrf = 'new-token';
+        page.flush('page');
+        httpMock
+          .expectOne({ method: 'POST', url: SERVER_API_URL + 'login/sign-out' })
+          .flush(null, { status: 204, statusText: 'No Content' });
+        expect(failed).toBe(false);
+      });
+
+      it('should keep the warning when no token can be had', () => {
+        service.retrySignInPageSignOut();
+
+        // Tried twice, and the page never sets the cookie
+        httpMock.expectOne({ method: 'GET', url: SERVER_API_URL + 'login' }).flush('page');
+        httpMock.expectOne({ method: 'GET', url: SERVER_API_URL + 'login' }).flush('page');
+        httpMock.expectNone(SERVER_API_URL + 'login/sign-out');
+        expect(failed).toBe(true);
+        expect(sessionStorage.clear).not.toHaveBeenCalledWith('mcpSignOutFailed');
+      });
+    });
   });
 });

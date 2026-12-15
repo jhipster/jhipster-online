@@ -168,6 +168,7 @@ public class McpAuthorizationService {
             jdbcTemplate.update("delete from mcp_retired_refresh_token where authorization_id = ?", id);
             jdbcTemplate.update("delete from mcp_retired_access_token where authorization_id = ?", id);
         });
+        // Authorizations before the consent, as in revokeAll
         int authorizations = jdbcTemplate.update(
             "delete from oauth2_authorization where principal_name = ? and registered_client_id = ?",
             login,
@@ -190,6 +191,9 @@ public class McpAuthorizationService {
                 login
             );
         }
+        // Authorizations first, then consents: an authorization request that reused a consent inserts its
+        // authorization and then locks that consent (see RefreshTokenReplayGuard), so either this delete waits for the
+        // insert and removes it, or the request finds the consent gone and is refused.
         jdbcTemplate.update("delete from oauth2_authorization where principal_name = ?", login);
         jdbcTemplate.update("delete from oauth2_authorization_consent where principal_name = ?", login);
     }

@@ -25,9 +25,12 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -62,6 +65,9 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
     static final String TABLE = "mcp_retired_refresh_token";
 
     static final String ACCESS_TABLE = "mcp_retired_access_token";
+
+    /** How a consent stores each approved scope among its authorities. */
+    private static final String SCOPE_AUTHORITY_PREFIX = "SCOPE_";
 
     private final OAuth2AuthorizationService delegate;
 
@@ -109,7 +115,11 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
      *     gives tokens once;</li>
      *     <li>any other save of an authorization this request read from the store, and that a revocation deleted
      *     since, does not insert it again: a consent approval is refused, and the consent it saved just before goes
-     *     too; a revocation has nothing left to do.</li>
+     *     too; a revocation has nothing left to do;</li>
+     *     <li>a new authorization that already holds a code was granted without the consent page, from the consent
+     *     the request read: it is inserted, then the consent is locked and must still cover its scopes, or the insert
+     *     is rolled back. A revocation deletes the authorizations before the consent, so it either deletes this one
+     *     too (the insert came first and the revocation waited for it) or committed first and the consent is gone.</li>
      * </ul>
      * A revoked access token ends its whole grant: a refresh must not bring back a token the client revoked.
      *
@@ -178,7 +188,43 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         jdbcTemplate.update("delete from " + TABLE + " where expires_at < ?", now);
         jdbcTemplate.update("delete from " + ACCESS_TABLE + " where expires_at < ?", now);
         delegate.save(authorization);
+        if (existing == null && !loaded && grantedFromStoredConsent(authorization) && !consentCovers(authorization)) {
+            log.warn(
+                "The consent of client {} for {} was revoked while an authorization was being granted from it: refused",
+                authorization.getRegisteredClientId(),
+                authorization.getPrincipalName()
+            );
+            // Rolls the insert back
+            throw new OAuth2AuthenticationException(
+                new OAuth2Error(OAuth2ErrorCodes.ACCESS_DENIED, "The consent was revoked while the authorization was being granted", null)
+            );
+        }
         return true;
+    }
+
+    /** A new authorization with an unused code and no token: the authorization request reused a stored consent. */
+    private static boolean grantedFromStoredConsent(OAuth2Authorization authorization) {
+        OAuth2Authorization.Token<OAuth2AuthorizationCode> code = authorization.getToken(OAuth2AuthorizationCode.class);
+        return code != null && !code.isInvalidated() && authorization.getAccessToken() == null;
+    }
+
+    /** Locks the consent of this client and user, and tells whether it covers the scopes of the authorization. */
+    private boolean consentCovers(OAuth2Authorization authorization) {
+        List<String> authorities = jdbcTemplate.queryForList(
+            "select authorities from oauth2_authorization_consent where registered_client_id = ? and principal_name = ? for update",
+            String.class,
+            authorization.getRegisteredClientId(),
+            authorization.getPrincipalName()
+        );
+        if (authorities.isEmpty() || authorities.get(0) == null) {
+            return false;
+        }
+        Set<String> consented = Arrays.stream(authorities.get(0).split(","))
+            .map(String::trim)
+            .filter(authority -> authority.startsWith(SCOPE_AUTHORITY_PREFIX))
+            .map(authority -> authority.substring(SCOPE_AUTHORITY_PREFIX.length()))
+            .collect(Collectors.toSet());
+        return consented.containsAll(authorization.getAuthorizedScopes());
     }
 
     /** Remembers a replaced token by its hash until it would have expired. */

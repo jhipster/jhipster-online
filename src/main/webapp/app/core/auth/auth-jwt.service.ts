@@ -19,7 +19,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, Observable, of } from 'rxjs';
-import { catchError, map, retry } from 'rxjs/operators';
+import { catchError, map, retry, switchMap } from 'rxjs/operators';
 import { LocalStorageService, SessionStorageService } from 'ngx-webstorage';
 
 import { Login } from 'app/core/login/login.model';
@@ -76,18 +76,36 @@ export class AuthServerProvider {
     return this.signOutFailed.asObservable();
   }
 
-  /** Ends the session of the assistant sign-in page, retried once; a lasting failure is remembered and shown. */
+  /**
+   * Ends the session of the assistant sign-in page, retried once; a lasting failure is remembered and shown. Without a CSRF
+   * cookie there is nothing to end, unless an earlier sign-out failed: the cookie may be gone while the session is not, so
+   * the page is loaded again to get a token first.
+   */
   private endSignInPageSession(): Observable<void> {
-    if (!this.csrfService.getCSRF()) {
-      this.setSignOutFailed(false);
+    if (!this.csrfService.getCSRF() && !this.signOutFailed.value) {
       return of(undefined);
     }
-    return this.http.post<void>(SERVER_API_URL + 'login/sign-out', null).pipe(
+    return this.csrfToken().pipe(
+      switchMap(() => this.http.post<void>(SERVER_API_URL + 'login/sign-out', null)),
       retry(1),
       map(() => this.setSignOutFailed(false)),
       catchError(() => {
         this.setSignOutFailed(true);
         return of(undefined);
+      }),
+    );
+  }
+
+  /** Makes sure the CSRF cookie the sign-out needs is there: the sign-in page sets it. */
+  private csrfToken(): Observable<void> {
+    if (this.csrfService.getCSRF()) {
+      return of(undefined);
+    }
+    return this.http.get(SERVER_API_URL + 'login', { responseType: 'text' }).pipe(
+      map(() => {
+        if (!this.csrfService.getCSRF()) {
+          throw new Error('The sign-in page did not set a CSRF cookie');
+        }
       }),
     );
   }

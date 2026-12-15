@@ -685,6 +685,89 @@ class McpAuthorizationIT {
     }
 
     @Test
+    void anAuthorizationRequestThatReadTheConsentBeforeARevocationGetsNoCode() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        var granted = authorizationService.findByToken(authorizationCode(clientId, "jdl:read", Pkce.create(), login()), CODE);
+        // A second authorization request finds the consent and skips the consent page, then the user revokes
+        // everything before it saves its authorization
+        var reused = grantedFromStoredConsent(granted, "code-reused");
+        mcpAuthorizationService.revokeAll("user");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authorizationService.save(reused)).isInstanceOf(
+            org.springframework.security.oauth2.core.OAuth2AuthenticationException.class
+        );
+        assertThat(authorizationService.findById(reused.getId())).isNull();
+    }
+
+    @Test
+    void anAuthorizationRequestThatReusesTheConsentDuringARevocationLeavesNoGrant() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int attempt = 0; attempt < 10; attempt++) {
+                var granted = authorizationService.findByToken(authorizationCode(clientId, "jdl:read", Pkce.create(), login()), CODE);
+                var reused = grantedFromStoredConsent(granted, "code-reused-" + attempt);
+                // The save of the authorization and the revocation start at the same moment, on threads of their own
+                CyclicBarrier bothReady = new CyclicBarrier(2);
+                Callable<Void> grant = () -> {
+                    bothReady.await(10, TimeUnit.SECONDS);
+                    try {
+                        authorizationService.save(reused);
+                    } catch (org.springframework.security.oauth2.core.OAuth2AuthenticationException refused) {
+                        // The revocation committed first
+                    }
+                    return null;
+                };
+                Callable<Void> revocation = () -> {
+                    bothReady.await(10, TimeUnit.SECONDS);
+                    mcpAuthorizationService.revokeAll("user");
+                    return null;
+                };
+                for (Future<Void> future : executor.invokeAll(List.of(grant, revocation), 30, TimeUnit.SECONDS)) {
+                    future.get();
+                }
+
+                // Whichever came first, the revocation leaves no authorization and no consent behind
+                assertThat(
+                    jdbcTemplate.queryForObject("select count(*) from oauth2_authorization where principal_name = ?", Integer.class, "user")
+                ).isZero();
+                assertThat(
+                    jdbcTemplate.queryForObject(
+                        "select count(*) from oauth2_authorization_consent where principal_name = ?",
+                        Integer.class,
+                        "user"
+                    )
+                ).isZero();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void anAuthorizationGrantedFromAStoredConsentIsSaved() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        var granted = authorizationService.findByToken(authorizationCode(clientId, "jdl:read", Pkce.create(), login()), CODE);
+        var reused = grantedFromStoredConsent(granted, "code-reused");
+
+        authorizationService.save(reused);
+
+        assertThat(authorizationService.findById(reused.getId())).isNotNull();
+    }
+
+    /** The authorization a second authorization request saves when the consent already covers its scopes. */
+    private static org.springframework.security.oauth2.server.authorization.OAuth2Authorization grantedFromStoredConsent(
+        org.springframework.security.oauth2.server.authorization.OAuth2Authorization granted,
+        String code
+    ) {
+        Instant now = Instant.now();
+        return org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(granted)
+            .id(java.util.UUID.randomUUID().toString())
+            .token(new org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode(code, now, now.plusSeconds(300)))
+            .build();
+    }
+
+    @Test
     void aRetiredRefreshTokenPresentedByAnotherClientRevokesNothing() throws Exception {
         String clientId = register("jdl:read").get("client_id").asString();
         String otherClientId = register("jdl:read").get("client_id").asString();
