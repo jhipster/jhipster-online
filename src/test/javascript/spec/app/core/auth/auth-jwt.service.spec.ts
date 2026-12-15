@@ -78,7 +78,10 @@ describe('Service Tests', () => {
       let completed = false;
       service.logout().subscribe({ complete: () => (completed = true) });
 
-      httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 403, statusText: 'Forbidden' });
+      httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
+      expect(completed).toBe(false);
+      // Retried once, then the failure is left to the HTTP error alert
+      httpMock.expectOne(SERVER_API_URL + 'login/sign-out').flush(null, { status: 500, statusText: 'Server Error' });
       expect(completed).toBe(true);
     });
   });

@@ -29,13 +29,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 class ActiveAuthorizationValidatorTest {
@@ -46,42 +42,31 @@ class ActiveAuthorizationValidatorTest {
         .build();
 
     @Test
-    void anActiveAuthorizationIsReadOnceThenCached() {
+    void aRevocationOnOneInstanceIsSeenAtOnceByAnother() {
+        // One database, two instances: the authorization row exists until the first instance revokes it
+        AtomicInteger rows = new AtomicInteger(1);
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(1);
-        ActiveAuthorizationValidator validator = new ActiveAuthorizationValidator(jdbcTemplate, Duration.ofMinutes(1));
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenAnswer(invocation -> rows.get());
+        ActiveAuthorizationValidator first = new ActiveAuthorizationValidator(jdbcTemplate, Duration.ofMinutes(1));
+        ActiveAuthorizationValidator second = new ActiveAuthorizationValidator(jdbcTemplate, Duration.ofMinutes(1));
+        assertThat(first.validate(TOKEN).hasErrors()).isFalse();
+        assertThat(second.validate(TOKEN).hasErrors()).isFalse();
 
-        assertThat(validator.validate(TOKEN).hasErrors()).isFalse();
-        assertThat(validator.validate(TOKEN).hasErrors()).isFalse();
+        rows.set(0);
 
-        verify(jdbcTemplate, times(1)).queryForObject(anyString(), eq(Integer.class), any(), any());
+        assertThat(first.validate(TOKEN).hasErrors()).isTrue();
+        assertThat(second.validate(TOKEN).hasErrors()).isTrue();
     }
 
     @Test
-    void aLookupThatReadBeforeARevocationCachesNothing() throws Exception {
+    void aRevokedAuthorizationIsReadOnceThenRefusedFromTheCache() {
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-        CountDownLatch reading = new CountDownLatch(1);
-        CountDownLatch revoked = new CountDownLatch(1);
-        AtomicInteger reads = new AtomicInteger();
-        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenAnswer(invocation -> {
-            if (reads.getAndIncrement() == 0) {
-                // The first lookup reads the row before the revocation commits, and is paused until it is evicted
-                reading.countDown();
-                assertThat(revoked.await(10, TimeUnit.SECONDS)).isTrue();
-                return 1;
-            }
-            return 0;
-        });
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(0);
         ActiveAuthorizationValidator validator = new ActiveAuthorizationValidator(jdbcTemplate, Duration.ofMinutes(1));
 
-        CompletableFuture<OAuth2TokenValidatorResult> inFlight = CompletableFuture.supplyAsync(() -> validator.validate(TOKEN));
-        assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
-        validator.evict("authorization-1");
-        revoked.countDown();
-        inFlight.get(10, TimeUnit.SECONDS);
-
-        // The stale read was not cached: the next request reads again and sees the revocation
         assertThat(validator.validate(TOKEN).hasErrors()).isTrue();
-        assertThat(reads.get()).isEqualTo(2);
+        assertThat(validator.validate(TOKEN).hasErrors()).isTrue();
+
+        verify(jdbcTemplate, times(1)).queryForObject(anyString(), eq(Integer.class), any(), any());
     }
 }

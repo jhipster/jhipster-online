@@ -29,6 +29,7 @@ import io.github.jhipster.online.domain.User;
 import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.security.mcp.ActiveAuthorizationValidator;
 import io.github.jhipster.online.security.mcp.ClientMetadataDocumentFetcher;
+import io.github.jhipster.online.security.mcp.ConsentGrantGuard;
 import io.github.jhipster.online.security.mcp.IssuerAuthorizationResponseHandlers;
 import io.github.jhipster.online.security.mcp.McpAccessDeniedHandler;
 import io.github.jhipster.online.security.mcp.McpClientPolicy;
@@ -278,17 +279,15 @@ public class McpSecurityConfiguration {
     }
 
     @Bean
-    public OAuth2AuthorizationService authorizationService(
+    public RefreshTokenReplayGuard authorizationService(
         JdbcTemplate jdbcTemplate,
         RegisteredClientRepository registeredClientRepository,
-        PlatformTransactionManager transactionManager,
-        ActiveAuthorizationValidator activeAuthorizationValidator
+        PlatformTransactionManager transactionManager
     ) {
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         return new RefreshTokenReplayGuard(
             TransactionalAuthorizationStores.of(new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository), transactions),
             jdbcTemplate,
-            activeAuthorizationValidator::evict,
             transactions
         );
     }
@@ -297,11 +296,18 @@ public class McpSecurityConfiguration {
     public OAuth2AuthorizationConsentService authorizationConsentService(
         JdbcTemplate jdbcTemplate,
         RegisteredClientRepository registeredClientRepository,
-        PlatformTransactionManager transactionManager
+        PlatformTransactionManager transactionManager,
+        RefreshTokenReplayGuard authorizationService
     ) {
-        return TransactionalAuthorizationStores.of(
-            new JdbcOAuth2AuthorizationConsentService(jdbcTemplate, registeredClientRepository),
-            new TransactionTemplate(transactionManager)
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+        return new ConsentGrantGuard(
+            TransactionalAuthorizationStores.of(
+                new JdbcOAuth2AuthorizationConsentService(jdbcTemplate, registeredClientRepository),
+                transactions
+            ),
+            authorizationService,
+            jdbcTemplate,
+            transactions
         );
     }
 

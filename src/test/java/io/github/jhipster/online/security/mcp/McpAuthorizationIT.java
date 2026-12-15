@@ -420,16 +420,35 @@ class McpAuthorizationIT {
     void anAuthorizationCodeGivesTokensOnceEvenToTwoExchangesAtOnce() throws Exception {
         String clientId = register("jdl:read").get("client_id").asString();
         String code = authorizationCode(clientId, "jdl:read", Pkce.create(), login());
-        // Both exchanges read the unused code before either saves
-        var first = authorizationService.findByToken(code, CODE);
-        var second = authorizationService.findByToken(code, CODE);
+        // Two exchanges on their own threads both read the unused code, then save at the same moment
+        CyclicBarrier bothRead = new CyclicBarrier(2);
+        Callable<String> exchange = () -> {
+            String accessToken = "access-" + Thread.currentThread().getName();
+            var read = authorizationService.findByToken(code, CODE);
+            bothRead.await(10, TimeUnit.SECONDS);
+            try {
+                authorizationService.save(exchanged(read, accessToken));
+                return accessToken;
+            } catch (org.springframework.security.oauth2.core.OAuth2AuthenticationException e) {
+                return null;
+            }
+        };
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        List<String> issued = new java.util.ArrayList<>();
+        try {
+            for (Future<String> future : executor.invokeAll(List.of(exchange, exchange), 30, TimeUnit.SECONDS)) {
+                issued.add(future.get());
+            }
+        } finally {
+            executor.shutdownNow();
+        }
 
-        authorizationService.save(exchanged(first, "access-first"));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-            authorizationService.save(exchanged(second, "access-second"))
-        ).isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
-
-        assertThat(authorizationService.findById(first.getId()).getAccessToken().getToken().getTokenValue()).isEqualTo("access-first");
+        // Only one save gets tokens, and the stored grant holds its token
+        List<String> winners = issued.stream().filter(java.util.Objects::nonNull).toList();
+        assertThat(winners).hasSize(1);
+        var stored = authorizationService.findByToken(winners.get(0), null);
+        assertThat(stored).isNotNull();
+        assertThat(stored.getAccessToken().getToken().getTokenValue()).isEqualTo(winners.get(0));
     }
 
     @Test
@@ -633,15 +652,18 @@ class McpAuthorizationIT {
         assertThat(read).isNotNull();
         mcpAuthorizationService.revokeAll("user");
 
-        // The approval saves the consent first, then the authorization with its new code
-        authorizationConsentService.save(
-            org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent.withId(
-                read.getRegisteredClientId(),
-                read.getPrincipalName()
+        // The approval saves the consent first, then the authorization with its new code: neither is stored, so no
+        // other authorization request can skip the consent page in between
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            authorizationConsentService.save(
+                org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent.withId(
+                    read.getRegisteredClientId(),
+                    read.getPrincipalName()
+                )
+                    .scope("jdl:read")
+                    .build()
             )
-                .scope("jdl:read")
-                .build()
-        );
+        ).isInstanceOf(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class);
         Instant now = Instant.now();
         var approved = org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(read)
             .token(

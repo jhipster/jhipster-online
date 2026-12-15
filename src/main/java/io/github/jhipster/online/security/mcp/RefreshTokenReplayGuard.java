@@ -28,7 +28,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -41,8 +40,6 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -70,8 +67,6 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
 
     private final JdbcTemplate jdbcTemplate;
 
-    private final Consumer<String> onRevoked;
-
     private final TransactionTemplate transactions;
 
     /**
@@ -86,18 +81,9 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
      */
     private final ThreadLocal<String> loadedAuthorizationId = new ThreadLocal<>();
 
-    /**
-     * @param onRevoked told the ID of each authorization this guard revokes, so caches can forget it at once
-     */
-    public RefreshTokenReplayGuard(
-        OAuth2AuthorizationService delegate,
-        JdbcTemplate jdbcTemplate,
-        Consumer<String> onRevoked,
-        TransactionTemplate transactions
-    ) {
+    public RefreshTokenReplayGuard(OAuth2AuthorizationService delegate, JdbcTemplate jdbcTemplate, TransactionTemplate transactions) {
         this.delegate = delegate;
         this.jdbcTemplate = jdbcTemplate;
-        this.onRevoked = onRevoked;
         this.transactions = transactions;
     }
 
@@ -174,10 +160,8 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
             }
         }
         if (existing != null && isAccessTokenInvalidated(authorization) && !isAccessTokenInvalidated(existing)) {
-            // Revoked at the revocation endpoint: the grant ends, and the access token stops working now, not when
-            // the cache expires
+            // Revoked at the revocation endpoint: the grant ends, and its access tokens stop working at once
             removeInTransaction(existing);
-            afterCommit(() -> onRevoked.accept(id));
             return true;
         }
         String previous = refreshTokenValue(existing);
@@ -226,6 +210,11 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         return (
             existing == null || existing.getAccessToken() == null || !issued.equals(existing.getAccessToken().getToken().getTokenValue())
         );
+    }
+
+    /** The ID of the authorization the last lookup of this request found in the store, or null. */
+    String loadedAuthorizationId() {
+        return loadedAuthorizationId.get();
     }
 
     @Override
@@ -338,24 +327,6 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         );
         removeInTransaction(authorization);
         deleteConsent(authorization);
-        String authorizationId = authorization.getId();
-        afterCommit(() -> onRevoked.accept(authorizationId));
-    }
-
-    /** Runs the action once the current transaction commits, or now without one. */
-    private static void afterCommit(Runnable action) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            action.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(
-            new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    action.run();
-                }
-            }
-        );
     }
 
     private static boolean isAccessTokenInvalidated(OAuth2Authorization authorization) {

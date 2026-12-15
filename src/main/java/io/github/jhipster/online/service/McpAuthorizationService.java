@@ -19,7 +19,6 @@
 
 package io.github.jhipster.online.service;
 
-import io.github.jhipster.online.security.mcp.ActiveAuthorizationValidator;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -33,8 +32,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * The MCP clients a user allowed, for the account page: list them, revoke them, and clean up expired rows.
@@ -49,11 +46,8 @@ public class McpAuthorizationService {
 
     private final JdbcTemplate jdbcTemplate;
 
-    private final ActiveAuthorizationValidator activeAuthorizationValidator;
-
-    public McpAuthorizationService(JdbcTemplate jdbcTemplate, ActiveAuthorizationValidator activeAuthorizationValidator) {
+    public McpAuthorizationService(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
-        this.activeAuthorizationValidator = activeAuthorizationValidator;
     }
 
     /** How Spring Authorization Server marks a revoked token in its stored metadata. */
@@ -184,8 +178,6 @@ public class McpAuthorizationService {
             login,
             registeredClientId
         );
-        // After the commit: a request in between would otherwise see the row still there and cache it as active again
-        afterCommit(() -> authorizationIds.forEach(activeAuthorizationValidator::evict));
         return authorizations + consents > 0;
     }
 
@@ -198,12 +190,6 @@ public class McpAuthorizationService {
                 login
             );
         }
-        List<String> authorizationIds = jdbcTemplate.queryForList(
-            "select id from oauth2_authorization where principal_name = ?",
-            String.class,
-            login
-        );
-        afterCommit(() -> authorizationIds.forEach(activeAuthorizationValidator::evict));
         jdbcTemplate.update("delete from oauth2_authorization where principal_name = ?", login);
         jdbcTemplate.update("delete from oauth2_authorization_consent where principal_name = ?", login);
     }
@@ -270,22 +256,6 @@ public class McpAuthorizationService {
                 clients
             );
         }
-    }
-
-    /** Runs the action once the current transaction commits, or now without one. */
-    private static void afterCommit(Runnable action) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            action.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(
-            new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    action.run();
-                }
-            }
-        );
     }
 
     /** One client a user allowed. */

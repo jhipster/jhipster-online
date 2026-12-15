@@ -19,7 +19,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { map, retry } from 'rxjs/operators';
 import { LocalStorageService, SessionStorageService } from 'ngx-webstorage';
 
 import { Login } from 'app/core/login/login.model';
@@ -58,8 +58,11 @@ export class AuthServerProvider {
         observer.complete();
         return undefined;
       }
+      // Retried once; a failure that stays is shown by the application's HTTP error alert, so the user knows the
+      // assistant sign-in session may still be open on this browser
       const signOut = this.http
         .post<void>(SERVER_API_URL + 'login/sign-out', null)
+        .pipe(retry(1))
         .subscribe({ complete: () => observer.complete(), error: () => observer.complete() });
       return () => signOut.unsubscribe();
     });
