@@ -405,12 +405,14 @@ public class McpReadTools implements McpToolProvider {
             true,
             (caller, arguments) -> {
                 String id = new McpArguments(arguments).requiredString("modelId");
-                JdlMetadata jdlMetadata = jdlMetadataService
-                    .findReadable(id, caller.login())
+                JdlMetadataService.ReadableModel readable = jdlMetadataService
+                    .findReadableWithContent(id, caller.login())
                     .orElseThrow(() -> new IllegalArgumentException("No JDL model " + id + " that you can read."));
-                String content = jdlMetadataService
-                    .findContent(id)
-                    .orElseThrow(() -> new IllegalArgumentException("JDL model " + id + " has no saved content."));
+                JdlMetadata jdlMetadata = readable.metadata();
+                String content = readable.content();
+                if (content == null) {
+                    throw new IllegalArgumentException("JDL model " + id + " has no saved content.");
+                }
                 Map<String, Object> model = model(jdlMetadata);
                 model.put("owned", jdlMetadata.getUser() != null && caller.login().equals(jdlMetadata.getUser().getLogin()));
                 model.put("jdl", content);

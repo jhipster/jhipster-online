@@ -142,6 +142,19 @@ public class JdlMetadataService {
             );
     }
 
+    /**
+     * A model the user owns or that is public, with its JDL text, both read in one transaction: the text is the one
+     * saved with the visibility that allowed the read, even when the owner changes both meanwhile. Empty when the user
+     * cannot read it; the content is null when the model has none.
+     */
+    @Transactional(readOnly = true)
+    public Optional<ReadableModel> findReadableWithContent(String id, String userLogin) {
+        return findReadable(id, userLogin).map(jdlMetadata -> new ReadableModel(jdlMetadata, findContent(id).orElse(null)));
+    }
+
+    /** A model and its JDL text, read together. */
+    public record ReadableModel(JdlMetadata metadata, String content) {}
+
     /** The JDL text of a model, without any access check. */
     @Transactional(readOnly = true)
     public Optional<String> findContent(String id) {
