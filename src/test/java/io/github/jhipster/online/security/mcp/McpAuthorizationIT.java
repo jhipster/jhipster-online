@@ -92,6 +92,12 @@ class McpAuthorizationIT {
     private McpAuthorizationService mcpAuthorizationService;
 
     @Autowired
+    private io.github.jhipster.online.service.UserService userService;
+
+    @Autowired
+    private io.github.jhipster.online.repository.UserRepository userRepository;
+
+    @Autowired
     private JWKSource<SecurityContext> mcpJwkSource;
 
     @Autowired
@@ -776,9 +782,119 @@ class McpAuthorizationIT {
         ).isZero();
     }
 
+    @Test
+    void changingTheLoginInAReadCommittedTransactionCatchesAGrantReusingTheConsentThatWaitsForIt() throws Exception {
+        String login = "mcp-grant-lock-it";
+        io.github.jhipster.online.domain.User account = new io.github.jhipster.online.domain.User();
+        account.setLogin(login);
+        account.setPassword("x".repeat(60));
+        account.setActivated(true);
+        account.setEmail(login + "@localhost");
+        account.setLangKey("en");
+        account = userRepository.saveAndFlush(account);
+        try {
+            String clientId = register("jdl:read").get("client_id").asString();
+            var granted = authorizationService.findByToken(authorizationCode(clientId, "jdl:read", Pkce.create(), login()), CODE);
+            // A grant and a consent of this account, and the save a second authorization request would make
+            // The pool does not auto-commit: a write outside a transaction would be rolled back
+            new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                jdbcTemplate.update(
+                    "insert into oauth2_authorization_consent (registered_client_id, principal_name, authorities) values (?, ?, ?)",
+                    granted.getRegisteredClientId(),
+                    login,
+                    "SCOPE_jdl:read"
+                )
+            );
+            authorizationService.save(
+                org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(
+                    grantedFromStoredConsent(granted, "code-first")
+                )
+                    .principalName(login)
+                    .build()
+            );
+            var reused = org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(
+                grantedFromStoredConsent(granted, "code-reused")
+            )
+                .principalName(login)
+                .build();
+            io.github.jhipster.online.service.dto.UserDTO renamed = new io.github.jhipster.online.service.dto.UserDTO(account);
+            renamed.setLogin(login + "-renamed");
+
+            // The account service renames the user, which revokes the grants of the old login, in a transaction at
+            // read committed that stays open until the save is seen waiting for a lock
+            var accountTransaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            accountTransaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+            java.util.concurrent.CountDownLatch revoked = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+            ExecutorService executor = Executors.newFixedThreadPool(2);
+            try {
+                Future<?> rename = executor.submit(() ->
+                    accountTransaction.executeWithoutResult(status -> {
+                        assertThat(userService.updateUser(renamed)).isPresent();
+                        revoked.countDown();
+                        try {
+                            release.await(30, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    })
+                );
+                assertThat(revoked.await(30, TimeUnit.SECONDS)).isTrue();
+                java.util.concurrent.atomic.AtomicReference<Thread> saver = new java.util.concurrent.atomic.AtomicReference<>();
+                Future<Boolean> save = executor.submit(() -> {
+                    saver.set(Thread.currentThread());
+                    try {
+                        authorizationService.save(reused);
+                        return true;
+                    } catch (org.springframework.security.oauth2.core.OAuth2AuthenticationException refused) {
+                        return false;
+                    }
+                });
+                // The save reaches the user's grant lock, and stays there, before the account transaction commits
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+                while (!waitsForTheGrantLock(saver.get())) {
+                    assertThat(save.isDone()).isFalse();
+                    assertThat(System.nanoTime()).isLessThan(deadline);
+                    Thread.sleep(10);
+                }
+                Thread.sleep(500);
+                assertThat(waitsForTheGrantLock(saver.get())).isTrue();
+                assertThat(save.isDone()).isFalse();
+                release.countDown();
+                rename.get(30, TimeUnit.SECONDS);
+
+                assertThat(save.get(30, TimeUnit.SECONDS)).isFalse();
+                assertThat(
+                    jdbcTemplate.queryForObject("select count(*) from oauth2_authorization where principal_name = ?", Integer.class, login)
+                ).isZero();
+            } finally {
+                release.countDown();
+                executor.shutdown();
+            }
+        } finally {
+            Long accountId = account.getId();
+            new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbcTemplate.update("delete from oauth2_authorization where principal_name like ?", login + "%");
+                jdbcTemplate.update("delete from oauth2_authorization_consent where principal_name like ?", login + "%");
+                jdbcTemplate.update("delete from jhi_user_authority where user_id = ?", accountId);
+                jdbcTemplate.update("delete from jhi_user where id = ?", accountId);
+            });
+        }
+    }
+
+    /** Whether the thread is running the locking query of {@link McpGrantLock#lock}. */
+    private static boolean waitsForTheGrantLock(Thread thread) {
+        return (
+            thread != null &&
+            java.util.Arrays.stream(thread.getStackTrace()).anyMatch(
+                frame -> frame.getClassName().equals(McpGrantLock.class.getName()) && frame.getMethodName().equals("lock")
+            )
+        );
+    }
+
     /**
      * Runs the work in a transaction at read committed on a thread of its own, starts the save on another thread
-     * while that transaction is open, checks that the save waits for it, then commits it.
+     * while that transaction is open, checks that the save is waiting at the user's grant lock, then commits it.
      *
      * @return whether the save succeeded
      */
@@ -802,7 +918,9 @@ class McpAuthorizationIT {
                 })
             );
             assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
+            java.util.concurrent.atomic.AtomicReference<Thread> saver = new java.util.concurrent.atomic.AtomicReference<>();
             Future<Boolean> saving = executor.submit(() -> {
+                saver.set(Thread.currentThread());
                 try {
                     save.run();
                     return true;
@@ -810,9 +928,15 @@ class McpAuthorizationIT {
                     return false;
                 }
             });
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> saving.get(2, TimeUnit.SECONDS)).isInstanceOf(
-                java.util.concurrent.TimeoutException.class
-            );
+            // The save reaches the user's grant lock, and stays there, while the transaction is open
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!waitsForTheGrantLock(saver.get())) {
+                assertThat(saving.isDone()).isFalse();
+                assertThat(System.nanoTime()).isLessThan(deadline);
+                Thread.sleep(10);
+            }
+            Thread.sleep(500);
+            assertThat(waitsForTheGrantLock(saver.get())).isTrue();
             release.countDown();
             holding.get(30, TimeUnit.SECONDS);
             saving.get(30, TimeUnit.SECONDS);
