@@ -58,6 +58,9 @@ final class GeneratorProcesses implements AutoCloseable {
     /** How long a stop waits for the killed processes to end. */
     private static final long STOP_WAIT_SECONDS = 5;
 
+    /** How many times a stop looks for the processes of the run, in case one started a child before it was killed. */
+    private static final int STOP_PASSES = 5;
+
     private final Process process;
 
     private final String marker;
@@ -102,19 +105,28 @@ final class GeneratorProcesses implements AutoCloseable {
      * Kills the generator and every process it started, including those reparented after their parent exited, and
      * waits a little for them to end, so the queue slot is freed once they are gone. Also used once the generator has
      * exited, to stop what it left running.
+     * <p>
+     * The generator is killed first, so it starts nothing more. A process found alive may still start a child before
+     * it is killed, so the search runs again until a pass finds no live process of the run that was not killed yet
+     * (at most {@value #STOP_PASSES} passes).
      */
     void stop() {
-        Set<ProcessHandle> all = new LinkedHashSet<>(started);
-        process.descendants().forEach(all::add);
-        all.addAll(markedProcesses(marker));
-        for (ProcessHandle handle : List.copyOf(all)) {
-            handle.descendants().forEach(all::add);
-        }
-        all.removeIf(handle -> !handle.isAlive());
-        all.forEach(ProcessHandle::destroyForcibly);
         process.destroyForcibly();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(STOP_WAIT_SECONDS);
-        for (ProcessHandle handle : all) {
+        Set<ProcessHandle> killed = new LinkedHashSet<>();
+        for (int pass = 0; pass < STOP_PASSES; pass++) {
+            Set<ProcessHandle> alive = runProcesses();
+            // A killed process may be listed until it is reaped: only those not killed yet count
+            alive.removeAll(killed);
+            if (alive.isEmpty()) {
+                break;
+            }
+            alive.forEach(ProcessHandle::destroyForcibly);
+            killed.addAll(alive);
+        }
+        // The generator is not one of its own descendants: without /proc, nothing else waits for it
+        killed.add(process.toHandle());
+        for (ProcessHandle handle : killed) {
             try {
                 handle.onExit().get(remainingNanos(deadline), TimeUnit.NANOSECONDS);
             } catch (ExecutionException | TimeoutException e) {
@@ -124,6 +136,19 @@ final class GeneratorProcesses implements AutoCloseable {
                 return;
             }
         }
+    }
+
+    /** The live processes of the run, the generator aside: those recorded, those still attached, and those marked. */
+    private Set<ProcessHandle> runProcesses() {
+        Set<ProcessHandle> all = new LinkedHashSet<>(started);
+        process.descendants().forEach(all::add);
+        all.addAll(markedProcesses(marker));
+        for (ProcessHandle handle : List.copyOf(all)) {
+            handle.descendants().forEach(all::add);
+        }
+        all.remove(process.toHandle());
+        all.removeIf(handle -> !handle.isAlive());
+        return all;
     }
 
     /** Stops recording the processes; does not stop them. */
