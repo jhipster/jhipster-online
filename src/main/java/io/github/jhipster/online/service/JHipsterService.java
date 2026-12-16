@@ -217,8 +217,10 @@ public class JHipsterService {
                 TEMPORARY_DIR_VARIABLES.forEach(variable -> processBuilder.environment().put(variable, temporaryDir.toString()));
                 processBuilder.environment().putIfAbsent("NODE_OPTIONS", NODE_MAX_HEAP + maxHeapMb);
                 processBuilder.environment().put("CI", "true");
+                String marker = mark(processBuilder);
                 Process process = processBuilder.start();
                 process.getOutputStream().close();
+                ProcessTracker tracker = new ProcessTracker(process, "generator-processes-captured");
                 StringBuilder output = new StringBuilder();
                 Thread reader = Thread.ofVirtual().start(() -> {
                     try (
@@ -241,16 +243,15 @@ public class JHipsterService {
                 boolean finished;
                 try {
                     finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+                    tracker.close();
                     if (!finished) {
                         // The generator starts its own processes (git, keytool): stop them too.
-                        process.descendants().forEach(ProcessHandle::destroyForcibly);
-                        process.destroyForcibly();
-                        process.waitFor(5, TimeUnit.SECONDS);
+                        stop(process, tracker.started, marker);
                     }
                     reader.join(Duration.ofSeconds(5));
                 } catch (InterruptedException e) {
-                    process.descendants().forEach(ProcessHandle::destroyForcibly);
-                    process.destroyForcibly();
+                    tracker.close();
+                    stop(process, tracker.started, marker);
                     Thread.currentThread().interrupt();
                     throw new IOException("Interrupted while running the generator", e);
                 }
@@ -440,26 +441,11 @@ public class JHipsterService {
         processBuilder.environment().putIfAbsent("NODE_NO_WARNINGS", "1");
         // A generator that asks a question fails at once instead of waiting for the timeout.
         processBuilder.environment().put("CI", "true");
-        String marker = RUN_MARKER + "=" + java.util.UUID.randomUUID();
-        processBuilder.environment().put(RUN_MARKER, marker.substring(RUN_MARKER.length() + 1));
+        String marker = mark(processBuilder);
         Process p = processBuilder.start();
         p.getOutputStream().close();
-        // descendants() only sees the processes still attached to node: a child left behind when its parent exits is
-        // reparented and no longer listed. Record them while they are attached, so a stop reaches them all.
-        java.util.Set<ProcessHandle> started = java.util.concurrent.ConcurrentHashMap.newKeySet();
-        java.util.concurrent.atomic.AtomicBoolean tracking = new java.util.concurrent.atomic.AtomicBoolean(true);
-        Thread tracker = Thread.ofVirtual()
-            .name("generator-processes-" + generationId)
-            .start(() -> {
-                while (tracking.get()) {
-                    p.descendants().forEach(started::add);
-                    try {
-                        Thread.sleep(PROCESS_TRACKING_INTERVAL_MS);
-                    } catch (InterruptedException e) {
-                        return;
-                    }
-                }
-            });
+        ProcessTracker tracker = new ProcessTracker(p, "generator-processes-" + generationId);
+        java.util.Set<ProcessHandle> started = tracker.started;
 
         // One deadline for the process and for reading its output: a child that outlives node and keeps stdout open
         // would otherwise block the read, and the queue slot, after node has exited.
@@ -496,8 +482,7 @@ public class JHipsterService {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while running the generator", e);
         } finally {
-            tracking.set(false);
-            tracker.interrupt();
+            tracker.close();
         }
         if (!finished) {
             // The reader is left to end on its own once the output closes; it no longer writes to the log
@@ -516,6 +501,45 @@ public class JHipsterService {
 
     private static long remainingNanos(long deadline) {
         return Math.max(0, deadline - System.nanoTime());
+    }
+
+    /** Gives the generator's environment a marker of its own, which every process it starts inherits. */
+    private static String mark(ProcessBuilder processBuilder) {
+        String marker = RUN_MARKER + "=" + java.util.UUID.randomUUID();
+        processBuilder.environment().put(RUN_MARKER, marker.substring(RUN_MARKER.length() + 1));
+        return marker;
+    }
+
+    /**
+     * Records the processes a generator starts. descendants() only sees the processes still attached to node: a child
+     * left behind when its parent exits is reparented and no longer listed. Recording them while they are attached lets
+     * a stop reach them all.
+     */
+    private static final class ProcessTracker {
+
+        final java.util.Set<ProcessHandle> started = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        private final java.util.concurrent.atomic.AtomicBoolean tracking = new java.util.concurrent.atomic.AtomicBoolean(true);
+        private final Thread thread;
+
+        ProcessTracker(Process process, String name) {
+            thread = Thread.ofVirtual()
+                .name(name)
+                .start(() -> {
+                    while (tracking.get()) {
+                        process.descendants().forEach(started::add);
+                        try {
+                            Thread.sleep(PROCESS_TRACKING_INTERVAL_MS);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                    }
+                });
+        }
+
+        void close() {
+            tracking.set(false);
+            thread.interrupt();
+        }
     }
 
     /**

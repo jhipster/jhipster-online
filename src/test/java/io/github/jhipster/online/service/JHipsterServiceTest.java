@@ -232,6 +232,38 @@ class JHipsterServiceTest {
     }
 
     @Test
+    void aCapturedRunStopsAChildLeftBehindAtTheTimeout(@TempDir Path tempDir) throws Exception {
+        // The generator detaches a child (sh exits at once, so the child is reparented and no longer a descendant of
+        // node), then hangs: the timeout must stop the child too, found by the run's marker
+        assumeTrue(Files.isDirectory(Path.of("/proc")), "needs /proc");
+        Files.writeString(
+            jhipsterScript,
+            "const { execSync } = require('child_process');\n" +
+                "console.log('child ' + execSync(\"sh -c '(sleep 60 >/dev/null 2>&1 & echo $!)'\").toString().trim());\n" +
+                "setInterval(() => {}, 1000);\n"
+        );
+        JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+
+        JHipsterService.CapturedRun run = service.runCaptured(tempDir.toFile(), 5, 2, 10_000, "validate");
+
+        assertThat(run.timedOut()).isTrue();
+        long child = Long.parseLong(
+            run
+                .output()
+                .lines()
+                .filter(line -> line.startsWith("child "))
+                .findFirst()
+                .orElseThrow()
+                .substring(6)
+        );
+        try {
+            assertThat(ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false)).isFalse();
+        } finally {
+            ProcessHandle.of(child).ifPresent(ProcessHandle::destroyForcibly);
+        }
+    }
+
+    @Test
     void aStalledInstallPathProbeFailsAtTheTimeoutAndIsRetried() throws Exception {
         Integer previousTimeout = applicationProperties.getJhipsterCmd().getTimeout();
         String previousCmd = applicationProperties.getJhipsterCmd().getCmd();
