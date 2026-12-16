@@ -79,17 +79,11 @@ public class JHipsterService {
     // Heap cap of a generator process, so that one generation cannot take all the instance's memory.
     private static final String NODE_MAX_HEAP = "--max-old-space-size=";
 
-    /** How often the processes started by the generator are recorded, so a stop reaches those it leaves behind. */
-    private static final long PROCESS_TRACKING_INTERVAL_MS = 100;
-
-    /** How long a stop waits for the killed processes to end. */
-    private static final long STOP_WAIT_SECONDS = 5;
-
     /**
-     * Environment variable that marks every process of one run: children inherit it, so a stop finds those that were
-     * reparented before the tracker saw them (on Linux, through {@code /proc}).
+     * How long the output of a generator that has exited is still read: a process it left behind may hold the output
+     * open, and the run must not wait for it.
      */
-    static final String RUN_MARKER = "JHIPSTER_ONLINE_RUN";
+    private static final java.time.Duration OUTPUT_DRAIN = java.time.Duration.ofSeconds(5);
     private static final String NODE_ALLOW_FS_READ = "--allow-fs-read=";
     private static final String NODE_ALLOW_FS_WRITE = "--allow-fs-write=";
     private static final List<String> NODE_EXTRA_PERMISSIONS = List.of("--allow-child-process", "--allow-worker", "--allow-addons");
@@ -279,10 +273,10 @@ public class JHipsterService {
             });
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
         try {
-            if (!process.waitFor(remainingNanos(deadline), TimeUnit.NANOSECONDS)) {
+            if (!process.waitFor(GeneratorProcesses.remainingNanos(deadline), TimeUnit.NANOSECONDS)) {
                 throw new java.util.concurrent.TimeoutException();
             }
-            output = read.get(remainingNanos(deadline), TimeUnit.NANOSECONDS);
+            output = read.get(GeneratorProcesses.remainingNanos(deadline), TimeUnit.NANOSECONDS);
             exitValue = process.exitValue();
         } catch (java.util.concurrent.TimeoutException e) {
             process.descendants().forEach(ProcessHandle::destroyForcibly);
@@ -358,152 +352,62 @@ public class JHipsterService {
         processBuilder.environment().putIfAbsent("NODE_NO_WARNINGS", "1");
         // A generator that asks a question fails at once instead of waiting for the timeout.
         processBuilder.environment().put("CI", "true");
-        String marker = RUN_MARKER + "=" + java.util.UUID.randomUUID();
-        processBuilder.environment().put(RUN_MARKER, marker.substring(RUN_MARKER.length() + 1));
-        Process p = processBuilder.start();
-        p.getOutputStream().close();
-        // descendants() only sees the processes still attached to node: a child left behind when its parent exits is
-        // reparented and no longer listed. Record them while they are attached, so a stop reaches them all.
-        java.util.Set<ProcessHandle> started = java.util.concurrent.ConcurrentHashMap.newKeySet();
-        java.util.concurrent.atomic.AtomicBoolean tracking = new java.util.concurrent.atomic.AtomicBoolean(true);
-        Thread tracker = Thread.ofVirtual()
-            .name("generator-processes-" + generationId)
-            .start(() -> {
-                while (tracking.get()) {
-                    p.descendants().forEach(started::add);
-                    try {
-                        Thread.sleep(PROCESS_TRACKING_INTERVAL_MS);
-                    } catch (InterruptedException e) {
-                        return;
-                    }
-                }
-            });
-
-        // One deadline for the process and for reading its output: a child that outlives node and keeps stdout open
-        // would otherwise block the read, and the queue slot, after node has exited.
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
-        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
-        java.util.concurrent.atomic.AtomicReference<IOException> readFailure = new java.util.concurrent.atomic.AtomicReference<>();
-        // Its own thread, not the shared async executor, so that it never waits in a queue behind other jobs
-        Thread reader = Thread.ofVirtual()
-            .name("generator-output-" + generationId)
-            .start(() -> {
-                try (BufferedReader input = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                    String line;
-                    while ((line = input.readLine()) != null) {
+        try (GeneratorProcesses processes = GeneratorProcesses.start(processBuilder, generationId)) {
+            Process p = processes.process();
+            java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+            java.util.concurrent.atomic.AtomicReference<IOException> readFailure = new java.util.concurrent.atomic.AtomicReference<>();
+            // Its own thread, not the shared async executor, so that it never waits in a queue behind other jobs
+            Thread reader = Thread.ofVirtual()
+                .name("generator-output-" + generationId)
+                .start(() -> {
+                    try (BufferedReader input = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                        String line;
+                        while ((line = input.readLine()) != null) {
+                            if (!stopped.get()) {
+                                log.debug(line);
+                                this.logsService.addLog(generationId, line);
+                            }
+                        }
+                    } catch (IOException e) {
                         if (!stopped.get()) {
-                            log.debug(line);
-                            this.logsService.addLog(generationId, line);
+                            readFailure.set(e);
                         }
                     }
-                } catch (IOException e) {
-                    if (!stopped.get()) {
-                        readFailure.set(e);
-                    }
-                }
-            });
+                });
 
-        boolean finished;
-        try {
-            finished = p.waitFor(remainingNanos(deadline), TimeUnit.NANOSECONDS);
-            // Only a process that has exited is drained: its last lines are still being read
-            finished = finished && reader.join(java.time.Duration.ofNanos(remainingNanos(deadline)));
-        } catch (InterruptedException e) {
-            stopped.set(true);
-            stop(p, started, marker);
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while running the generator", e);
-        } finally {
-            tracking.set(false);
-            tracker.interrupt();
-        }
-        if (!finished) {
-            // The reader is left to end on its own once the output closes; it no longer writes to the log
-            stopped.set(true);
-            stop(p, started, marker);
-            throw new IOException("The generator took longer than " + timeout + " seconds and was stopped");
-        }
-        if (readFailure.get() != null) {
-            throw readFailure.get();
-        }
-        int exitCode = p.exitValue();
-        if (exitCode != 0) {
-            throw new IOException("The generator failed with exit code " + exitCode);
-        }
-    }
-
-    private static long remainingNanos(long deadline) {
-        return Math.max(0, deadline - System.nanoTime());
-    }
-
-    /**
-     * Kills the generator and every process it started, including those reparented after their parent exited, and
-     * waits a little for them to end, so the queue slot is freed once they are gone.
-     */
-    private void stop(Process p, java.util.Set<ProcessHandle> started, String marker) {
-        java.util.Set<ProcessHandle> all = new java.util.LinkedHashSet<>(started);
-        p.descendants().forEach(all::add);
-        all.addAll(markedProcesses(marker));
-        for (ProcessHandle handle : java.util.List.copyOf(all)) {
-            handle.descendants().forEach(all::add);
-        }
-        all.forEach(ProcessHandle::destroyForcibly);
-        p.destroyForcibly();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(STOP_WAIT_SECONDS);
-        for (ProcessHandle handle : all) {
+            boolean finished;
+            boolean drained;
             try {
-                handle.onExit().get(remainingNanos(deadline), TimeUnit.NANOSECONDS);
-            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
-                log.warn("Generator process {} did not end after it was killed", handle.pid());
+                finished = p.waitFor(GeneratorProcesses.remainingNanos(deadline), TimeUnit.NANOSECONDS);
+                // Once node has exited, its last lines are still being read. A child it left behind may hold the
+                // output open: the read is not waited for past a short delay, and the run is judged by node's exit code.
+                drained = finished && reader.join(OUTPUT_DRAIN);
             } catch (InterruptedException e) {
+                stopped.set(true);
+                processes.stop();
                 Thread.currentThread().interrupt();
-                return;
+                throw new IOException("Interrupted while running the generator", e);
+            }
+            // The reader is left to end on its own once the output closes; it no longer writes to the log
+            stopped.set(!drained);
+            // Stops the generator at the deadline, or what it left running once it has exited, before the queue slot is freed
+            processes.stop();
+            if (!finished) {
+                throw new IOException("The generator took longer than " + timeout + " seconds and was stopped");
+            }
+            if (!drained) {
+                log.warn(
+                    "Generation {}: the generator exited but its output stayed open; its remaining processes were stopped",
+                    generationId
+                );
+            } else if (readFailure.get() != null) {
+                throw readFailure.get();
+            }
+            int exitCode = p.exitValue();
+            if (exitCode != 0) {
+                throw new IOException("The generator failed with exit code " + exitCode);
             }
         }
-    }
-
-    /**
-     * The processes whose environment holds {@code marker} ({@code NAME=value}), read from {@code /proc}: empty where
-     * there is no {@code /proc}, or for a process whose environment cannot be read.
-     */
-    static java.util.Set<ProcessHandle> markedProcesses(String marker) {
-        Path proc = Paths.get("/proc");
-        if (!Files.isDirectory(proc)) {
-            return java.util.Set.of();
-        }
-        byte[] needle = (marker + "\0").getBytes(StandardCharsets.UTF_8);
-        long self = ProcessHandle.current().pid();
-        java.util.Set<ProcessHandle> found = new java.util.LinkedHashSet<>();
-        try (java.nio.file.DirectoryStream<Path> entries = Files.newDirectoryStream(proc, "[0-9]*")) {
-            for (Path entry : entries) {
-                try {
-                    long pid = Long.parseLong(entry.getFileName().toString());
-                    if (pid != self && contains(Files.readAllBytes(entry.resolve("environ")), needle)) {
-                        ProcessHandle.of(pid).ifPresent(found::add);
-                    }
-                } catch (IOException | RuntimeException e) {
-                    // Gone meanwhile, or not ours to read
-                }
-            }
-        } catch (IOException e) {
-            // No /proc listing: the tracked processes are all a stop can reach
-        }
-        return found;
-    }
-
-    /** Whether {@code needle} starts {@code environ} or follows one of its NUL separators. */
-    private static boolean contains(byte[] environ, byte[] needle) {
-        outer: for (int start = 0; start + needle.length <= environ.length; start++) {
-            if (start > 0 && environ[start - 1] != 0) {
-                continue;
-            }
-            for (int i = 0; i < needle.length; i++) {
-                if (environ[start + i] != needle[i]) {
-                    continue outer;
-                }
-            }
-            return true;
-        }
-        return false;
     }
 }
