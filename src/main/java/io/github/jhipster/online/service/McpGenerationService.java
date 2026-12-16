@@ -133,13 +133,32 @@ public class McpGenerationService {
     public String pushToNewRepository(User user, String taskId, File dir, Repository repository, boolean privateRepository)
         throws IOException, GitAPIException, java.net.URISyntaxException {
         try {
-            logsService.addLog(taskId, "Creating the repository " + repository.label());
-            String url =
-                repository.provider() == GitProvider.GITHUB
+            boolean github = repository.provider() == GitProvider.GITHUB;
+            // The repository is created before the push, and JHipster Online cannot delete it (that needs a scope it does
+            // not ask for): after a failed push, a retry with the same name reuses the empty repository it left
+            java.util.Optional<String> empty = github
+                ? githubService.findEmptyRepository(user, repository.organization(), repository.name(), privateRepository)
+                : gitlabService.findEmptyRepository(user, repository.organization(), repository.name(), privateRepository);
+            String url;
+            if (empty.isPresent()) {
+                url = empty.get();
+                logsService.addLog(taskId, "Using the empty repository " + repository.label());
+            } else {
+                logsService.addLog(taskId, "Creating the repository " + repository.label());
+                url = github
                     ? githubService.createRepository(user, repository.organization(), repository.name(), privateRepository)
                     : gitlabService.createRepository(user, repository.organization(), repository.name(), privateRepository);
+            }
             logsService.addLog(taskId, "Pushing the application to " + repository.label());
-            gitService.pushNewApplicationToGit(user, dir, repository.organization(), repository.name(), repository.provider());
+            try {
+                gitService.pushNewApplicationToGit(user, dir, repository.organization(), repository.name(), repository.provider());
+            } catch (IOException | GitAPIException | java.net.URISyntaxException | RuntimeException e) {
+                logsService.addLog(
+                    taskId,
+                    "The push failed. " + repository.label() + " is still empty: retry with the same name to use it, or delete it."
+                );
+                throw e;
+            }
             logsService.addLog(taskId, "Application pushed to " + url);
             return url;
         } finally {

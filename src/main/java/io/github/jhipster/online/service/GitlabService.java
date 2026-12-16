@@ -298,6 +298,26 @@ public class GitlabService implements GitProviderService {
         return gitlab.createProject(request).getWebUrl();
     }
 
+    /**
+     * The web URL of {@code group/repositoryName} when it exists, has no branch yet (nothing was ever pushed) and has
+     * the requested visibility: a project an earlier push failed to fill, which a retry can reuse.
+     */
+    public java.util.Optional<String> findEmptyRepository(User user, String group, String repositoryName, boolean privateRepository)
+        throws IOException {
+        GitlabAPI gitlab = getConnection(user);
+        GitlabProject project;
+        try {
+            project = gitlab.getProject(group, repositoryName);
+        } catch (java.io.FileNotFoundException e) {
+            return java.util.Optional.empty();
+        }
+        String visibility = privateRepository ? "private" : "public";
+        if (!visibility.equals(project.getVisibility()) || !gitlab.getBranches(project).isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(project.getWebUrl());
+    }
+
     @Override
     public int createPullRequest(User user, String group, String repositoryName, String title, String branchName, String body)
         throws IOException {
