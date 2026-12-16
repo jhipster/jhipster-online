@@ -111,11 +111,17 @@ final class GeneratorProcesses implements AutoCloseable {
      * (at most {@value #STOP_PASSES} passes).
      */
     void stop() {
+        // Its children are listed before it is killed: once it exits they are reparented, and without /proc only this
+        // snapshot (or the tracker, which samples every 100 ms) still knows them
+        Set<ProcessHandle> attached = runProcesses();
         process.destroyForcibly();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(STOP_WAIT_SECONDS);
         Set<ProcessHandle> killed = new LinkedHashSet<>();
         for (int pass = 0; pass < STOP_PASSES; pass++) {
             Set<ProcessHandle> alive = runProcesses();
+            if (pass == 0) {
+                attached.stream().filter(ProcessHandle::isAlive).forEach(alive::add);
+            }
             // A killed process may be listed until it is reaped: only those not killed yet count
             alive.removeAll(killed);
             if (alive.isEmpty()) {
