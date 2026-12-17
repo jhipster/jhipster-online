@@ -189,9 +189,8 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
             // A replaced access token still passes validation until it expires: a revocation of it must find its grant
             retire(ACCESS_TABLE, previousAccess, existing.getAccessToken().getToken().getExpiresAt(), id);
         }
-        Timestamp now = Timestamp.from(Instant.now());
-        jdbcTemplate.update("delete from " + TABLE + " where expires_at < ?", now);
-        jdbcTemplate.update("delete from " + ACCESS_TABLE + " where expires_at < ?", now);
+        // Expired retired tokens are left to the hourly cleanup (McpAuthorizationService.removeExpired): deleting them
+        // here, under this authorization's lock, could deadlock with a revocation of another grant
         delegate.save(authorization);
         if (fromStoredConsent && existing == null && !consentCovers(authorization)) {
             // Rolls the insert back
@@ -278,6 +277,8 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
     }
 
     private void removeInTransaction(OAuth2Authorization authorization) {
+        // The authorization row before its retired tokens, the order every path takes them in
+        jdbcTemplate.queryForList("select id from oauth2_authorization where id = ? for update", String.class, authorization.getId());
         jdbcTemplate.update("delete from " + TABLE + " where authorization_id = ?", authorization.getId());
         jdbcTemplate.update("delete from " + ACCESS_TABLE + " where authorization_id = ?", authorization.getId());
         delegate.remove(authorization);
@@ -357,8 +358,74 @@ public class RefreshTokenReplayGuard implements OAuth2AuthorizationService {
         }
         OAuth2AccessToken current = authorization.getAccessToken().getToken();
         Instant expiresAt = rows.get(0).getValue();
-        OAuth2AccessToken replaced = new OAuth2AccessToken(current.getTokenType(), token, null, expiresAt, current.getScopes());
-        return OAuth2Authorization.from(authorization).token(replaced).build();
+        // Its own claims, not the current token's: introspection reports these. The token is one this server issued
+        // (its hash was retired here), so its payload is read without checking the signature again.
+        com.nimbusds.jwt.JWTClaimsSet claims;
+        try {
+            claims = com.nimbusds.jwt.JWTParser.parse(token).getJWTClaimsSet();
+        } catch (java.text.ParseException e) {
+            log.warn("A replaced access token of authorization {} could not be read", authorization.getId());
+            return null;
+        }
+        Set<String> scopes = scopesOf(claims);
+        Instant issuedAt = claims.getIssueTime() == null ? null : claims.getIssueTime().toInstant();
+        OAuth2AccessToken replaced = new OAuth2AccessToken(current.getTokenType(), token, issuedAt, expiresAt, scopes);
+        Map<String, Object> currentClaims = authorization.getAccessToken().getClaims();
+        return OAuth2Authorization.from(authorization)
+            .token(replaced, metadata -> {
+                if (currentClaims != null) {
+                    metadata.put(
+                        OAuth2Authorization.Token.CLAIMS_METADATA_NAME,
+                        replacedClaims(currentClaims, claims, scopes, issuedAt, expiresAt)
+                    );
+                }
+            })
+            .build();
+    }
+
+    /** The scopes a JWT access token grants, from its {@code scope} claim (a list, or a space-separated string). */
+    private static Set<String> scopesOf(com.nimbusds.jwt.JWTClaimsSet claims) {
+        Object scope = claims.getClaim("scope");
+        if (scope instanceof java.util.Collection<?> values) {
+            return values.stream().map(String::valueOf).collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        }
+        if (scope instanceof String value && !value.isBlank()) {
+            return Arrays.stream(value.trim().split("\\s+")).collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        }
+        return Set.of();
+    }
+
+    /**
+     * The current token's claims, with those that differ between two tokens of one grant (issue time, expiry, ID,
+     * scopes) taken from the replaced token. The other claims (issuer, subject, audience, client) are the same, and keep
+     * the types the store gives them.
+     */
+    private static Map<String, Object> replacedClaims(
+        Map<String, Object> currentClaims,
+        com.nimbusds.jwt.JWTClaimsSet claims,
+        Set<String> scopes,
+        Instant issuedAt,
+        Instant expiresAt
+    ) {
+        Map<String, Object> replaced = new java.util.LinkedHashMap<>(currentClaims);
+        putOrRemove(replaced, "iat", issuedAt);
+        putOrRemove(replaced, "exp", expiresAt);
+        putOrRemove(replaced, "nbf", claims.getNotBeforeTime() == null ? null : claims.getNotBeforeTime().toInstant());
+        putOrRemove(replaced, "jti", claims.getJWTID());
+        if (currentClaims.get("scope") instanceof String) {
+            replaced.put("scope", String.join(" ", scopes));
+        } else {
+            replaced.put("scope", scopes);
+        }
+        return replaced;
+    }
+
+    private static void putOrRemove(Map<String, Object> claims, String name, Object value) {
+        if (value == null) {
+            claims.remove(name);
+        } else {
+            claims.put(name, value);
+        }
     }
 
     private void deleteConsent(OAuth2Authorization authorization) {

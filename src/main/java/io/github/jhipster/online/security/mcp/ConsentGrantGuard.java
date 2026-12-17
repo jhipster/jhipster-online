@@ -19,6 +19,7 @@
 
 package io.github.jhipster.online.security.mcp;
 
+import io.github.jhipster.online.service.McpAuthorizationService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
@@ -90,8 +91,27 @@ public class ConsentGrantGuard implements OAuth2AuthorizationConsentService {
         delegate.remove(authorizationConsent);
     }
 
+    /**
+     * The stored consent, only while the client holds a token or a code that still works: the account page lists the
+     * client exactly then, so the user can always revoke a consent that can be reused. Once the client holds nothing
+     * that works, the consent page is shown again, until the hourly cleanup removes the consent.
+     */
     @Override
     public OAuth2AuthorizationConsent findById(String registeredClientId, String principalName) {
-        return delegate.findById(registeredClientId, principalName);
+        OAuth2AuthorizationConsent consent = delegate.findById(registeredClientId, principalName);
+        if (consent == null) {
+            return null;
+        }
+        Object[] parameters = java.util.stream.Stream.concat(
+            java.util.stream.Stream.of(registeredClientId, principalName),
+            java.util.Arrays.stream(McpAuthorizationService.liveParameters(java.sql.Timestamp.from(java.time.Instant.now())))
+        ).toArray();
+        Integer live = jdbcTemplate.queryForObject(
+            "select count(*) from oauth2_authorization a where a.registered_client_id = ? and a.principal_name = ? and " +
+                McpAuthorizationService.LIVE_AUTHORIZATION,
+            Integer.class,
+            parameters
+        );
+        return live != null && live > 0 ? consent : null;
     }
 }

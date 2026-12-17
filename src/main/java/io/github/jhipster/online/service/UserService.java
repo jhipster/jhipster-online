@@ -126,8 +126,10 @@ public class UserService {
 
     public Optional<User> completePasswordReset(String newPassword, String key) {
         log.debug("Reset user password for reset key {}", key);
+        // Locked before the login is read, as in updateUser: a rename cannot commit in between and leave the grants
+        // under the new login unrevoked
         return userRepository
-            .findOneByResetKey(key)
+            .findOneForUpdateByResetKey(key)
             .filter(user -> user.getResetDate().isAfter(Instant.now().minusSeconds(86400)))
             .map(user -> {
                 user.setPassword(passwordEncoder.encode(newPassword));
@@ -363,8 +365,9 @@ public class UserService {
     }
 
     public void changePassword(String currentClearTextPassword, String newPassword) {
+        // Locked before the login is read, as in completePasswordReset
         SecurityUtils.getCurrentUserLogin()
-            .flatMap(userRepository::findOneByLogin)
+            .flatMap(userRepository::findOneForUpdateByLogin)
             .ifPresent(user -> {
                 String currentEncryptedPassword = user.getPassword();
                 if (!passwordEncoder.matches(currentClearTextPassword, currentEncryptedPassword)) {

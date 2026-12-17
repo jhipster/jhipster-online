@@ -56,15 +56,22 @@ public class McpAuthorizationService {
 
     /**
      * An authorization {@code a} that holds a token or a sign-in code that still works: not revoked (at the revocation
-     * endpoint, or after a refresh token replay), not expired. Takes three pairs of parameters: now, {@link #INVALIDATED}.
+     * endpoint, or after a refresh token replay), not expired. An access token replaced by a refresh still works until
+     * it expires, so its retired row counts too. Takes the parameters of {@link #liveParameters}.
      */
-    private static final String LIVE_AUTHORIZATION =
+    public static final String LIVE_AUTHORIZATION =
         "((a.refresh_token_value is not null and a.refresh_token_expires_at > ? and " +
         "(a.refresh_token_metadata is null or a.refresh_token_metadata not like ?)) or " +
         "(a.access_token_value is not null and a.access_token_expires_at > ? and " +
         "(a.access_token_metadata is null or a.access_token_metadata not like ?)) or " +
         "(a.authorization_code_value is not null and a.authorization_code_expires_at > ? and " +
-        "(a.authorization_code_metadata is null or a.authorization_code_metadata not like ?)))";
+        "(a.authorization_code_metadata is null or a.authorization_code_metadata not like ?)) or " +
+        "exists (select 1 from mcp_retired_access_token r where r.authorization_id = a.id and r.expires_at > ?))";
+
+    /** The parameters of {@link #LIVE_AUTHORIZATION}, in order. */
+    public static Object[] liveParameters(Timestamp now) {
+        return new Object[] { now, INVALIDATED, now, INVALIDATED, now, INVALIDATED, now };
+    }
 
     /**
      * The clients holding a token or a sign-in code that still works for this user, with the scopes they hold and when
@@ -113,13 +120,7 @@ public class McpAuthorizationService {
                     client.lastTokenIssued = issued.toInstant();
                 }
             },
-            login,
-            now,
-            INVALIDATED,
-            now,
-            INVALIDATED,
-            now,
-            INVALIDATED
+            java.util.stream.Stream.concat(java.util.stream.Stream.of(login), Arrays.stream(liveParameters(now))).toArray()
         );
         return clients
             .values()
@@ -161,8 +162,9 @@ public class McpAuthorizationService {
     public boolean revoke(String login, String registeredClientId) {
         // As in revokeAll
         McpGrantLock.lock(jdbcTemplate, login);
+        // The authorization rows before their retired tokens, in the order a refresh takes them
         List<String> authorizationIds = jdbcTemplate.queryForList(
-            "select id from oauth2_authorization where principal_name = ? and registered_client_id = ?",
+            "select id from oauth2_authorization where principal_name = ? and registered_client_id = ? for update",
             String.class,
             login,
             registeredClientId
@@ -190,6 +192,8 @@ public class McpAuthorizationService {
         // An authorization request that reuses a consent of this user waits until this revocation commits, then finds
         // the consent gone (see RefreshTokenReplayGuard): the delete below cannot miss a grant inserted meanwhile
         McpGrantLock.lock(jdbcTemplate, login);
+        // The authorization rows before their retired tokens, in the order a refresh takes them
+        jdbcTemplate.queryForList("select id from oauth2_authorization where principal_name = ? for update", String.class, login);
         for (String table : List.of("mcp_retired_refresh_token", "mcp_retired_access_token")) {
             jdbcTemplate.update(
                 "delete from " + table + " where authorization_id in (select id from oauth2_authorization where principal_name = ?)",
@@ -207,7 +211,9 @@ public class McpAuthorizationService {
      * registered (or last fetched) more than {@value #UNUSED_CLIENT_RETENTION_DAYS} days ago.
      */
     @Scheduled(cron = "0 15 * * * ?")
-    @Transactional
+    // Not one transaction: each delete commits on its own, so this never holds retired-token locks while it waits for an
+    // authorization row that a refresh holds (a refresh locks the authorization, then writes its retired tokens)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void removeExpired() {
         Instant now = Instant.now();
         jdbcTemplate.update("delete from mcp_retired_refresh_token where expires_at < ?", Timestamp.from(now));
@@ -241,12 +247,7 @@ public class McpAuthorizationService {
                 "and a.principal_name = oauth2_authorization_consent.principal_name and " +
                 LIVE_AUTHORIZATION +
                 ")",
-            nowTimestamp,
-            INVALIDATED,
-            nowTimestamp,
-            INVALIDATED,
-            nowTimestamp,
-            INVALIDATED
+            liveParameters(nowTimestamp)
         );
         int clients = jdbcTemplate.update(
             "delete from oauth2_registered_client where client_id_issued_at < ? " +

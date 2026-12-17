@@ -1180,6 +1180,15 @@ class McpAuthorizationIT {
             .andExpect(jsonPath("$[?(@.clientId == '" + clientId + "')]").isEmpty())
             .andExpect(jsonPath("$[?(@.clientId == '" + liveClientId + "')]").isNotEmpty());
 
+        // Before the cleanup runs, its consent, which the user can no longer revoke from the page, is not reused either
+        MvcResult beforeCleanup = mockMvc
+            .perform(authorizeRequest(clientId, "jdl:read", Pkce.create()).session(login()))
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+        assertThat(UriComponentsBuilder.fromUriString(beforeCleanup.getResponse().getRedirectedUrl()).build().getPath()).isEqualTo(
+            "/oauth2/consent"
+        );
+
         // The cleanup removes its consent too, and keeps the consent of the client that still has tokens
         mcpAuthorizationService.removeExpired();
         String consents = "select count(*) from oauth2_authorization_consent where registered_client_id = ?";
