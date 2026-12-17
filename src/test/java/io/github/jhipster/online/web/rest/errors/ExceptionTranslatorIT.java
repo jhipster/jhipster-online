@@ -113,6 +113,23 @@ class ExceptionTranslatorIT {
     }
 
     @Test
+    void testServiceExceptionKeepsItsDomainTitle() throws Exception {
+        mockMvc
+            .perform(get("/api/exception-translator-test/service-invalid-password"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.title").value("Incorrect password"));
+    }
+
+    @Test
+    void testMalformedJsonGetsMessageAndPath() throws Exception {
+        mockMvc
+            .perform(post("/api/exception-translator-test/method-argument").content("{").contentType(MediaType.APPLICATION_JSON))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("error.http.400"))
+            .andExpect(jsonPath("$.path").value("/api/exception-translator-test/method-argument"));
+    }
+
+    @Test
     void testBindingFailure() throws Exception {
         mockMvc
             .perform(get("/api/exception-translator-test/binding-failure").param("number", "abc"))

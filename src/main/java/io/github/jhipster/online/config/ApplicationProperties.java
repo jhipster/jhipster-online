@@ -79,6 +79,50 @@ public class ApplicationProperties {
         private Integer timeout = 120;
         private String nodeCmd = "node";
 
+        /** Generator processes allowed to run at once on this instance. */
+        private int maxConcurrent = 2;
+
+        /** Generations allowed to wait for a free generator; more are refused as busy. */
+        private int maxQueue = 20;
+
+        /** Longest wait for a free generator, in seconds. */
+        private int queueTimeout = 600;
+
+        /** Heap cap of a generator process, in MB (Node.js --max-old-space-size). */
+        private int maxHeapMb = 1024;
+
+        public int getMaxConcurrent() {
+            return maxConcurrent;
+        }
+
+        public void setMaxConcurrent(int maxConcurrent) {
+            this.maxConcurrent = maxConcurrent;
+        }
+
+        public int getMaxQueue() {
+            return maxQueue;
+        }
+
+        public void setMaxQueue(int maxQueue) {
+            this.maxQueue = maxQueue;
+        }
+
+        public int getQueueTimeout() {
+            return queueTimeout;
+        }
+
+        public void setQueueTimeout(int queueTimeout) {
+            this.queueTimeout = queueTimeout;
+        }
+
+        public int getMaxHeapMb() {
+            return maxHeapMb;
+        }
+
+        public void setMaxHeapMb(int maxHeapMb) {
+            this.maxHeapMb = maxHeapMb;
+        }
+
         public String getCmd() {
             return cmd;
         }

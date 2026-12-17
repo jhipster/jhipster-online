@@ -28,6 +28,7 @@ import io.github.jhipster.online.repository.UserRepository;
 import io.github.jhipster.online.security.SecurityUtils;
 import io.github.jhipster.online.service.interfaces.GitProviderService;
 import jakarta.annotation.PostConstruct;
+import java.io.File;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.util.*;
@@ -220,7 +221,10 @@ public class GitlabService implements GitProviderService {
         String group,
         String repositoryName
     ) {
+        File workingDir = null;
         try {
+            // Generate first: a busy or failed generator must not leave an empty repository behind
+            workingDir = this.generatorService.generateGitApplication(applicationId, applicationConfiguration);
             log.info("Beginning to create repository {} / {}", group, repositoryName);
             this.logsService.addLog(applicationId, "Creating GitLab repository");
             GitlabAPI gitlab = getConnection(user);
@@ -235,19 +239,17 @@ public class GitlabService implements GitProviderService {
             }
             this.logsService.addLog(applicationId, "GitLab repository created!");
 
-            this.generatorService.generateGitApplication(
-                user,
-                applicationId,
-                applicationConfiguration,
-                group,
-                repositoryName,
-                GitProvider.GITLAB
-            );
+            this.generatorService.pushGeneratedApplication(user, applicationId, workingDir, group, repositoryName, GitProvider.GITLAB);
 
             this.logsService.addLog(applicationId, "Generation finished");
         } catch (Exception e) {
             this.logsService.addLog(applicationId, "Error during generation: " + e.getMessage());
             this.logsService.addLog(applicationId, "Generation failed");
+        } finally {
+            if (workingDir != null) {
+                // Already gone after a successful push; left behind when the repository could not be created or pushed
+                this.generatorService.deleteGeneratedApplication(workingDir);
+            }
         }
     }
 

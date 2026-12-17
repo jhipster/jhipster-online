@@ -19,7 +19,9 @@
 package io.github.jhipster.online.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willDoNothing;
@@ -124,6 +126,7 @@ class JHipsterServiceTest {
         List<String> command = new ArrayList<>(
             List.of(
                 applicationProperties.getJhipsterCmd().getNodeCmd(),
+                "--max-old-space-size=" + applicationProperties.getJhipsterCmd().getMaxHeapMb(),
                 "--permission",
                 "--allow-fs-read=" + generatorDir.resolve("generator-jhipster").toRealPath(),
                 "--allow-fs-read=" + Path.of(System.getProperty("user.home"), ".yo-rc-global.json"),
@@ -145,8 +148,197 @@ class JHipsterServiceTest {
 
         jHipsterService.runProcess(generationId, tempDir.toFile(), "echo", "hello from the process");
 
-        verify(taskExecutor).execute(any(Runnable.class));
         verify(logsService).addLog(generationId, "hello from the process");
+    }
+
+    @Test
+    void shouldFailOnANonZeroExitAndKeepStderr(@TempDir Path tempDir) {
+        String generationId = "generation-id";
+
+        assertThatThrownBy(() -> jHipsterService.runProcess(generationId, tempDir.toFile(), "sh", "-c", "echo broken >&2; exit 3"))
+            .isInstanceOf(IOException.class)
+            .hasMessageContaining("exit code 3");
+        verify(logsService).addLog(generationId, "broken");
+    }
+
+    @Test
+    void shouldCloseStdinSoThatAPromptFailsAtOnce(@TempDir Path tempDir) throws IOException {
+        String generationId = "generation-id";
+
+        jHipsterService.runProcess(generationId, tempDir.toFile(), "sh", "-c", "read answer; echo \"read: [$answer]\"");
+
+        verify(logsService).addLog(generationId, "read: []");
+    }
+
+    @Test
+    void aChildLeftBehindIsFoundByTheRunMarker(@TempDir Path tempDir) throws Exception {
+        // The parent exits at once, before any tracker could list its child: the child keeps the run's marker
+        assumeTrue(Files.isDirectory(Path.of("/proc")), "needs /proc");
+        String marker = GeneratorProcesses.RUN_MARKER + "=" + java.util.UUID.randomUUID();
+        ProcessBuilder builder = new ProcessBuilder("sh", "-c", "sleep 20 >/dev/null 2>&1 & echo $!").directory(tempDir.toFile());
+        builder.environment().put(GeneratorProcesses.RUN_MARKER, marker.substring(GeneratorProcesses.RUN_MARKER.length() + 1));
+        Process parent = builder.start();
+        long child = Long.parseLong(new String(parent.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).strip());
+        parent.waitFor();
+        try {
+            assertThat(GeneratorProcesses.markedProcesses(marker)).extracting(ProcessHandle::pid).containsExactly(child);
+            assertThat(GeneratorProcesses.markedProcesses(marker + "0")).isEmpty();
+        } finally {
+            ProcessHandle.of(child).ifPresent(ProcessHandle::destroyForcibly);
+        }
+    }
+
+    @Test
+    void aChildThatKeepsTheOutputOpenDoesNotHoldTheRun(@TempDir Path tempDir) throws Exception {
+        // The parent exits with 0 while the output is being read, but the child it leaves behind holds stdout open:
+        // the run ends shortly after the parent, succeeds, and the child, reparented by then, is killed
+        String generationId = "generation-id";
+        List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+        willAnswer(invocation -> lines.add(invocation.getArgument(1)))
+            .given(logsService)
+            .addLog(any(), any());
+        Integer previousTimeout = applicationProperties.getJhipsterCmd().getTimeout();
+        applicationProperties.getJhipsterCmd().setTimeout(60);
+        try {
+            JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+            java.util.concurrent.CompletableFuture<Throwable> run = startWithAChildHoldingTheOutput(
+                service,
+                generationId,
+                tempDir,
+                lines,
+                0
+            );
+            long exited = System.nanoTime();
+
+            Throwable thrown = run.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(thrown).isNull();
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - exited)).isLessThan(java.time.Duration.ofSeconds(10));
+            assertChildStopped(lines);
+        } finally {
+            applicationProperties.getJhipsterCmd().setTimeout(previousTimeout);
+        }
+    }
+
+    @Test
+    void aFailedRunWithAChildHoldingTheOutputReportsTheExitCode(@TempDir Path tempDir) throws Exception {
+        String generationId = "generation-id";
+        List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+        willAnswer(invocation -> lines.add(invocation.getArgument(1)))
+            .given(logsService)
+            .addLog(any(), any());
+        Integer previousTimeout = applicationProperties.getJhipsterCmd().getTimeout();
+        applicationProperties.getJhipsterCmd().setTimeout(60);
+        try {
+            JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+            java.util.concurrent.CompletableFuture<Throwable> run = startWithAChildHoldingTheOutput(
+                service,
+                generationId,
+                tempDir,
+                lines,
+                3
+            );
+
+            Throwable thrown = run.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(thrown).isInstanceOf(IOException.class).hasMessageContaining("exit code 3");
+            assertChildStopped(lines);
+        } finally {
+            applicationProperties.getJhipsterCmd().setTimeout(previousTimeout);
+        }
+    }
+
+    @Test
+    void aDetachedChildIsStoppedOnceTheGeneratorHasExited(@TempDir Path tempDir) throws Exception {
+        // The child does not hold the output: the read ends with the parent, and the child must not outlive the run
+        String generationId = "generation-id";
+        List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+        willAnswer(invocation -> lines.add(invocation.getArgument(1)))
+            .given(logsService)
+            .addLog(any(), any());
+
+        jHipsterService.runProcess(generationId, tempDir.toFile(), "sh", "-c", "sleep 20 >/dev/null 2>&1 & echo \"child $!\"; sleep 0.5");
+
+        assertChildStopped(lines);
+    }
+
+    /**
+     * Starts a run whose parent leaves a child holding stdout open, then exits with {@code exitCode} once the reader
+     * has read its lines and the tracker has had time to record the child (without {@code /proc}, as on macOS, the
+     * tracker is the only way to find a reparented child).
+     */
+    private java.util.concurrent.CompletableFuture<Throwable> startWithAChildHoldingTheOutput(
+        JHipsterService service,
+        String generationId,
+        Path tempDir,
+        List<String> lines,
+        int exitCode
+    ) throws Exception {
+        java.util.concurrent.CompletableFuture<Throwable> run = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+            catchThrowable(() ->
+                service.runProcess(
+                    generationId,
+                    tempDir.toFile(),
+                    "sh",
+                    "-c",
+                    "sleep 20 & echo \"child $!\"; echo started; while [ ! -f go ]; do sleep 0.05; done; exit " + exitCode
+                )
+            )
+        );
+        long readDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (!lines.contains("started") && System.nanoTime() < readDeadline) {
+            Thread.sleep(10);
+        }
+        assertThat(lines).contains("started");
+        Thread.sleep(500);
+        Files.writeString(tempDir.resolve("go"), "");
+        return run;
+    }
+
+    private static void assertChildStopped(List<String> lines) {
+        long child = Long.parseLong(lines.get(0).substring("child ".length()));
+        assertThat(ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false)).isFalse();
+    }
+
+    @Test
+    void aStalledInstallPathProbeFailsAtTheTimeoutAndIsRetried() throws Exception {
+        Integer previousTimeout = applicationProperties.getJhipsterCmd().getTimeout();
+        String previousCmd = applicationProperties.getJhipsterCmd().getCmd();
+        applicationProperties.getJhipsterCmd().setTimeout(1);
+        // Stays alive without printing anything: the read stalls until the deadline. (A parent that exits at once
+        // would not do: the JDK may replace the pipe of an exited process with an empty stream before the read.)
+        applicationProperties.getJhipsterCmd().setCmd(createFakeJHipsterCommand("sleep 20").toString());
+        try {
+            JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+            long start = System.nanoTime();
+
+            assertThatThrownBy(service::installPath).isInstanceOf(IOException.class).hasMessageContaining("Timeout");
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(5));
+
+            // Nothing was cached: a later call runs the probe again
+            assertThatThrownBy(service::installPath).isInstanceOf(IOException.class);
+            assertThat(fakeJHipsterInvocations()).isEqualTo(2);
+        } finally {
+            applicationProperties.getJhipsterCmd().setTimeout(previousTimeout);
+            applicationProperties.getJhipsterCmd().setCmd(previousCmd);
+        }
+    }
+
+    @Test
+    void aProcessStillRunningAtTheDeadlineIsStopped(@TempDir Path tempDir) {
+        String generationId = "generation-id";
+        Integer previousTimeout = applicationProperties.getJhipsterCmd().getTimeout();
+        applicationProperties.getJhipsterCmd().setTimeout(1);
+        try {
+            JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+            long start = System.nanoTime();
+
+            assertThatThrownBy(() -> service.runProcess(generationId, tempDir.toFile(), "sh", "-c", "echo started; sleep 20"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("took longer than 1 seconds");
+
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(5));
+        } finally {
+            applicationProperties.getJhipsterCmd().setTimeout(previousTimeout);
+        }
     }
 
     @Test
@@ -250,7 +442,8 @@ class JHipsterServiceTest {
                 expectedJHipsterCommand(
                     tempDir,
                     "ci-cd",
-                    "--autoconfigure-" + ciCdTool.command(),
+                    ciCdTool.command(),
+                    "--defaults",
                     "--skip-checks",
                     "--skip-install",
                     "--skip-cache",
@@ -261,7 +454,7 @@ class JHipsterServiceTest {
 
         jHipsterServiceSpy.addCiCd(generationId, tempDir.toFile(), ciCdTool);
 
-        verify(logsService).addLog(generationId, "Running `jhipster ci-cd`");
+        verify(logsService).addLog(generationId, "Running `jhipster ci-cd jenkins`");
         verify(jHipsterServiceSpy).runProcess(
             generationId,
             tempDir.toFile(),
@@ -269,7 +462,8 @@ class JHipsterServiceTest {
             expectedJHipsterCommand(
                 tempDir,
                 "ci-cd",
-                "--autoconfigure-" + ciCdTool.command(),
+                ciCdTool.command(),
+                "--defaults",
                 "--skip-checks",
                 "--skip-install",
                 "--skip-cache",

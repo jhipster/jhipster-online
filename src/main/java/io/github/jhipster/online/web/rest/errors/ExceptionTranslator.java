@@ -40,6 +40,7 @@ import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.security.access.AccessDeniedException;
@@ -108,7 +109,19 @@ public class ExceptionTranslator extends ResponseEntityExceptionHandler {
         HttpStatusCode statusCode,
         WebRequest request
     ) {
-        body = body == null ? wrapAndCustomizeProblem(ex, (NativeWebRequest) request) : body;
+        if (body == null) {
+            body = wrapAndCustomizeProblem(ex, (NativeWebRequest) request);
+        } else if (body instanceof ProblemDetail problem && !(body instanceof ProblemDetailWithCause)) {
+            // Spring's own problem (malformed JSON, a conversion failure): keep its status and detail, add what the
+            // website reads
+            Map<String, Object> properties = problem.getProperties();
+            if (properties == null || !properties.containsKey(MESSAGE_KEY)) {
+                problem.setProperty(MESSAGE_KEY, "error.http." + problem.getStatus());
+            }
+            if (properties == null || !properties.containsKey(PATH_KEY)) {
+                problem.setProperty(PATH_KEY, getPathValue((NativeWebRequest) request));
+            }
+        }
         return super.handleExceptionInternal(ex, body, headers, statusCode, request);
     }
 
@@ -149,8 +162,9 @@ public class ExceptionTranslator extends ResponseEntityExceptionHandler {
         // higher precedence to Custom/ResponseStatus types
         String title = extractTitle(err, problem.getStatus());
         String problemTitle = problem.getTitle();
-        // A BadRequestAlertException keeps its own message as title, as it did before the upgrade
-        if (problemTitle == null || (!problemTitle.equals(title) && !(err instanceof BadRequestAlertException))) {
+        // A BadRequestAlertException, and a service exception mapped to a web one above, keep their own title, as they
+        // did before the upgrade
+        if (problemTitle == null || (!problemTitle.equals(title) && !keepsOwnTitle(err))) {
             problem.setTitle(title);
         }
 
@@ -175,6 +189,15 @@ public class ExceptionTranslator extends ResponseEntityExceptionHandler {
         problem.setCause(buildCause(err.getCause(), request).orElse(null));
 
         return problem;
+    }
+
+    private static boolean keepsOwnTitle(Throwable err) {
+        return (
+            err instanceof BadRequestAlertException ||
+            err instanceof io.github.jhipster.online.service.UsernameAlreadyUsedException ||
+            err instanceof io.github.jhipster.online.service.EmailAlreadyUsedException ||
+            err instanceof io.github.jhipster.online.service.InvalidPasswordException
+        );
     }
 
     private String extractTitle(Throwable err, int statusCode) {
