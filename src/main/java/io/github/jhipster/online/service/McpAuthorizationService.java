@@ -225,12 +225,16 @@ public class McpAuthorizationService {
                 "or authorization_code_expires_at is not null) " +
                 "and (refresh_token_expires_at is null or refresh_token_expires_at < ?) " +
                 "and (access_token_expires_at is null or access_token_expires_at < ?) " +
-                "and (authorization_code_expires_at is null or authorization_code_expires_at < ?)) " +
+                "and (authorization_code_expires_at is null or authorization_code_expires_at < ?) " +
+                // An access token a refresh replaced still works until it expires, and needs its authorization row
+                "and not exists (select 1 from mcp_retired_access_token r " +
+                "where r.authorization_id = oauth2_authorization.id and r.expires_at > ?)) " +
                 "or (refresh_token_expires_at is null and access_token_expires_at is null " +
                 "and authorization_code_expires_at is null and created_at < ?)",
             dayAgo,
             dayAgo,
             dayAgo,
+            Timestamp.from(now),
             dayAgo
         );
         // A consent is the grant: while it covers the requested scopes, Spring Authorization Server skips the consent

@@ -1206,6 +1206,45 @@ class McpAuthorizationIT {
     }
 
     @Test
+    void anAuthorizationIsKeptWhileAReplacedAccessTokenWorks() throws Exception {
+        String clientId = register("jdl:read").get("client_id").asString();
+        Tokens tokens = authorize(clientId, "jdl:read");
+        mockMvc
+            .perform(
+                post("/oauth2/token")
+                    .param("grant_type", "refresh_token")
+                    .param("refresh_token", tokens.refreshToken())
+                    .param("client_id", clientId)
+            )
+            .andExpect(status().isOk());
+        String registeredClientId = registeredClientRepository.findByClientId(clientId).getId();
+        // Every current credential expired two days ago, but the access token the refresh replaced lives on
+        java.sql.Timestamp twoDaysAgo = java.sql.Timestamp.from(Instant.now().minus(2, java.time.temporal.ChronoUnit.DAYS));
+        java.sql.Timestamp later = java.sql.Timestamp.from(Instant.now().plusSeconds(3600));
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbcTemplate.update(
+                "update oauth2_authorization set refresh_token_expires_at = ?, access_token_expires_at = ?, " +
+                    "authorization_code_expires_at = ? where registered_client_id = ?",
+                twoDaysAgo,
+                twoDaysAgo,
+                twoDaysAgo,
+                registeredClientId
+            );
+            jdbcTemplate.update(
+                "update mcp_retired_access_token set expires_at = ? where authorization_id in " +
+                    "(select id from oauth2_authorization where registered_client_id = ?)",
+                later,
+                registeredClientId
+            );
+        });
+
+        mcpAuthorizationService.removeExpired();
+
+        String rows = "select count(*) from oauth2_authorization where registered_client_id = ?";
+        assertThat(jdbcTemplate.queryForObject(rows, Integer.class, registeredClientId)).isEqualTo(1);
+    }
+
+    @Test
     void anAuthorizationIsKeptWhileItsLongestLivedTokenWorks() throws Exception {
         String clientId = register("jdl:read").get("client_id").asString();
         Tokens tokens = authorize(clientId, "jdl:read");
