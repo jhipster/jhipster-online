@@ -206,7 +206,10 @@ public class ClientMetadataDocumentFetcher {
         } catch (InterruptedException e) {
             lookup.interrupt();
             Thread.currentThread().interrupt();
-            throw InvalidClientMetadataException.temporary("interrupted while resolving the host of client_id", e);
+            // The caller was cancelled: says nothing about the client's document, so not remembered as its failure
+            ServerBusyException cancelled = new ServerBusyException("interrupted while resolving the host of client_id");
+            cancelled.initCause(e);
+            throw cancelled;
         }
     }
 
@@ -372,6 +375,9 @@ public class ClientMetadataDocumentFetcher {
         return bytes;
     }
 
+    /** The most trailer lines a chunked response may end with. */
+    private static final int MAX_TRAILER_LINES = 32;
+
     private byte[] readChunked(InputStream in) throws IOException {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         while (true) {
@@ -384,6 +390,13 @@ public class ClientMetadataDocumentFetcher {
                 throw new InvalidClientMetadataException("the client metadata server sent an invalid chunk");
             }
             if (size == 0) {
+                // The trailer section, through the empty line that ends the message: a connection closed before it
+                // may have cut the response short
+                for (int trailers = 0; !readLine(in).isEmpty(); trailers++) {
+                    if (trailers >= MAX_TRAILER_LINES) {
+                        throw new InvalidClientMetadataException("the client metadata server sent too many trailer lines");
+                    }
+                }
                 return body.toByteArray();
             }
             if (size < 0 || size > properties.getMaxBytes() - body.size()) {
@@ -394,7 +407,9 @@ public class ClientMetadataDocumentFetcher {
                 throw new IOException("the connection closed in the middle of a chunk");
             }
             body.write(chunk);
-            readLine(in);
+            if (!readLine(in).isEmpty()) {
+                throw new InvalidClientMetadataException("the client metadata server sent an invalid chunk");
+            }
         }
     }
 
@@ -622,6 +637,7 @@ public class ClientMetadataDocumentFetcher {
     }
 
     /** This server's own load, not the client's document: temporary, and not remembered as a failure of the client. */
+    /** A temporary failure that comes from this server (its load, or a cancelled request), not from the client's document. */
     static class ServerBusyException extends InvalidClientMetadataException {
 
         ServerBusyException(String message) {
