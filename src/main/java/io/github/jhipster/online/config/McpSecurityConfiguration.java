@@ -494,7 +494,8 @@ public class McpSecurityConfiguration {
         RateLimitService rateLimitService,
         JdbcTemplate jdbcTemplate
     ) {
-        DaoAuthenticationProvider authenticationProvider = new DaoAuthenticationProvider(userDetailsService);
+        // Records the password hash it checks, so the sign-in session is bound to the credentials that passed
+        DaoAuthenticationProvider authenticationProvider = SignInSessionCredentialsFilter.authenticationProvider(userDetailsService);
         authenticationProvider.setPasswordEncoder(passwordEncoder);
         // The principal is stored with each authorization, as JSON: keep it a plain login.
         authenticationProvider.setForcePrincipalAsString(true);
