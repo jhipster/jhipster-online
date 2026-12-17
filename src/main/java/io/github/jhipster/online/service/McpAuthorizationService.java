@@ -211,13 +211,9 @@ public class McpAuthorizationService {
      * registered (or last fetched) more than {@value #UNUSED_CLIENT_RETENTION_DAYS} days ago.
      */
     @Scheduled(cron = "0 15 * * * ?")
-    // Not one transaction: each delete commits on its own, so this never holds retired-token locks while it waits for an
-    // authorization row that a refresh holds (a refresh locks the authorization, then writes its retired tokens)
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @Transactional
     public void removeExpired() {
         Instant now = Instant.now();
-        jdbcTemplate.update("delete from mcp_retired_refresh_token where expires_at < ?", Timestamp.from(now));
-        jdbcTemplate.update("delete from mcp_retired_access_token where expires_at < ?", Timestamp.from(now));
         Timestamp dayAgo = Timestamp.from(now.minus(1, ChronoUnit.DAYS));
         // A row left at the consent page (the tab was closed) has no code or token, so no expiry: it goes a day after
         // it was created, and its client can then be removed with the other unused ones.
@@ -249,6 +245,9 @@ public class McpAuthorizationService {
                 ")",
             liveParameters(nowTimestamp)
         );
+        // Last: authorization rows before retired tokens, the order a refresh takes them in, so the two cannot deadlock
+        jdbcTemplate.update("delete from mcp_retired_refresh_token where expires_at < ?", nowTimestamp);
+        jdbcTemplate.update("delete from mcp_retired_access_token where expires_at < ?", nowTimestamp);
         int clients = jdbcTemplate.update(
             "delete from oauth2_registered_client where client_id_issued_at < ? " +
                 "and id not in (select registered_client_id from oauth2_authorization_consent) " +

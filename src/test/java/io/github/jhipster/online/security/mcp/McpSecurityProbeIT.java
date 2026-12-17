@@ -55,6 +55,9 @@ class McpSecurityProbeIT {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private org.springframework.cache.CacheManager cacheManager;
+
     @AfterEach
     void cleanUp() {
         mcpAuthorizationService.revokeAll("user");
@@ -471,6 +474,10 @@ class McpSecurityProbeIT {
         user.setActivated(activated);
         user.setLangKey("en");
         userRepository.saveAndFlush(user);
+        // As the user service does: a cached copy of a user created by an earlier test has another password hash, and
+        // a sign-in checked against it is refused
+        cacheManager.getCache(UserRepository.USERS_BY_LOGIN_CACHE).evict(login);
+        cacheManager.getCache(UserRepository.USERS_BY_EMAIL_CACHE).evict(user.getEmail());
     }
 
     private JsonNode register(String scope, String name) throws Exception {
