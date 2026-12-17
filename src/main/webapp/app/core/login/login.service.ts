@@ -36,7 +36,12 @@ export class LoginService {
     return this.authServerProvider.login(credentials).pipe(mergeMap(() => this.accountService.identity(true)));
   }
 
+  /**
+   * Signs out of the website at once. Ending the assistant sign-in page's session goes on in the background, with its
+   * own warning if it fails: waiting for it before clearing the account would clear a login made meanwhile.
+   */
   logout(): void {
-    this.authServerProvider.logout().subscribe({ complete: () => this.accountService.authenticate(null) });
+    this.authServerProvider.logout().subscribe();
+    this.accountService.authenticate(null);
   }
 }

@@ -33,8 +33,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -44,9 +47,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * deleted: a session opened before must not approve an assistant for the account. A password change revokes the
  * assistants' grants, but the session would otherwise stay signed in until it expires.
  * <p>
- * At sign-in, the session keeps a fingerprint of the stored password hash (a SHA-256 of it, never the password); every
- * request of a signed-in session on the sign-in, consent and authorization pages compares it with the account's
- * current one.
+ * At sign-in, the session keeps a fingerprint of the password hash the submitted password was checked against (a
+ * SHA-256 of it, never the password); every request of a signed-in session on the sign-in, consent and authorization
+ * pages compares it with the account's current one. A sign-in whose hash was replaced between the check and the end of
+ * the sign-in is refused: the session would otherwise keep the new password's fingerprint for the old password.
  */
 public class SignInSessionCredentialsFilter extends OncePerRequestFilter {
 
@@ -60,11 +64,53 @@ public class SignInSessionCredentialsFilter extends OncePerRequestFilter {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    /** Signs in as usual, after keeping the fingerprint of the account's credentials in the session. */
+    /**
+     * The fingerprint of the password hash the current sign-in was checked against, from the provider to the success
+     * handler: both run on the request's thread, one after the other.
+     */
+    private static final ThreadLocal<String> VERIFIED_FINGERPRINT = new ThreadLocal<>();
+
+    /**
+     * A {@link DaoAuthenticationProvider} that records, for the success handler, the fingerprint of the password hash
+     * it checked the submitted password against.
+     */
+    public static DaoAuthenticationProvider authenticationProvider(UserDetailsService userDetailsService) {
+        return new DaoAuthenticationProvider(userDetailsService) {
+            @Override
+            public Authentication authenticate(Authentication authentication) {
+                VERIFIED_FINGERPRINT.remove();
+                return super.authenticate(authentication);
+            }
+
+            @Override
+            protected Authentication createSuccessAuthentication(Object principal, Authentication authentication, UserDetails user) {
+                VERIFIED_FINGERPRINT.set(fingerprintOf(user.getPassword()));
+                return super.createSuccessAuthentication(principal, authentication, user);
+            }
+        };
+    }
+
+    /**
+     * Signs in as usual, after keeping the fingerprint of the verified credentials in the session; refuses the sign-in
+     * when the account's credentials changed since they were checked.
+     */
     public AuthenticationSuccessHandler successHandler() {
         SavedRequestAwareAuthenticationSuccessHandler signedIn = new SavedRequestAwareAuthenticationSuccessHandler();
         return (request, response, authentication) -> {
-            request.getSession().setAttribute(FINGERPRINT_ATTRIBUTE, fingerprint(authentication.getName()));
+            String verified = VERIFIED_FINGERPRINT.get();
+            VERIFIED_FINGERPRINT.remove();
+            String current = fingerprint(authentication.getName());
+            if (verified == null || current == null || !current.equals(verified)) {
+                log.info("A sign-in of {} was refused: the password or the account changed while it was checked", authentication.getName());
+                HttpSession session = request.getSession(false);
+                if (session != null) {
+                    session.invalidate();
+                }
+                SecurityContextHolder.clearContext();
+                response.sendRedirect(request.getRequestURI() + "?error");
+                return;
+            }
+            request.getSession().setAttribute(FINGERPRINT_ATTRIBUTE, current);
             signedIn.onAuthenticationSuccess(request, response, authentication);
         };
     }
@@ -92,11 +138,16 @@ public class SignInSessionCredentialsFilter extends OncePerRequestFilter {
             String.class,
             login
         );
-        if (hashes.isEmpty() || hashes.get(0) == null) {
+        return hashes.isEmpty() ? null : fingerprintOf(hashes.get(0));
+    }
+
+    /** The SHA-256 of a stored password hash, or null for none. */
+    static String fingerprintOf(String passwordHash) {
+        if (passwordHash == null) {
             return null;
         }
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(hashes.get(0).getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(passwordHash.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

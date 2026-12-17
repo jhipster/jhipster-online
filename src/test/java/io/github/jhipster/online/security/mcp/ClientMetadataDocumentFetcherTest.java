@@ -323,19 +323,51 @@ class ClientMetadataDocumentFetcherTest {
             "HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\n",
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n7fffffffffffffff\r\n",
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+            // Data after a chunk instead of the line break that ends it
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}junk\r\n0\r\n\r\n",
             "garbage\r\n\r\n"
         )) {
             try (java.net.ServerSocket server = rawServer(response)) {
+                // Refused, not temporary: a temporary failure would let the repository keep serving a stored copy
                 assertThatThrownBy(() ->
                     fetcher.fetch("http://127.0.0.1:" + server.getLocalPort() + "/client-" + response.hashCode() + ".json", "id")
                 )
                     .as(response)
-                    .isInstanceOf(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class);
+                    .isInstanceOfSatisfying(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class, e ->
+                        assertThat(e.isTemporary()).as(response).isFalse()
+                    );
             }
         }
         assertThatThrownBy(() -> fetcher.fetch("https://example.com./client.json", "id"))
             .isInstanceOf(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class)
             .hasMessageContaining("dot");
+    }
+
+    @Test
+    void aChunkedResponseMustReachItsEnd() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure);
+        String chunk = Integer.toHexString(DOCUMENT.getBytes(StandardCharsets.UTF_8).length) + "\r\n" + DOCUMENT + "\r\n";
+        // Closed right after the last chunk's size line: the message may have been cut short
+        try (java.net.ServerSocket server = rawServer("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + chunk + "0\r\n")) {
+            assertThatThrownBy(() ->
+                fetcher.get(URI.create("http://127.0.0.1:" + server.getLocalPort() + "/client.json"), LOOPBACK)
+            ).isInstanceOfSatisfying(ClientMetadataDocumentFetcher.InvalidClientMetadataException.class, e ->
+                assertThat(e.isTemporary()).isTrue()
+            );
+        }
+        // A complete response, with or without trailers, is read
+        for (String end : List.of("0\r\n\r\n", "0\r\nX-Checksum: abc\r\n\r\n")) {
+            try (java.net.ServerSocket server = rawServer("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + chunk + end)) {
+                assertThat(
+                    new String(
+                        fetcher.get(URI.create("http://127.0.0.1:" + server.getLocalPort() + "/client.json"), LOOPBACK),
+                        StandardCharsets.UTF_8
+                    )
+                ).isEqualTo(DOCUMENT);
+            }
+        }
     }
 
     @Test
@@ -367,6 +399,46 @@ class ClientMetadataDocumentFetcherTest {
     }
 
     @Test
+    void aCancelledLookupIsNotRememberedAsAFailureOfTheClient() throws Exception {
+        ApplicationProperties.Mcp.ClientMetadata insecure = properties();
+        insecure.setAllowInsecure(true);
+        insecure.setTimeout(Duration.ofSeconds(10));
+        java.util.concurrent.CountDownLatch lookupStarted = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger lookups = new java.util.concurrent.atomic.AtomicInteger();
+        ClientMetadataDocumentFetcher fetcher = new ClientMetadataDocumentFetcher(insecure) {
+            @Override
+            InetAddress[] lookup(String host) throws java.net.UnknownHostException {
+                if (lookups.incrementAndGet() == 1) {
+                    lookupStarted.countDown();
+                    try {
+                        Thread.sleep(5_000);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                throw new java.net.UnknownHostException(host);
+            }
+        };
+        String clientId = "http://cancelled.test/client.json";
+        java.util.concurrent.atomic.AtomicReference<Throwable> first = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread caller = Thread.ofVirtual().start(() -> {
+            try {
+                fetcher.fetch(clientId, "id");
+            } catch (Throwable e) {
+                first.set(e);
+            }
+        });
+        assertThat(lookupStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        caller.interrupt();
+        caller.join(Duration.ofSeconds(5));
+        assertThat(first.get()).hasMessageContaining("interrupted");
+
+        // The next request for the same client looks it up again instead of getting the cancellation back
+        assertThatThrownBy(() -> fetcher.fetch(clientId, "id")).hasMessageContaining("could not be resolved");
+        assertThat(lookups.get()).isEqualTo(2);
+    }
+
+    @Test
     void lookupsThatOutliveTheirDeadlineStillCountAgainstTheDnsLimit() throws Exception {
         ApplicationProperties.Mcp.ClientMetadata insecure = properties();
         insecure.setAllowInsecure(true);
@@ -389,22 +461,26 @@ class ClientMetadataDocumentFetcherTest {
                 throw new java.net.UnknownHostException(host);
             }
         };
-        for (int i = 0; i < ClientMetadataDocumentFetcher.MAX_DNS_LOOKUPS; i++) {
-            String clientId = "http://stuck-" + i + ".test/client.json";
-            assertThatThrownBy(() -> fetcher.fetch(clientId, "id")).hasMessageContaining("in time");
+        try {
+            for (int i = 0; i < ClientMetadataDocumentFetcher.MAX_DNS_LOOKUPS; i++) {
+                String clientId = "http://stuck-" + i + ".test/client.json";
+                assertThatThrownBy(() -> fetcher.fetch(clientId, "id")).hasMessageContaining("in time");
+            }
+
+            // Every fetch slot is free again, but the resolver is not: the next lookup is not started
+            assertThatThrownBy(() -> fetcher.fetch("http://next.test/client.json", "id")).isInstanceOfSatisfying(
+                ClientMetadataDocumentFetcher.InvalidClientMetadataException.class,
+                e -> {
+                    assertThat(e.isTemporary()).isTrue();
+                    assertThat(e).hasMessageContaining("being resolved");
+                }
+            );
+        } finally {
+            // Released whatever happens above: the stuck lookups ignore interrupts and would never end otherwise
+            resolverAnswers.countDown();
         }
 
-        // Every fetch slot is free again, but the resolver is not: the next lookup is not started
-        assertThatThrownBy(() -> fetcher.fetch("http://next.test/client.json", "id")).isInstanceOfSatisfying(
-            ClientMetadataDocumentFetcher.InvalidClientMetadataException.class,
-            e -> {
-                assertThat(e.isTemporary()).isTrue();
-                assertThat(e).hasMessageContaining("being resolved");
-            }
-        );
-
         // Once the stuck lookups end, the same client is looked up again: the busy resolver was not its failure
-        resolverAnswers.countDown();
         long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (finished.get() < ClientMetadataDocumentFetcher.MAX_DNS_LOOKUPS && System.nanoTime() < until) {
             Thread.sleep(10);

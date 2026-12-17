@@ -334,7 +334,8 @@ class McpAuthorizationIT {
         ExecutorService executor = Executors.newFixedThreadPool(2);
         List<MvcResult> results;
         try {
-            List<Future<MvcResult>> futures = executor.invokeAll(List.of(refresh, refresh));
+            // Bounded: a refresh that stalls fails the test instead of holding it
+            List<Future<MvcResult>> futures = executor.invokeAll(List.of(refresh, refresh), 30, TimeUnit.SECONDS);
             results = List.of(futures.get(0).get(), futures.get(1).get());
         } finally {
             executor.shutdownNow();
@@ -577,8 +578,10 @@ class McpAuthorizationIT {
             .andExpect(status().isUnauthorized());
     }
 
-    @Test
-    void revokingAnAccessTokenThatARefreshReplacedEndsTheGrant() throws Exception {
+    /** Each variant on a fresh grant: a request that follows another one would find the grant already ended. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = { true, false })
+    void revokingAnAccessTokenThatARefreshReplacedEndsTheGrant(boolean withTypeHint) throws Exception {
         String clientId = register("jdl:read").get("client_id").asString();
         String otherClientId = register("jdl:read").get("client_id").asString();
         Tokens tokens = authorize(clientId, "jdl:read");
@@ -603,14 +606,11 @@ class McpAuthorizationIT {
         mockMvc.perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + newAccessToken)).andExpect(status().isOk());
 
         // Its own client can, with or without a type hint, and the whole grant ends
-        mockMvc
-            .perform(
-                post("/oauth2/revoke")
-                    .param("token", tokens.accessToken())
-                    .param("token_type_hint", "access_token")
-                    .param("client_id", clientId)
-            )
-            .andExpect(status().isOk());
+        var revocation = post("/oauth2/revoke").param("token", tokens.accessToken()).param("client_id", clientId);
+        if (withTypeHint) {
+            revocation.param("token_type_hint", "access_token");
+        }
+        mockMvc.perform(revocation).andExpect(status().isOk());
         mockMvc
             .perform(get("/mcp/test").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.accessToken()))
             .andExpect(status().isUnauthorized());
@@ -1179,6 +1179,15 @@ class McpAuthorizationIT {
             .perform(get("/api/account/mcp-authorizations").header(HttpHeaders.AUTHORIZATION, "Bearer " + websiteToken()))
             .andExpect(jsonPath("$[?(@.clientId == '" + clientId + "')]").isEmpty())
             .andExpect(jsonPath("$[?(@.clientId == '" + liveClientId + "')]").isNotEmpty());
+
+        // Before the cleanup runs, its consent, which the user can no longer revoke from the page, is not reused either
+        MvcResult beforeCleanup = mockMvc
+            .perform(authorizeRequest(clientId, "jdl:read", Pkce.create()).session(login()))
+            .andExpect(status().is3xxRedirection())
+            .andReturn();
+        assertThat(UriComponentsBuilder.fromUriString(beforeCleanup.getResponse().getRedirectedUrl()).build().getPath()).isEqualTo(
+            "/oauth2/consent"
+        );
 
         // The cleanup removes its consent too, and keeps the consent of the client that still has tokens
         mcpAuthorizationService.removeExpired();
