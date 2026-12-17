@@ -57,6 +57,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.login = :login")
     Optional<User> findOneForUpdateByLogin(@Param("login") String login);
 
+    /** Loads the user with this reset key and locks its row, as {@link #findOneForUpdateById}. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.resetKey = :resetKey")
+    Optional<User> findOneForUpdateByResetKey(@Param("resetKey") String resetKey);
+
     @EntityGraph(attributePaths = "authorities")
     Optional<User> findOneWithAuthoritiesById(Long id);
 
