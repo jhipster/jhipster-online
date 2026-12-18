@@ -93,7 +93,8 @@ class UserServiceResetLockIT {
                     assertThat(userRepository.findOneForUpdateByResetKey(RESET_KEY)).isPresent();
                     locked.countDown();
                     try {
-                        release.await(30, TimeUnit.SECONDS);
+                        // A hold that expired would let the reset commit before the other lock is tried
+                        assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
