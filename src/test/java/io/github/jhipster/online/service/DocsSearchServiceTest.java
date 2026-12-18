@@ -138,6 +138,22 @@ class DocsSearchServiceTest {
         );
     }
 
+    @Test
+    void pageUrisCountAPageOnceWhateverItsFragments() {
+        ApplicationProperties properties = new ApplicationProperties();
+        properties.getMcp().getDocs().setMaxPages(2);
+        DocsSearchService service = new DocsSearchService(properties);
+        URI site = URI.create("https://www.jhipster.tech/");
+        String sitemap =
+            loc("https://www.jhipster.tech/guide/#install") +
+            loc("https://www.jhipster.tech/guide/#upgrade") +
+            loc("https://www.jhipster.tech/reference/");
+        assertThat(service.pageUris(site, sitemap)).containsExactly(
+            URI.create("https://www.jhipster.tech/guide/"),
+            URI.create("https://www.jhipster.tech/reference/")
+        );
+    }
+
     private static String loc(String url) {
         return "<url><loc>" + url + "</loc></url>";
     }

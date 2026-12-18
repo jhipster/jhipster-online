@@ -232,14 +232,15 @@ public class McpDiagramTools implements McpToolProvider {
 
     /**
      * The Mermaid crow's foot for a relationship seen from its declaring side: required makes the other end mandatory,
-     * inverseRequired the declaring end.
+     * inverseRequired the declaring end. A collection end is always zero or more: generator-jhipster 9.5.0 checks a
+     * required collection only for null (@NotNull on an owning many-to-many, nothing on a one-to-many, no form
+     * validator on either), so an empty one is valid.
      */
     static String cardinality(String type, boolean required, boolean inverseRequired) {
         String toOne = required ? "||" : "o|";
         String fromOne = inverseRequired ? "||" : "|o";
-        // A required collection end holds at least one.
-        String toMany = required ? "|{" : "o{";
-        String fromMany = inverseRequired ? "}|" : "}o";
+        String toMany = "o{";
+        String fromMany = "}o";
         return switch (type) {
             case "one-to-one" -> fromOne + "--" + toOne;
             case "one-to-many" -> fromOne + "--" + toMany;

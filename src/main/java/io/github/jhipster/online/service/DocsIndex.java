@@ -59,6 +59,9 @@ public final class DocsIndex {
 
     private static final int HEADING_WEIGHT = 3;
 
+    /** The most page title and heading terms indexed per section: every section of a page repeats the page title. */
+    static final int MAX_HEADING_TERMS = 64;
+
     private final List<Section> sections;
 
     private final List<Map<String, Integer>> termFrequencies;
@@ -82,7 +85,8 @@ public final class DocsIndex {
             Section section = sections.get(i);
             Map<String, Integer> frequencies = new HashMap<>();
             int length = 0;
-            for (String token : tokens(section.pageTitle() + " " + section.heading())) {
+            List<String> headingTerms = tokens(section.pageTitle() + " " + section.heading());
+            for (String token : headingTerms.subList(0, Math.min(headingTerms.size(), MAX_HEADING_TERMS))) {
                 frequencies.merge(token, HEADING_WEIGHT, Integer::sum);
                 length += HEADING_WEIGHT;
             }
@@ -310,13 +314,27 @@ public final class DocsIndex {
      */
     private static String contentElement(String html) {
         boolean article = false;
+        // Skipped as the extraction skips them: a main inside a template is not the page's content
+        int dropDepth = 0;
+        String dropped = null;
         Scanner scanner = new Scanner(html);
         for (Scanner.Token token = scanner.next(); token != null; token = scanner.next()) {
             if (token.kind() == Scanner.Kind.START) {
-                if ("main".equals(token.name())) {
+                String name = token.name();
+                if (dropDepth > 0) {
+                    if (name.equals(dropped)) {
+                        dropDepth++;
+                    }
+                } else if (DROPPED.contains(name) && !token.selfClosing()) {
+                    dropped = name;
+                    dropDepth = 1;
+                } else if ("main".equals(name)) {
                     return "main";
+                } else {
+                    article |= "article".equals(name);
                 }
-                article |= "article".equals(token.name());
+            } else if (token.kind() == Scanner.Kind.END && dropDepth > 0 && token.name().equals(dropped) && --dropDepth == 0) {
+                dropped = null;
             }
         }
         return article ? "article" : null;
@@ -426,6 +444,9 @@ public final class DocsIndex {
 
         private final Map<String, int[]> searches = new HashMap<>();
 
+        /** Tags that start before it end at their first '>': a quote that never closed was found further on. */
+        private int plainUntil = -1;
+
         Scanner(String html) {
             this.html = html;
             this.lower = lowerKeepingLength(html);
@@ -455,21 +476,29 @@ public final class DocsIndex {
 
         /**
          * The '>' that ends the tag starting at {@code from}, skipping those inside quoted attribute values; with a
-         * quote that never closes, the first '>'. -1 when there is none.
+         * quote that never closes, the first '>', for this tag and every later one. -1 when there is none.
          */
         private int tagEnd(int from) {
             int first = find(">", from);
+            if (first == -1 || from < plainUntil) {
+                return first;
+            }
             int i = from;
             int gt = first;
             while (gt != -1) {
-                int dq = find("\"", i);
-                int sq = find("'", i);
-                int quote = dq == -1 ? sq : sq == -1 ? dq : Math.min(dq, sq);
-                if (quote == -1 || quote > gt) {
+                // Only the quotes before this '>' matter, so the search for one never goes past it
+                int quote = i;
+                while (quote < gt && html.charAt(quote) != '"' && html.charAt(quote) != '\'') {
+                    quote++;
+                }
+                if (quote == gt) {
                     return gt;
                 }
-                int close = find(quote == dq ? "\"" : "'", quote + 1);
+                int close = html.indexOf(html.charAt(quote), quote + 1);
                 if (close == -1) {
+                    // Nothing after this quote closes it: the tags that follow are read without quotes, so the
+                    // recovery does not scan the rest of the page again for each of them
+                    plainUntil = html.length();
                     return first;
                 }
                 i = close + 1;
@@ -583,12 +612,17 @@ public final class DocsIndex {
     /** About {@value #SNIPPET_CHARS} characters around the first query term in the text. */
     static String snippet(String text, Set<String> terms) {
         String flat = text.replace('\n', ' ');
-        String lower = lowerKeepingLength(flat);
+        // The words of the text, tokenized as the ranking tokenizes them, at their offsets in the text: lower casing
+        // can split a word (the dotted capital I of "İsmail" becomes an "i" and a combining dot, so its only term is
+        // "smail"), so each word of the text is matched by its own terms
         int at = -1;
-        for (String term : terms) {
-            Matcher matcher = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(term) + "(?![\\p{L}\\p{N}])").matcher(lower);
-            if (matcher.find() && (at < 0 || matcher.start() < at)) {
-                at = matcher.start();
+        Matcher word = TOKEN.matcher(flat);
+        while (at < 0 && word.find()) {
+            for (String token : tokens(word.group())) {
+                if (terms.contains(token)) {
+                    at = word.start();
+                    break;
+                }
             }
         }
         int from = Math.max(0, at < 0 ? 0 : at - SNIPPET_CHARS / 3);
