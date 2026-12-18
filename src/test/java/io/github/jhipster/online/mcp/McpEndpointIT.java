@@ -196,6 +196,19 @@ class McpEndpointIT {
     }
 
     @Test
+    void anAcceptHeaderSplitOverTwoLinesIsRead() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(uri())
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .header("Accept", "text/event-stream")
+            .header("Authorization", "Bearer " + token)
+            .header("MCP-Protocol-Version", LEGACY)
+            .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(legacyRequest("tools/list", Map.of()))))
+            .build();
+        assertThat(http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void corsPreflightOnlyForAllowedOrigins() throws Exception {
         HttpResponse<String> refused = preflight("https://evil.example");
         assertThat(refused.statusCode()).isEqualTo(403);

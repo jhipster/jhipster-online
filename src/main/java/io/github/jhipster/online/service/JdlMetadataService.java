@@ -178,7 +178,13 @@ public class JdlMetadataService {
      * @return the updated model, or empty when the user does not own it
      */
     public Optional<JdlMetadata> updateOwned(String id, String userLogin, String name, String content, Boolean isPublic) {
-        Optional<JdlMetadata> owned = findOwned(id, userLogin);
+        // From the database, not the second-level cache: a stale cached visibility must not be the one written back
+        Optional<JdlMetadata> owned =
+            id == null || userLogin == null
+                ? Optional.empty()
+                : jdlMetadataRepository
+                      .findOneFromDatabaseById(id)
+                      .filter(jdlMetadata -> jdlMetadata.getUser() != null && userLogin.equals(jdlMetadata.getUser().getLogin()));
         if (owned.isEmpty()) {
             return Optional.empty();
         }

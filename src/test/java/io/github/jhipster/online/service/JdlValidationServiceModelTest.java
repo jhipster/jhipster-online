@@ -83,4 +83,17 @@ class JdlValidationServiceModelTest {
         JdlValidationService.hasApplicationBlock(hostile);
         assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(1000);
     }
+
+    @Test
+    void anApplicationBlockInsideALiteralIsNotABlock() {
+        assertThat(JdlValidationService.hasApplicationBlock("entity A { code String pattern(/application {/) }")).isFalse();
+        assertThat(JdlValidationService.hasApplicationBlock("entity A { code String pattern(/a\\/application {/) }")).isFalse();
+        assertThat(JdlValidationService.hasApplicationBlock("/** \"application { \" */ entity A")).isFalse();
+        assertThat(JdlValidationService.hasApplicationBlock("entity A { code String pattern(/x/) }\napplication { config { } }")).isTrue();
+        assertThat(JdlValidationService.hasApplicationBlock("application { config { baseName \"a/b\" } }")).isTrue();
+        String hostile = "\"/".repeat(128 * 1024);
+        long start = System.nanoTime();
+        JdlValidationService.hasApplicationBlock(hostile);
+        assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(1000);
+    }
 }

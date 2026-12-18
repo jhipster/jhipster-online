@@ -344,7 +344,41 @@ public class JdlValidationService {
     }
 
     static boolean hasApplicationBlock(String jdl) {
-        return APPLICATION_BLOCK.matcher(withoutComments(jdl)).find();
+        return APPLICATION_BLOCK.matcher(withoutCommentsAndLiterals(jdl)).find();
+    }
+
+    /**
+     * The JDL with each comment, string and regular expression ({@code pattern(/.../)}) replaced by a space, in one
+     * pass from left to right as the generator's lexer reads them: {@code application {} inside one is not a block.
+     * An unclosed one runs to the end of the text (a string or a regular expression, to the end of its line).
+     */
+    static String withoutCommentsAndLiterals(String jdl) {
+        StringBuilder out = new StringBuilder(jdl.length());
+        int i = 0;
+        int n = jdl.length();
+        while (i < n) {
+            char c = jdl.charAt(i);
+            if (c == '/' && i + 1 < n && jdl.charAt(i + 1) == '*') {
+                int end = jdl.indexOf("*/", i + 2);
+                i = end < 0 ? n : end + 2;
+                out.append(' ');
+            } else if (c == '/' && i + 1 < n && jdl.charAt(i + 1) == '/') {
+                int end = jdl.indexOf('\n', i + 2);
+                i = end < 0 ? n : end;
+                out.append(' ');
+            } else if (c == '"' || c == '/') {
+                i++;
+                while (i < n && jdl.charAt(i) != c && jdl.charAt(i) != '\n') {
+                    i += jdl.charAt(i) == '\\' ? 2 : 1;
+                }
+                i = Math.min(n, i < n && jdl.charAt(i) == c ? i + 1 : i);
+                out.append(' ');
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
     }
 
     /**

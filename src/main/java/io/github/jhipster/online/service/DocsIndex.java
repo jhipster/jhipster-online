@@ -59,7 +59,10 @@ public final class DocsIndex {
 
     private static final int HEADING_WEIGHT = 3;
 
-    /** The most page title and heading terms indexed per section: every section of a page repeats the page title. */
+    /**
+     * The most page title and heading terms indexed per section, the title taking at most half: every section of a
+     * page repeats the page title.
+     */
     static final int MAX_HEADING_TERMS = 64;
 
     private final List<Section> sections;
@@ -81,12 +84,18 @@ public final class DocsIndex {
         this.lengths = new int[sections.size()];
         this.documentFrequencies = new HashMap<>();
         long total = 0;
+        // Every section of a page has its title: tokenized once per page, up to half the cap, so that a long title
+        // leaves room for the section's own heading
+        Map<String, List<String>> titleTerms = new HashMap<>();
         for (int i = 0; i < sections.size(); i++) {
             Section section = sections.get(i);
             Map<String, Integer> frequencies = new HashMap<>();
             int length = 0;
-            List<String> headingTerms = tokens(section.pageTitle() + " " + section.heading());
-            for (String token : headingTerms.subList(0, Math.min(headingTerms.size(), MAX_HEADING_TERMS))) {
+            List<String> headingTerms = new ArrayList<>(
+                titleTerms.computeIfAbsent(String.valueOf(section.pageTitle()), title -> tokens(title, MAX_HEADING_TERMS / 2))
+            );
+            headingTerms.addAll(tokens(section.heading(), MAX_HEADING_TERMS - headingTerms.size()));
+            for (String token : headingTerms) {
                 frequencies.merge(token, HEADING_WEIGHT, Integer::sum);
                 length += HEADING_WEIGHT;
             }
@@ -585,9 +594,17 @@ public final class DocsIndex {
     }
 
     static List<String> tokens(String text) {
+        return tokens(text, Integer.MAX_VALUE);
+    }
+
+    /** The first {@code max} tokens of the text, without reading past them. */
+    static List<String> tokens(String text, int max) {
         List<String> tokens = new ArrayList<>();
+        if (max <= 0 || text == null) {
+            return tokens;
+        }
         Matcher matcher = TOKEN.matcher(text.toLowerCase(Locale.ROOT));
-        while (matcher.find()) {
+        while (tokens.size() < max && matcher.find()) {
             String token = matcher.group();
             if (token.length() > 1 || Character.isDigit(token.charAt(0))) {
                 tokens.add(token);

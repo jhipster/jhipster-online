@@ -192,6 +192,13 @@ final class UpgradeAdvisor {
                 steps.add(
                     "`jhipster upgrade` itself refuses a project before JHipster 8 that is not on 7.9.4 (\"Upgrade the project to JHipster 7.9.4 before upgrading to the latest version.\"): to use it instead of the migrate blueprint, bring the project to 7.9.4 first."
                 );
+            } else if (blueprints.isEmpty() && declaredNotPlain == null && (packageJson == null || packageJson.isBlank())) {
+                // Only .yo-rc.json was read: the exact devDependencies entry the command checks is not known
+                steps.add(
+                    "On 7.9.4 without blueprints, `npx generator-jhipster@" +
+                        target +
+                        " upgrade` also accepts the project, if you prefer it to the migrate blueprint, provided package.json's devDependencies declares generator-jhipster as exactly \"7.9.4\": check it first, and set it to \"7.9.4\" if it is missing or written differently."
+                );
             } else if (blueprints.isEmpty() && declaredNotPlain == null) {
                 steps.add(
                     "On 7.9.4 without blueprints, `npx generator-jhipster@" +

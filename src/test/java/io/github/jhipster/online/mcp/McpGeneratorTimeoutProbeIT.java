@@ -30,6 +30,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,6 +38,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -126,7 +128,8 @@ class McpGeneratorTimeoutProbeIT {
                 Thread.sleep(300);
             }
             for (Future<String> f : futures) {
-                results.add(f.get());
+                // Bounded: a stalled call fails the test instead of hanging it
+                results.add(f.get(3, TimeUnit.MINUTES));
             }
         } finally {
             pool.shutdownNow();
@@ -171,6 +174,7 @@ class McpGeneratorTimeoutProbeIT {
                 .header("Accept", "application/json, text/event-stream")
                 .header("MCP-Protocol-Version", "2025-11-25")
                 .header("Authorization", "Bearer " + bearer)
+                .timeout(Duration.ofMinutes(3))
                 .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
                 .build(),
             HttpResponse.BodyHandlers.ofString()
