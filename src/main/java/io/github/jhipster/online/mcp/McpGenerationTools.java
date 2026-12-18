@@ -418,13 +418,12 @@ public class McpGenerationTools implements McpToolProvider {
         return started(id, "apply_jdl_to_repo", "the pull request URL");
     }
 
+    /** The text of a model the caller can read, read with the access decision from the database (not the cache). */
     private String savedModel(McpCaller caller, String modelId) {
-        return readOnlyTransaction.execute(status -> {
-            jdlMetadataService
-                .findReadable(modelId, caller.login())
-                .orElseThrow(() -> new IllegalArgumentException("No JDL model " + modelId + " that you can read."));
-            return jdlMetadataService.findContent(modelId).orElse("");
-        });
+        return jdlMetadataService
+            .findReadableWithContent(modelId, caller.login())
+            .map(model -> model.content() == null ? "" : model.content())
+            .orElseThrow(() -> new IllegalArgumentException("No JDL model " + modelId + " that you can read."));
     }
 
     // add_ci_cd
