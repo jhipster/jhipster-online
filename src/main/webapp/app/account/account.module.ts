@@ -29,6 +29,7 @@ import { PasswordResetInitComponent } from './password-reset/init/password-reset
 import { PasswordResetFinishComponent } from './password-reset/finish/password-reset-finish.component';
 import { SettingsComponent } from './settings/settings.component';
 import { DeleteAccountDialogComponent } from './settings/delete-account-dialog.component';
+import { AiAssistantsComponent } from './ai-assistants/ai-assistants.component';
 import { accountState } from './account.route';
 
 @NgModule({
@@ -42,6 +43,7 @@ import { accountState } from './account.route';
     PasswordResetFinishComponent,
     SettingsComponent,
     DeleteAccountDialogComponent,
+    AiAssistantsComponent,
   ],
 })
 export class AccountModule {}

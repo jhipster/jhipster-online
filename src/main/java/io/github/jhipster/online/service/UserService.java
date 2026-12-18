@@ -80,6 +80,8 @@ public class UserService {
 
     private final JdlService jdlService;
 
+    private final McpAuthorizationService mcpAuthorizationService;
+
     private final GenerationTaskRepository generationTaskRepository;
 
     public UserService(
@@ -93,8 +95,10 @@ public class UserService {
         GitlabService gitlabService,
         JdlMetadataService jdlMetadataService,
         JdlService jdlService,
+        McpAuthorizationService mcpAuthorizationService,
         GenerationTaskRepository generationTaskRepository
     ) {
+        this.mcpAuthorizationService = mcpAuthorizationService;
         this.generationTaskRepository = generationTaskRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -122,13 +126,16 @@ public class UserService {
 
     public Optional<User> completePasswordReset(String newPassword, String key) {
         log.debug("Reset user password for reset key {}", key);
+        // Locked before the login is read, as in updateUser: a rename cannot commit in between and leave the grants
+        // under the new login unrevoked
         return userRepository
-            .findOneByResetKey(key)
+            .findOneForUpdateByResetKey(key)
             .filter(user -> user.getResetDate().isAfter(Instant.now().minusSeconds(86400)))
             .map(user -> {
                 user.setPassword(passwordEncoder.encode(newPassword));
                 user.setResetKey(null);
                 user.setResetDate(null);
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 this.clearUserCaches(user);
                 return user;
             });
@@ -195,6 +202,8 @@ public class UserService {
         if (existingUser.getActivated()) {
             return false;
         }
+        // MCP grants are keyed by login: a new account registered with this login must not inherit them
+        mcpAuthorizationService.revokeAll(existingUser.getLogin());
         generationTaskRepository.detachUserLogin(existingUser.getLogin());
         userRepository.delete(existingUser);
         userRepository.flush();
@@ -270,16 +279,21 @@ public class UserService {
      */
     public Optional<UserDTO> updateUser(UserDTO userDTO) {
         // Locked before the current login is read: two concurrent updates are serialized, so the second one renames
-        // the tasks from the login the first one set
+        // the tasks from the login the first one set. RateLimitService.reserveTask locks the same row: a task being
+        // created for the old login commits first and is renamed below, and one created after the rename finds no user
+        // with the old login
         return Optional.of(userRepository.findOneForUpdateById(userDTO.getId()))
             .filter(Optional::isPresent)
             .map(Optional::get)
             .map(user -> {
                 this.clearUserCaches(user);
                 String previousLogin = user.getLogin();
-                user.setLogin(userDTO.getLogin().toLowerCase());
-                if (!user.getLogin().equals(previousLogin)) {
-                    // Generation tasks are keyed by login: they follow the user
+                String login = userDTO.getLogin().toLowerCase();
+                user.setLogin(login);
+                if (!login.equals(previousLogin)) {
+                    // MCP grants are keyed by login: a later account with the old login must not inherit them
+                    mcpAuthorizationService.revokeAll(previousLogin);
+                    // Generation tasks are keyed by login too: they follow the user, with their quota
                     generationTaskRepository.renameUserLogin(previousLogin, user.getLogin());
                 }
                 user.setFirstName(userDTO.getFirstName());
@@ -288,6 +302,10 @@ public class UserService {
                     user.setEmail(userDTO.getEmail().toLowerCase());
                 }
                 user.setImageUrl(userDTO.getImageUrl());
+                if (user.getActivated() && !userDTO.isActivated() && login.equals(previousLogin)) {
+                    // A deactivated account's assistants stop now, not when their cached check expires
+                    mcpAuthorizationService.revokeAll(login);
+                }
                 user.setActivated(userDTO.isActivated());
                 user.setLangKey(userDTO.getLangKey());
                 Set<Authority> managedAuthorities = user.getAuthorities();
@@ -307,7 +325,8 @@ public class UserService {
     }
 
     public void deleteUser(String login) {
-        userRepository.findOneByLogin(login).ifPresent(user -> {
+        // Locked as in updateUser, so that no generation task is created for this login while it is deleted
+        userRepository.findOneForUpdateByLogin(login).ifPresent(user -> {
             for (JdlMetadata jdlMetadata : jdlMetadataService.findAllForUser(user)) {
                 jdlService.deleteAllForJdlMetadata(jdlMetadata.getId());
             }
@@ -318,6 +337,7 @@ public class UserService {
             if (gitlabService.isEnabled()) {
                 gitlabService.deleteAllOrganizationsUser(user);
             }
+            mcpAuthorizationService.revokeAll(user.getLogin());
             // Generation tasks are keyed by login: a later account with the same login must not inherit them, nor
             // their quota and downloads, during the retention
             generationTaskRepository.detachUserLogin(user.getLogin());
@@ -345,8 +365,9 @@ public class UserService {
     }
 
     public void changePassword(String currentClearTextPassword, String newPassword) {
+        // Locked before the login is read, as in completePasswordReset
         SecurityUtils.getCurrentUserLogin()
-            .flatMap(userRepository::findOneByLogin)
+            .flatMap(userRepository::findOneForUpdateByLogin)
             .ifPresent(user -> {
                 String currentEncryptedPassword = user.getPassword();
                 if (!passwordEncoder.matches(currentClearTextPassword, currentEncryptedPassword)) {
@@ -354,6 +375,7 @@ public class UserService {
                 }
                 String encryptedPassword = passwordEncoder.encode(newPassword);
                 user.setPassword(encryptedPassword);
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 this.clearUserCaches(user);
                 log.debug("Changed password for User: {}", user);
             });
@@ -433,6 +455,7 @@ public class UserService {
             .findAllByActivatedIsFalseAndActivationKeyIsNotNullAndCreatedDateBefore(Instant.now().minus(3, ChronoUnit.DAYS))
             .forEach(user -> {
                 log.debug("Deleting not activated user {}", user.getLogin());
+                mcpAuthorizationService.revokeAll(user.getLogin());
                 generationTaskRepository.detachUserLogin(user.getLogin());
                 userRepository.delete(user);
                 this.clearUserCaches(user);

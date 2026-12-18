@@ -86,6 +86,52 @@ JHipster Online uses JWT to secure the application. For a production application
 - The application is only available through HTTPS. You can configure it using Spring Boot (please read the comments in the `application-prod.yml` file), or
   using an Apache 2 HTTP server with Let's Encrypt on front of your application (which is our configuration on the official [JHipster Online website](https://start.jhipster.tech/)).
 
+### MCP signing key
+
+The MCP endpoint (`/mcp`) has its own OAuth authorization server, and its access tokens are signed with an RSA key.
+In production (`prod` profile) that key is **mandatory**: the application refuses to start without it, because a key made
+at startup would sign out every AI assistant at each restart and would differ from one instance to the next.
+
+Give it in the `MCP_SIGNING_KEY` environment variable (Spring setting `application.mcp.signing-key`), as a PKCS#8 PEM RSA
+private key of 2048 bits or more. Use the same key on every instance, keep it out of Git, and store it like the JWT key above.
+Generate one outside the checkout, so that it never ends up in Git or in a Docker image built from it (`.dockerignore`
+also leaves out `*.pem` files):
+
+```
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out ~/mcp-signing-key.pem
+export MCP_SIGNING_KEY="$(cat ~/mcp-signing-key.pem)"
+```
+
+The value is the whole PEM file, line breaks included. On the official website it is the `MCP_SIGNING_KEY` secret of the
+GitHub repository, which the [deploy.yml workflow](.github/workflows/deploy.yml) passes to Google App Engine. In development
+no key is needed: one is made at startup and a warning is logged.
+
+The production profile also needs the public URL of the server in `MCP_ISSUER` (Spring setting `application.mcp.issuer`),
+such as `https://start.jhipster.tech`: it is the OAuth issuer, and AI assistants connect to `<issuer>/mcp`. Without it, the
+issuer falls back to `jhipster.mail.base-url`, and the application does not start while that is still its
+`http://my-server-url-to-change` placeholder. Setting `MCP_ISSUER` to an empty string does not fall back: the
+application refuses to start. The `gcp` profile defaults it to `https://start.jhipster.tech` for the official website,
+and `MCP_ISSUER` overrides it there too.
+
+### Behind a reverse proxy
+
+The `prod` profile uses `server.forward-headers-strategy: native`: Tomcat's RemoteIpValve takes the client address from
+`X-Forwarded-For`, read from the right up to the first address that is not a trusted proxy, so a client cannot choose its
+own address (the rate limits of the AI assistants' sign-in and token endpoints are keyed on it). It also applies
+`X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port`, so redirects and the URLs the server builds use the public
+host and scheme. `X-Forwarded-Prefix` is not applied: serve the application at the root of its host.
+
+Private addresses are trusted as proxies by default. When your proxy or load balancer has a public address, give it in
+`TRUSTED_PROXIES` (a regular expression), or every client is seen with the proxy's address. A load balancer that appends
+addresses of its own after the client's that you cannot list, such as the forwarding rule address of Google App Engine
+flexible (`X-Forwarded-For: CLIENT_IP,GLOBAL_FORWARDING_RULE_IP`), is told with
+`application.mcp.rate-limits.load-balancer-hops` (`LOAD_BALANCER_HOPS` in the `gcp` profile, which sets 1): the
+per-address limits skip that many addresses.
+
+A proxy that rewrites `Host` must send `X-Forwarded-Host`: the browser's redirects and the URLs the server builds, such as
+the `Link` headers of paginated lists, use that host. `MCP_ISSUER` only sets the OAuth issuer and the MCP resource; it does
+not replace `X-Forwarded-Host`.
+
 ### Mail
 
 E-mails are used to validate users' e-mail addresses or to send "forgotten password" e-mails. They are disabled by default,
@@ -179,9 +225,12 @@ To achieve this, first build a docker image of your app by running:
 docker build -t jhonline .
 ```
 
-Then run:
+Then run, with the stored MCP signing key described in [MCP signing key](#mcp-signing-key) (the `prod` profile does not
+start without it). Use the same key every time: access tokens signed with another key stop working when the container
+is recreated.
 
 ```
+export MCP_SIGNING_KEY="$(cat ~/mcp-signing-key.pem)"
 docker compose -f src/main/docker/app.yml up -d
 ```
 
@@ -202,6 +251,9 @@ This mitigation does not replace upgrading to a patched JDK.
 #### Steps for Deployment
 
 - Increment the version numbers in [`pom.xml`](https://github.com/jhipster/jhipster-online/blob/d61bdbc3b6354516756c57626455be180eb4352e/pom.xml#L8) and [`package.json`](https://github.com/jhipster/jhipster-online/blob/d61bdbc3b6354516756c57626455be180eb4352e/package.json#L3).
+- Check that the repository has the `MCP_SIGNING_KEY` secret (Settings > Secrets and variables > Actions), with the
+  PEM key described in [MCP signing key](#mcp-signing-key). Without it the new version does not start. Do not replace it
+  on each release: a new key signs out every AI assistant.
 - Create a tagged release. All you have to do is got to the [releases section](https://github.com/jhipster/jhipster-online/releases)
   and edit the draft created by `github-actions`.
 

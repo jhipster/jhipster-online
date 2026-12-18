@@ -116,6 +116,12 @@
             </a>
           </li>
           <li *ngSwitchCase="true">
+            <a class="dropdown-item" routerLink="account/ai-assistants" routerLinkActive="active" (click)="collapseNavbar()">
+              <fa-icon icon="bolt" fixedWidth="true"></fa-icon>
+              <span>AI assistants</span>
+            </a>
+          </li>
+          <li *ngSwitchCase="true">
             <a class="dropdown-item" (click)="logout()" id="logout">
               <fa-icon icon="sign-out-alt" fixedWidth="true"></fa-icon>
               <span>Sign out</span>

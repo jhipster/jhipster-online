@@ -28,6 +28,7 @@ import { JhonlineHomeModule } from 'app/home/home.module';
 import { JhonlineEntityModule } from './entities/entity.module';
 import { GoogleAnalyticsEventsService } from './shared/ga/google-analytics-events.service';
 // jhipster-needle-angular-add-module-import JHipster will add new module here
+import { SignOutWarningComponent } from './layouts/sign-out-warning/sign-out-warning.component';
 import { MainComponent } from './layouts/main/main.component';
 import { NavbarComponent } from './layouts/navbar/navbar.component';
 import { FooterComponent } from './layouts/footer/footer.component';
@@ -48,7 +49,7 @@ export function setupGitConfiguration(gitConfigurationService: GitConfigurationS
     JhonlineEntityModule,
     JhonlineAppRoutingModule,
   ],
-  declarations: [MainComponent, NavbarComponent, ErrorComponent, PageRibbonComponent, FooterComponent],
+  declarations: [MainComponent, NavbarComponent, ErrorComponent, PageRibbonComponent, FooterComponent, SignOutWarningComponent],
   providers: [
     GitConfigurationService,
     {

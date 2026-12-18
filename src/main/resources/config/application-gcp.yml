@@ -25,6 +25,12 @@ spring:
     password: ${MAIL_PASSWORD}
 server:
   port: ${PORT}
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      # Google front ends and health checks. The load balancer of App Engine flexible also appends its forwarding rule
+      # address after the client's (X-Forwarded-For: CLIENT_IP,GLOBAL_FORWARDING_RULE_IP): see load-balancer-hops below.
+      trusted-proxies: ${TRUSTED_PROXIES:35\.191\.\d{1,3}\.\d{1,3}|130\.211\.[0-3]\.\d{1,3}}
 jhipster:
   mail: # specific JHipster mail property, for standard properties see MailProperties
     enabled: true
@@ -41,3 +47,10 @@ application:
     client-id: ${GITLAB_CLIENT_ID}
     client-secret: ${GITLAB_CLIENT_SECRET}
     redirect-uri: ${GITLAB_REDIRECT_URI}
+  mcp:
+    issuer: ${MCP_ISSUER:https://start.jhipster.tech}
+    rate-limits:
+      # The forwarding rule address the App Engine load balancer appends after the client's: the per-address limits
+      # skip it, so that each client keeps its own limit
+      load-balancer-hops: ${LOAD_BALANCER_HOPS:1}
+    signing-key: ${MCP_SIGNING_KEY:}
