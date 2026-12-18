@@ -91,6 +91,25 @@ class JdlValidationServiceModelTest {
         assertThat(JdlValidationService.hasApplicationBlock("/** \"application { \" */ entity A")).isFalse();
         assertThat(JdlValidationService.hasApplicationBlock("entity A { code String pattern(/x/) }\napplication { config { } }")).isTrue();
         assertThat(JdlValidationService.hasApplicationBlock("application { config { baseName \"a/b\" } }")).isTrue();
+        // A regular expression runs to the last slash on its line, as the generator lexes it: an inner slash does not
+        // open another one that would hide the rest of the line
+        assertThat(
+            JdlValidationService.hasApplicationBlock(
+                "entity A { code String pattern(/a/b/) } application { config { baseName demo } entities * }"
+            )
+        ).isTrue();
+        assertThat(JdlValidationService.hasApplicationBlock("entity A { code String pattern(/a/ application { /) }")).isFalse();
+        assertThat(
+            JdlValidationService.hasApplicationBlock("entity A { code String pattern(/a/b/) }\napplication { config { baseName demo } }")
+        ).isTrue();
+        for (String unit : List.of("\"/", "/\n", "/\r", "a/")) {
+            String text = unit.repeat(128 * 1024);
+            long begin = System.nanoTime();
+            JdlValidationService.hasApplicationBlock(text);
+            assertThat((System.nanoTime() - begin) / 1_000_000)
+                .as(unit)
+                .isLessThan(1000);
+        }
         String hostile = "\"/".repeat(128 * 1024);
         long start = System.nanoTime();
         JdlValidationService.hasApplicationBlock(hostile);

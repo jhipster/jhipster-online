@@ -349,13 +349,19 @@ public class JdlValidationService {
 
     /**
      * The JDL with each comment, string and regular expression ({@code pattern(/.../)}) replaced by a space, in one
-     * pass from left to right as the generator's lexer reads them: {@code application {} inside one is not a block.
-     * An unclosed one runs to the end of the text (a string or a regular expression, to the end of its line).
+     * pass from left to right with the generator's token boundaries (generator-jhipster 9.5.0's lexer): a regular
+     * expression runs from a slash to the last slash on its line, a string from a double quote to the next one, across
+     * lines. {@code application {} inside one is not a block. A quote or a slash that nothing closes stays as it is.
      */
     static String withoutCommentsAndLiterals(String jdl) {
         StringBuilder out = new StringBuilder(jdl.length());
         int i = 0;
         int n = jdl.length();
+        // Once no closing quote is left, none will be found later; the next line breaks are kept between slashes: no
+        // search runs again over the rest of the text
+        boolean quotesLeft = true;
+        int nextLf = -1;
+        int nextCr = -1;
         while (i < n) {
             char c = jdl.charAt(i);
             if (c == '/' && i + 1 < n && jdl.charAt(i + 1) == '*') {
@@ -366,13 +372,34 @@ public class JdlValidationService {
                 int end = jdl.indexOf('\n', i + 2);
                 i = end < 0 ? n : end;
                 out.append(' ');
-            } else if (c == '"' || c == '/') {
-                i++;
-                while (i < n && jdl.charAt(i) != c && jdl.charAt(i) != '\n') {
-                    i += jdl.charAt(i) == '\\' ? 2 : 1;
+            } else if (c == '/') {
+                if (nextLf != n && nextLf <= i) {
+                    nextLf = jdl.indexOf('\n', i + 1);
+                    nextLf = nextLf < 0 ? n : nextLf;
                 }
-                i = Math.min(n, i < n && jdl.charAt(i) == c ? i + 1 : i);
-                out.append(' ');
+                if (nextCr != n && nextCr <= i) {
+                    nextCr = jdl.indexOf('\r', i + 1);
+                    nextCr = nextCr < 0 ? n : nextCr;
+                }
+                int lineEnd = Math.min(nextLf, nextCr);
+                int last = jdl.lastIndexOf('/', lineEnd - 1);
+                if (last > i) {
+                    i = last + 1;
+                    out.append(' ');
+                } else {
+                    out.append(c);
+                    i++;
+                }
+            } else if (c == '"' && quotesLeft) {
+                int close = jdl.indexOf('"', i + 1);
+                if (close < 0) {
+                    quotesLeft = false;
+                    out.append(c);
+                    i++;
+                } else {
+                    i = close + 1;
+                    out.append(' ');
+                }
             } else {
                 out.append(c);
                 i++;
