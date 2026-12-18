@@ -279,6 +279,21 @@ class GenerationTaskServiceIT {
     }
 
     @Test
+    void aLongTaskWhoseWorkerIsAliveKeepsCounting() {
+        // It waited in the queue, then ran long: created long ago, but its heartbeat is fresh
+        String id = UUID.randomUUID().toString();
+        service.create(id, "alice", "create_app");
+        service.markRunning(id);
+        GenerationTask task = repository.findById(id).orElseThrow();
+        task.setCreatedDate(Instant.now().minus(GenerationTaskService.STALE_AFTER).minus(1, ChronoUnit.HOURS));
+        task.setHeartbeatDate(Instant.now());
+        repository.saveAndFlush(task);
+
+        assertThat(service.countActiveTasks("alice")).isEqualTo(1);
+        service.markSucceeded(id, Map.of());
+    }
+
+    @Test
     void taskLeftRunningStopsCountingAndIsFailed() {
         // A task left running by a restart or a crash must not hold the user's quota
         String id = UUID.randomUUID().toString();

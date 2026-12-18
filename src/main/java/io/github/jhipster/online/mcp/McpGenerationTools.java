@@ -319,8 +319,10 @@ public class McpGenerationTools implements McpToolProvider {
             File dir = generationService.generate(id, jdl, finalYoRc);
             Map<String, Object> result = new LinkedHashMap<>();
             if (finalRepository == null) {
-                generationService.zip(id, dir);
+                File zip = generationService.zip(id, dir);
                 DownloadLinkService.Link link = downloadLinkService.create(id, login);
+                // The cleanup keeps a zip for the link's lifetime from its modification time: count it from now
+                zip.setLastModified(System.currentTimeMillis());
                 result.put("downloadUrl", link.url());
                 result.put("expiresAt", link.expiresAt().toString());
             } else {
@@ -411,7 +413,12 @@ public class McpGenerationTools implements McpToolProvider {
             throw new IllegalArgumentException("The JDL declares no entity: nothing to apply.");
         }
         String id = UUID.randomUUID().toString();
-        rateLimitService.reserveTask(caller.login(), id, "apply_jdl_to_repo", Set.of(McpScopes.APP_GENERATE, McpScopes.GIT_WRITE));
+        // Reading the task needs what starting it needed: jdl:read too when it applies a saved model
+        Set<String> scopes =
+            modelId != null
+                ? Set.of(McpScopes.APP_GENERATE, McpScopes.GIT_WRITE, McpScopes.JDL_READ)
+                : Set.of(McpScopes.APP_GENERATE, McpScopes.GIT_WRITE);
+        rateLimitService.reserveTask(caller.login(), id, "apply_jdl_to_repo", scopes);
         start(id, "apply_jdl_to_repo", tokensOf(user), () ->
             Map.of("pullRequestUrl", generationService.applyJdl(user, id, repository, jdl))
         );
@@ -568,6 +575,7 @@ public class McpGenerationTools implements McpToolProvider {
     private record TaskRun(String id, String tool, Set<String> secrets, Work work, McpGenerationTools tools) implements Runnable {
         @Override
         public void run() {
+            Map<String, Object> result;
             try {
                 if (!tools.generationTaskService.markRunning(id)) {
                     // It waited in the pool's queue past the stale limit and was marked failed: the user may have
@@ -575,7 +583,7 @@ public class McpGenerationTools implements McpToolProvider {
                     log.info("MCP task {} ({}) ended before a worker was free: not run", id, tool);
                     return;
                 }
-                tools.generationTaskService.markSucceeded(id, work.run());
+                result = work.run();
             } catch (Throwable e) {
                 String message = redact(failureMessage(tool, e), secrets);
                 if (e instanceof McpGenerationService.RefusedException) {
@@ -587,6 +595,14 @@ public class McpGenerationTools implements McpToolProvider {
                 if (e instanceof Error error && !(e instanceof StackOverflowError)) {
                     throw error;
                 }
+                return;
+            }
+            try {
+                tools.generationTaskService.markSucceeded(id, result);
+            } catch (RuntimeException e) {
+                // The work succeeded (a pull request may exist): the success stays pending and the next flush writes
+                // it, rather than a failure replacing it
+                log.warn("Could not record yet that MCP task {} ({}) succeeded: the next flush retries", id, tool, e);
             }
         }
     }

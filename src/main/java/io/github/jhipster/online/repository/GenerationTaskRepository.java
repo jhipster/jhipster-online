@@ -33,7 +33,19 @@ import org.springframework.stereotype.Repository;
 public interface GenerationTaskRepository extends JpaRepository<GenerationTask, String> {
     Optional<GenerationTask> findOneByIdAndUserLogin(String id, String userLogin);
 
-    long countByUserLoginAndStatusInAndCreatedDateAfter(String userLogin, Collection<GenerationTaskStatus> statuses, Instant after);
+    /**
+     * The user's queued or running tasks whose heartbeat, or creation when there is none yet, is after {@code after}:
+     * a task its worker still runs keeps counting however long ago it started; one left behind stops counting.
+     */
+    @Query(
+        "select count(t) from GenerationTask t where t.userLogin = :login and t.status in :statuses " +
+            "and coalesce(t.heartbeatDate, t.createdDate) > :after"
+    )
+    long countLive(
+        @Param("login") String userLogin,
+        @Param("statuses") Collection<GenerationTaskStatus> statuses,
+        @Param("after") Instant after
+    );
 
     @Modifying
     @Query(

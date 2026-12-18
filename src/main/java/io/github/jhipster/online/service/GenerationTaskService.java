@@ -274,7 +274,8 @@ public class GenerationTaskService {
     }
 
     public long countActiveTasks(String userLogin) {
-        return repository.countByUserLoginAndStatusInAndCreatedDateAfter(userLogin, ACTIVE, Instant.now().minus(staleAfter));
+        // The same freshness as the stale sweep, so a task counts until the sweep may fail it
+        return repository.countLive(userLogin, ACTIVE, Instant.now().minus(staleAfter));
     }
 
     /** How long a task may stay queued or running before it counts as left behind: see {@link #STALE_AFTER}. */
