@@ -77,8 +77,14 @@ public class GenerationTaskService {
     /** The tasks this instance's workers run now, whose heartbeat {@link #heartbeat()} writes. */
     private final Set<String> live = ConcurrentHashMap.newKeySet();
 
-    /** Writes of one task's log that may fail in a row before its pending lines are dropped. */
+    /**
+     * Writes of one task's log that may fail in a row before its pending lines are dropped. A pending final status is
+     * kept and retried until it is written.
+     */
     static final int MAX_FLUSH_FAILURES = 5;
+
+    /** How often, in failed writes (one a second), a final status still not written is logged again. */
+    static final int FINISH_RETRY_LOG_EVERY = 600;
 
     private final Map<String, Integer> flushFailures = new ConcurrentHashMap<>();
 
@@ -305,13 +311,25 @@ public class GenerationTaskService {
                 flushFailures.remove(id);
             } catch (RuntimeException e) {
                 int failures = flushFailures.merge(id, 1, Integer::sum);
-                if (failures >= MAX_FLUSH_FAILURES) {
+                if (failures < MAX_FLUSH_FAILURES) {
+                    LOG.warn("Unable to write the log of task {}", id, e);
+                } else if (pendingFinishes.containsKey(id)) {
+                    // The final status (a success with its pull request or repository URL) is never dropped: the log
+                    // lines are, so that the retries stay small, and the status is written once the database answers
+                    if (pendingLogs.remove(id) != null) {
+                        LOG.error(
+                            "Dropping the pending log of task {} after {} failed writes; still retrying its final status",
+                            id,
+                            failures,
+                            e
+                        );
+                    } else if (failures % FINISH_RETRY_LOG_EVERY == 0) {
+                        LOG.error("The final status of task {} is still not written after {} attempts; retrying", id, failures, e);
+                    }
+                } else {
                     LOG.error("Dropping the pending log of task {} after {} failed writes", id, failures, e);
                     pendingLogs.remove(id);
-                    pendingFinishes.remove(id);
                     flushFailures.remove(id);
-                } else {
-                    LOG.warn("Unable to write the log of task {}", id, e);
                 }
             }
         }
