@@ -112,22 +112,25 @@ class McpGeneratorTimeoutProbeIT {
         String token = new McpTestTokens(mockMvc).accessToken("user", "jdl:read");
         ExecutorService pool = Executors.newFixedThreadPool(3);
         List<Future<String>> futures = new ArrayList<>();
-        for (int i = 0; i < 3; i++) {
-            int n = i;
-            futures.add(
-                pool.submit(() -> {
-                    long start = System.currentTimeMillis();
-                    JsonNode r = call(token, "validate_jdl", Map.of("jdl", "entity A" + n + " { name String }"));
-                    return System.currentTimeMillis() - start + "ms " + r.toString();
-                })
-            );
-            Thread.sleep(300);
-        }
         List<String> results = new ArrayList<>();
-        for (Future<String> f : futures) {
-            results.add(f.get());
+        try {
+            for (int i = 0; i < 3; i++) {
+                int n = i;
+                futures.add(
+                    pool.submit(() -> {
+                        long start = System.currentTimeMillis();
+                        JsonNode r = call(token, "validate_jdl", Map.of("jdl", "entity A" + n + " { name String }"));
+                        return System.currentTimeMillis() - start + "ms " + r.toString();
+                    })
+                );
+                Thread.sleep(300);
+            }
+            for (Future<String> f : futures) {
+                results.add(f.get());
+            }
+        } finally {
+            pool.shutdownNow();
         }
-        pool.shutdown();
         String[] left = TMP.resolve("jhipster/jdl-validation").toFile().list();
         // "[p]robe..." matches the marker but not its own command line, nor the bash -c wrapper's: pgrep -a lists
         // ancestors on macOS, so filtering its output does not work there
@@ -136,10 +139,14 @@ class McpGeneratorTimeoutProbeIT {
         String orphans = new String(ps.getInputStream().readAllBytes());
         ps.waitFor();
         assertThat(results.toString()).doesNotContain(FAKE.toString()).doesNotContain(TMP.toString());
-        // Two generators run at a time: the first two calls time out, the third waits for a slot and gives up
-        assertThat(results.get(0)).contains("took too long");
-        assertThat(results.get(1)).contains("took too long");
-        assertThat(results.get(2)).contains("The generator is busy");
+        // Two generators run at a time: two calls time out, and the one that reached the queue last waits for a slot
+        // and gives up. The pauses between the calls do not fix the order in which they reach the server.
+        assertThat(results.stream().filter(r -> r.contains("took too long")))
+            .as(results.toString())
+            .hasSize(2);
+        assertThat(results.stream().filter(r -> r.contains("The generator is busy")))
+            .as(results.toString())
+            .hasSize(1);
         assertThat(left == null || left.length == 0).isTrue();
         assertThat(orphans.isBlank()).as("child processes left running after the timeout").isTrue();
     }

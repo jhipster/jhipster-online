@@ -577,29 +577,32 @@ class McpProbeIT {
         ExecutorService pool = Executors.newFixedThreadPool(8);
         List<Future<String>> futures = new ArrayList<>();
         long start = System.currentTimeMillis();
-        for (int i = 0; i < 8; i++) {
-            int n = i;
-            futures.add(
-                pool.submit(
-                    (Callable<String>) () -> {
-                        long s = System.currentTimeMillis();
-                        JsonNode r = call(token, "validate_jdl", Map.of("jdl", "entity A" + n + " { name String }"));
-                        return (
-                            System.currentTimeMillis() -
-                            s +
-                            "ms " +
-                            r.path("isError").asBoolean(false) +
-                            " " +
-                            r.path("content").get(0).path("text").asString()
-                        );
-                    }
-                )
-            );
+        try {
+            for (int i = 0; i < 8; i++) {
+                int n = i;
+                futures.add(
+                    pool.submit(
+                        (Callable<String>) () -> {
+                            long s = System.currentTimeMillis();
+                            JsonNode r = call(token, "validate_jdl", Map.of("jdl", "entity A" + n + " { name String }"));
+                            return (
+                                System.currentTimeMillis() -
+                                s +
+                                "ms " +
+                                r.path("isError").asBoolean(false) +
+                                " " +
+                                r.path("content").get(0).path("text").asString()
+                            );
+                        }
+                    )
+                );
+            }
+            for (Future<String> f : futures) {
+                log("concurrent", f.get());
+            }
+        } finally {
+            pool.shutdownNow();
         }
-        for (Future<String> f : futures) {
-            log("concurrent", f.get());
-        }
-        pool.shutdown();
         log("concurrent total", System.currentTimeMillis() - start + "ms");
         assertLeftoversGone();
     }

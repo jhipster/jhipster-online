@@ -38,7 +38,11 @@
         margin: 0;
         background: var(--bg);
         color: var(--fg);
-        font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+        font:
+          13px/1.4 system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
       }
       main {
         padding: 12px;
@@ -243,7 +247,7 @@
             entities.length +
               (entities.length === 1 ? ' entity, ' : ' entities, ') +
               relationships.length +
-              (relationships.length === 1 ? ' relationship' : ' relationships')
+              (relationships.length === 1 ? ' relationship' : ' relationships'),
           );
           var svg = draw(entities, relationships);
           diagram.appendChild(svg);
@@ -409,12 +413,33 @@
         function headPath(n) {
           var r = 6;
           return (
-            'M' + n.x + ',' + (n.y + HEAD) +
-            ' V' + (n.y + r) +
-            ' Q' + n.x + ',' + n.y + ' ' + (n.x + r) + ',' + n.y +
-            ' H' + (n.x + n.w - r) +
-            ' Q' + (n.x + n.w) + ',' + n.y + ' ' + (n.x + n.w) + ',' + (n.y + r) +
-            ' V' + (n.y + HEAD) + ' Z'
+            'M' +
+            n.x +
+            ',' +
+            (n.y + HEAD) +
+            ' V' +
+            (n.y + r) +
+            ' Q' +
+            n.x +
+            ',' +
+            n.y +
+            ' ' +
+            (n.x + r) +
+            ',' +
+            n.y +
+            ' H' +
+            (n.x + n.w - r) +
+            ' Q' +
+            (n.x + n.w) +
+            ',' +
+            n.y +
+            ' ' +
+            (n.x + n.w) +
+            ',' +
+            (n.y + r) +
+            ' V' +
+            (n.y + HEAD) +
+            ' Z'
           );
         }
 
@@ -440,14 +465,14 @@
 
         /**
          * The labels at the declaring end and at the other end: the other end is optional unless required, the declaring
-         * end unless the inverse side is required.
+         * end unless the inverse side is required. A collection end is always '*': the generated application accepts an
+         * empty required collection (see McpDiagramTools.cardinality).
          */
         function cardinalities(type, required, inverseRequired) {
           var one = required ? '1' : '0..1';
           var from = inverseRequired ? '1' : '0..1';
-          // A required collection end holds at least one.
-          var many = required ? '1..*' : '*';
-          var fromMany = inverseRequired ? '1..*' : '*';
+          var many = '*';
+          var fromMany = '*';
           switch (type) {
             case 'one-to-many':
               return [from, many];
@@ -533,12 +558,19 @@
           var ends = cardinalities(rel.type, rel.required, rel.inverseRequired);
           var spread = count > 1 ? (index - (count - 1) / 2) * 70 : 0;
           var g = el('g');
-          g.appendChild(el('title', {}, rel.from + '.' + rel.name + ' (' + rel.type + ') → ' + rel.to + (rel.inverseName ? '.' + rel.inverseName : '')));
+          g.appendChild(
+            el('title', {}, rel.from + '.' + rel.name + ' (' + rel.type + ') → ' + rel.to + (rel.inverseName ? '.' + rel.inverseName : '')),
+          );
           if (a === b) {
             var x = a.x + a.w;
             var y = a.y + HEAD + index * 28;
             var reach = 50 + index * 30;
-            g.appendChild(el('path', { class: 'edge', d: 'M' + x + ',' + y + ' C' + (x + reach) + ',' + (y - 20) + ' ' + (x + reach) + ',' + (y + 40) + ' ' + x + ',' + (y + 20) }));
+            g.appendChild(
+              el('path', {
+                class: 'edge',
+                d: 'M' + x + ',' + y + ' C' + (x + reach) + ',' + (y - 20) + ' ' + (x + reach) + ',' + (y + 40) + ' ' + x + ',' + (y + 20),
+              }),
+            );
             g.appendChild(el('text', { class: 'edge-label', x: x + reach - 6, y: y + 12 }, label));
             // The declaring end leaves from the top of the loop, the other end comes back at the bottom.
             g.appendChild(el('text', { class: 'card', x: x + 4, y: y - 4 }, ends[0]));
@@ -573,8 +605,20 @@
             ua = unit(p, q);
             ub = unit(q, p);
           }
-          g.appendChild(el('text', { class: 'card', x: p.x + ua.x * 14 - ua.y * 9, y: p.y + ua.y * 14 + ua.x * 9 + 4, 'text-anchor': 'middle' }, ends[0]));
-          g.appendChild(el('text', { class: 'card', x: q.x + ub.x * 14 + ub.y * 9, y: q.y + ub.y * 14 - ub.x * 9 + 4, 'text-anchor': 'middle' }, ends[1]));
+          g.appendChild(
+            el(
+              'text',
+              { class: 'card', x: p.x + ua.x * 14 - ua.y * 9, y: p.y + ua.y * 14 + ua.x * 9 + 4, 'text-anchor': 'middle' },
+              ends[0],
+            ),
+          );
+          g.appendChild(
+            el(
+              'text',
+              { class: 'card', x: q.x + ub.x * 14 + ub.y * 9, y: q.y + ub.y * 14 - ub.x * 9 + 4, 'text-anchor': 'middle' },
+              ends[1],
+            ),
+          );
           // On an edge too short for its label, the label moves off the line, to the side away from the cardinalities.
           var room = Math.hypot(q.x - p.x, q.y - p.y);
           if (room < label.length * 7 + 40) {
@@ -599,7 +643,7 @@
           },
           function () {
             setStatus('This host could not start the diagram view.');
-          }
+          },
         );
       })();
     </script>

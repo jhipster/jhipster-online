@@ -13,7 +13,8 @@ Checked with generator-jhipster 9.5.0.
 | Change in JDL | New changelog(s) |
 | :- | :- |
 | add a field | `<date>_updated_entity_<Name>.xml` with `addColumn`, plus `<date>_updated_entity_migrate_<Name>.xml` loading fake data in the `faker` context |
-| make a field `required` (or add one) | also `<date>_updated_entity_constraints_<Name>.xml` with `addNotNullConstraint` |
+| add a `required` field | also `<date>_updated_entity_constraints_<Name>.xml` with `addNotNullConstraint` |
+| make an existing field `required` | nothing: the column stays nullable (JHipster compares field names, and writes constraints only for added fields) |
 | remove a field | `<date>_updated_entity_<Name>.xml` with `dropColumn` |
 | add or remove a relationship | the same files, with the foreign key column and constraint |
 
@@ -26,6 +27,7 @@ To switch a project to incremental changelogs, set it in the application block o
 The generated changesets describe the target schema, not the data already in the table. Read each new changeset and tell the user when one will fail or lose data on a populated database:
 
 - **A new required column**: `addColumn` then `addNotNullConstraint` with no default fails if the table has rows. Add `defaultNullValue="…"` to `addNotNullConstraint` (it fills existing NULLs first), or an `update` changeset between the two. Ask the user for the value.
+- **An existing field made required**: no changeset is generated. Write one by hand: `addNotNullConstraint` with `defaultNullValue="…"` (or an `update` changeset first) to fill the existing NULLs. Ask the user for the value.
 - **A removed field or relationship**: `dropColumn` deletes the data. Confirm with the user, or move the data first in a changeset that runs before it.
 - **A rename**: JDL sees a removal and an addition, so the generated changesets drop the old column and add an empty new one. Replace them with a `renameColumn` (or `renameTable`) changeset, written by hand.
 - **A type change**: write a `modifyDataType` changeset, with a conversion step if the values don't convert directly.

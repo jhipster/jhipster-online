@@ -146,4 +146,44 @@ class DocsIndexTest {
             assertThat(millis).as(unit).isLessThan(3000);
         }
     }
+
+    @Test
+    void aMainInsideATemplateDoesNotHideTheArticle() {
+        String page =
+            "<html><body><template><main>Preview</main></template><article><h1>Setup</h1><p>Setup guide</p></article></body></html>";
+        List<DocsIndex.Section> sections = DocsIndex.sections("https://docs.test/p/", page);
+        assertThat(sections).extracting(DocsIndex.Section::text).containsExactly("Setup guide");
+    }
+
+    @Test
+    void aVisibleMainStillWinsOverAnArticle() {
+        String page = "<html><body><article><p>teaser</p></article><main><h1>Real</h1><p>content</p></main></body></html>";
+        assertThat(DocsIndex.sections("https://docs.test/p/", page)).extracting(DocsIndex.Section::text).containsExactly("content");
+    }
+
+    @Test
+    void aSnippetShowsAWordThatLowerCasingSplits() {
+        String text = "x ".repeat(400) + "Contributed by İsmail to the guide.";
+        Set<String> terms = new java.util.LinkedHashSet<>(DocsIndex.tokens("İsmail"));
+        assertThat(DocsIndex.snippet(text, terms)).contains("İsmail");
+    }
+
+    @Test
+    void aLongPageTitleIsIndexedOnlyUpToTheCap() {
+        String title = java.util.stream.IntStream.range(0, 500)
+            .mapToObj(n -> "word" + n)
+            .collect(java.util.stream.Collectors.joining(" "));
+        DocsIndex index = new DocsIndex(List.of(new DocsIndex.Section(title, "", "https://docs.test/p/", "body")), 1);
+        assertThat(index.search("word0", 1)).hasSize(1);
+        assertThat(index.search("word" + DocsIndex.MAX_HEADING_TERMS, 1)).isEmpty();
+    }
+
+    @Test
+    void manyTagsAfterAQuoteThatNeverClosesAreReadInLinearTime() {
+        // Each tag holds a closed quote, then a '>' that ends it, and a later stray quote never closes
+        String page = "<a b=\"c\" d>x".repeat(60_000) + "<a \"" + "<p>y</p>".repeat(60_000);
+        long start = System.nanoTime();
+        DocsIndex.sections("https://docs.test/x", "<a x=\"" + page);
+        assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(3000);
+    }
 }

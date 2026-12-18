@@ -78,9 +78,10 @@ public class DocsSearchService {
 
     private final HttpClient httpClient;
 
-    private volatile DocsIndex index = DocsIndex.empty();
+    /** An index and when it was built (null before the first build), published together. */
+    private record Built(DocsIndex index, Instant at) {}
 
-    private volatile Instant builtAt;
+    private volatile Built built = new Built(DocsIndex.empty(), null);
 
     private ScheduledExecutorService scheduler;
 
@@ -122,12 +123,12 @@ public class DocsSearchService {
     }
 
     public Status status() {
-        DocsIndex current = index;
-        return new Status(builtAt != null, current.pages(), current.size(), builtAt, properties.getBaseUrl());
+        Built current = built;
+        return new Status(current.at() != null, current.index().pages(), current.index().size(), current.at(), properties.getBaseUrl());
     }
 
     public List<DocsIndex.Hit> search(String query, int limit) {
-        return index.search(query, limit);
+        return built.index().search(query, limit);
     }
 
     private boolean refreshQuietly() {
@@ -172,8 +173,7 @@ public class DocsSearchService {
         if (indexed * 2 < pages.size()) {
             throw new IOException("only " + indexed + " of the " + pages.size() + " pages of the sitemap could be read; keeping the index");
         }
-        index = new DocsIndex(sections, indexed);
-        builtAt = Instant.now();
+        built = new Built(new DocsIndex(sections, indexed), Instant.now());
         log.info("Indexed {} JHipster documentation pages ({} sections) from {}", indexed, sections.size(), base);
     }
 
@@ -184,7 +184,10 @@ public class DocsSearchService {
         while (loc.find() && pages.size() < properties.getMaxPages()) {
             URI uri;
             try {
-                uri = URI.create(loc.group(1).replace("&amp;", "&")).normalize();
+                String location = loc.group(1).replace("&amp;", "&");
+                // A fragment is not part of the request: /guide/#install and /guide/ are the same page to fetch
+                int fragment = location.indexOf('#');
+                uri = URI.create(fragment < 0 ? location : location.substring(0, fragment)).normalize();
             } catch (IllegalArgumentException e) {
                 continue;
             }
@@ -213,6 +216,7 @@ public class DocsSearchService {
             .GET()
             .build();
         HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        long deadlineNanos = System.nanoTime() + properties.getTimeout().toNanos();
         // The request timeout ends with the headers: close the body at the deadline so a slow page cannot stall the build.
         ScheduledFuture<?> deadline = WATCHDOG.schedule(
             () -> {
@@ -233,7 +237,8 @@ public class DocsSearchService {
             if (bytes.length > properties.getMaxPageBytes()) {
                 throw new IOException(uri + " is larger than " + properties.getMaxPageBytes() + " bytes");
             }
-            if (deadline.isDone()) {
+            // The watchdog may still be queued past the deadline: the clock decides, the watchdog only ends a stalled read
+            if (deadline.isDone() || System.nanoTime() - deadlineNanos > 0) {
                 throw new IOException(uri + " took longer than " + properties.getTimeout().toSeconds() + " s to download");
             }
             return new String(bytes, StandardCharsets.UTF_8);

@@ -134,24 +134,33 @@ public class JdlMetadataService {
         if (id == null) {
             return Optional.empty();
         }
-        return jdlMetadataRepository
-            .findById(id)
-            .filter(
-                jdlMetadata ->
-                    Boolean.TRUE.equals(jdlMetadata.isIsPublic()) ||
-                    (jdlMetadata.getUser() != null && userLogin != null && userLogin.equals(jdlMetadata.getUser().getLogin()))
-            );
+        return jdlMetadataRepository.findById(id).filter(jdlMetadata -> isReadable(jdlMetadata, userLogin));
+    }
+
+    private static boolean isReadable(JdlMetadata jdlMetadata, String userLogin) {
+        return (
+            Boolean.TRUE.equals(jdlMetadata.isIsPublic()) ||
+            (jdlMetadata.getUser() != null && userLogin != null && userLogin.equals(jdlMetadata.getUser().getLogin()))
+        );
     }
 
     /**
      * A model the user owns or that is public, with its JDL text, both read in one transaction: the text is the one
      * saved with the visibility that allowed the read, even when the owner changes both meanwhile. Empty when the user
-     * cannot read it; the content is null when the model has none.
+     * cannot read it; the content is null when the model has none. The model is read from the database, not from the
+     * second-level cache, whose copy can be stale after a change of visibility (for up to its time to live on another
+     * instance).
      */
     // Repeatable read, whatever the connection's default: both reads use one InnoDB snapshot
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<ReadableModel> findReadableWithContent(String id, String userLogin) {
-        return findReadable(id, userLogin).map(jdlMetadata -> new ReadableModel(jdlMetadata, findContent(id).orElse(null)));
+        if (id == null) {
+            return Optional.empty();
+        }
+        return jdlMetadataRepository
+            .findOneFromDatabaseById(id)
+            .filter(jdlMetadata -> isReadable(jdlMetadata, userLogin))
+            .map(jdlMetadata -> new ReadableModel(jdlMetadata, findContent(id).orElse(null)));
     }
 
     /** A model and its JDL text, read together. */
