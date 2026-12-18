@@ -201,4 +201,31 @@ class DocsIndexTest {
             .extracting(hit -> hit.section().url())
             .containsExactly("https://docs.test/p/#h42");
     }
+
+    @Test
+    void cutsNeverSplitASurrogatePair() {
+        String emoji = "\uD83D\uDE00";
+        String end = DocsIndex.snippet("a".repeat(279) + emoji + " tail", Set.of("zzz"));
+        assertThat(end).doesNotContain("\uD83D…").endsWith("…");
+        String start = DocsIndex.snippet("b".repeat(10) + emoji + "c".repeat(91) + " needle " + "d".repeat(400), Set.of("needle"));
+        assertThat(Character.isLowSurrogate(start.charAt(1))).isFalse();
+        for (String text : List.of(end, start)) {
+            for (int k = 0; k < text.length(); k++) {
+                char c = text.charAt(k);
+                if (Character.isHighSurrogate(c)) {
+                    assertThat(k + 1 < text.length() && Character.isLowSurrogate(text.charAt(k + 1)))
+                        .as(text)
+                        .isTrue();
+                }
+                if (Character.isLowSurrogate(c)) {
+                    assertThat(k > 0 && Character.isHighSurrogate(text.charAt(k - 1)))
+                        .as(text)
+                        .isTrue();
+                }
+            }
+        }
+        String page = "<html><body><main><h1>T</h1><p>" + "e".repeat(DocsIndex.MAX_SECTION_CHARS - 1) + emoji + "</p></main></body></html>";
+        String text = DocsIndex.sections("https://docs.test/p/", page).get(0).text();
+        assertThat(Character.isHighSurrogate(text.charAt(text.length() - 1))).isFalse();
+    }
 }

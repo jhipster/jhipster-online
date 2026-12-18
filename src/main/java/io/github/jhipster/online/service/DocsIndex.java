@@ -402,7 +402,7 @@ public final class DocsIndex {
             return;
         }
         if (text.length() > MAX_SECTION_CHARS) {
-            text = text.substring(0, MAX_SECTION_CHARS);
+            text = text.substring(0, pairSafe(text, MAX_SECTION_CHARS));
         }
         sections.add(new Section(pageTitle, heading, url, text));
     }
@@ -626,6 +626,19 @@ public final class DocsIndex {
         return new String(chars);
     }
 
+    /**
+     * The index, or the one before it, so that a cut there does not split a surrogate pair: an emoji or another
+     * character outside the Basic Multilingual Plane is kept whole or left out, never half.
+     */
+    static int pairSafe(String text, int index) {
+        return index > 0 &&
+            index < text.length() &&
+            Character.isHighSurrogate(text.charAt(index - 1)) &&
+            Character.isLowSurrogate(text.charAt(index))
+            ? index - 1
+            : index;
+    }
+
     /** About {@value #SNIPPET_CHARS} characters around the first query term in the text. */
     static String snippet(String text, Set<String> terms) {
         String flat = text.replace('\n', ' ');
@@ -642,8 +655,8 @@ public final class DocsIndex {
                 }
             }
         }
-        int from = Math.max(0, at < 0 ? 0 : at - SNIPPET_CHARS / 3);
-        int to = Math.min(flat.length(), from + SNIPPET_CHARS);
+        int from = pairSafe(flat, Math.max(0, at < 0 ? 0 : at - SNIPPET_CHARS / 3));
+        int to = pairSafe(flat, Math.min(flat.length(), from + SNIPPET_CHARS));
         String snippet = flat.substring(from, to).strip();
         return (from > 0 ? "…" : "") + snippet + (to < flat.length() ? "…" : "");
     }
