@@ -147,8 +147,8 @@ public class McpEndpointServlet extends HttpServlet {
             modern.service(replay, response);
             return;
         }
-        // Media types are case-insensitive (RFC 9110).
-        String accept = request.getHeader("Accept") == null ? null : request.getHeader("Accept").toLowerCase(Locale.ROOT);
+        // Media types are case-insensitive (RFC 9110), and the header may come as several field lines.
+        String accept = replay.getHeader("Accept");
         if (accept == null || !accept.contains("application/json") || !accept.contains("text/event-stream")) {
             writeError(
                 response,
@@ -255,11 +255,17 @@ public class McpEndpointServlet extends HttpServlet {
             this.body = body;
         }
 
-        /** The Accept header in lower case: the SDK transports compare media types case-sensitively. */
+        /**
+         * The Accept header in lower case, its field lines joined into one value (RFC 9110, 5.3): the SDK transports
+         * compare media types case-sensitively.
+         */
         @Override
         public String getHeader(String name) {
-            String value = super.getHeader(name);
-            return value != null && "Accept".equalsIgnoreCase(name) ? value.toLowerCase(Locale.ROOT) : value;
+            if (!"Accept".equalsIgnoreCase(name)) {
+                return super.getHeader(name);
+            }
+            java.util.List<String> lines = java.util.Collections.list(super.getHeaders(name));
+            return lines.isEmpty() ? null : String.join(", ", lines).toLowerCase(Locale.ROOT);
         }
 
         @Override

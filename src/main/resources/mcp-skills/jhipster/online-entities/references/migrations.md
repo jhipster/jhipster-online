@@ -52,4 +52,7 @@ Changesets with `context="faker"` load the CSV files in `config/liquibase/fake-d
 
 ## Other databases
 
-Cassandra projects create their entity tables with Liquibase too (`<date>_added_entity_<Name>.xml`, with CQL changesets), and JHipster rewrites that changelog on a model change: a database that already ran it needs the same care as above. MongoDB, Neo4j and Couchbase projects have no Liquibase changelogs for entities. A model change there needs a data migration only if existing documents must change shape; tell the user, since JHipster generates none.
+Cassandra projects use one of two migration backends; check `databaseMigration` in `.yo-rc.json`:
+
+- **`liquibase`** (new projects since JHipster 9.3.1): entity tables are created with Liquibase too (`<date>_added_entity_<Name>.xml`, with CQL changesets), and JHipster rewrites that changelog on a model change: a database that already ran it needs the same care as above.
+- **`loader`** (projects generated before 9.3.1 keep it unless they opted in to Liquibase): JHipster writes CQL scripts, `config/cql/changelog/<date>_added_entity_<Name>.cql`, with no `master.xml` and no checksums. The scripts run in alphabetical order, automatically only in tests and in the development Docker Compose cluster, not with the production profile. For a model change, add a new script with a later timestamp (`yyyyMMddHHmmss_<name>.cql`) holding the `ALTER TABLE` statements, and tell the user to run it on their other databases themselves. MongoDB, Neo4j and Couchbase projects have no Liquibase changelogs for entities. A model change there needs a data migration only if existing documents must change shape; tell the user, since JHipster generates none.

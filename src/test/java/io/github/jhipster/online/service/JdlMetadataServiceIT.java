@@ -109,4 +109,44 @@ class JdlMetadataServiceIT {
             assertThat(model.content()).isEqualTo("entity Secret")
         );
     }
+
+    private Boolean storedVisibility() {
+        return jdbcTemplate.queryForObject("select is_public from jdl_metadata where id = ?", Boolean.class, id);
+    }
+
+    @Test
+    void aContentSaveDoesNotWriteBackAStaleCachedVisibility() {
+        assertThat(jdlMetadataRepository.findById(id)).isPresent();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+            jdbcTemplate.update("update jdl_metadata set is_public = false where id = ?", id)
+        );
+
+        assertThat(jdlMetadataService.updateOwned(id, "user", null, "entity Edited", null)).hasValueSatisfying(model ->
+            assertThat(model.isIsPublic()).isFalse()
+        );
+        assertThat(storedVisibility()).isFalse();
+    }
+
+    @Test
+    void aContentSaveDoesNotUndoAVisibilityChangeMadeWhileItRuns() throws Exception {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertThat(jdlMetadataService.updateOwned(id, "user", null, "entity Edited", null)).isPresent();
+            // The owner makes the model private from another request before this save commits
+            Thread other = Thread.ofPlatform().start(() ->
+                new TransactionTemplate(transactionManager).executeWithoutResult(inner ->
+                    jdbcTemplate.update("update jdl_metadata set is_public = false where id = ?", id)
+                )
+            );
+            try {
+                other.join(10_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            assertThat(other.isAlive()).isFalse();
+        });
+        assertThat(storedVisibility()).isFalse();
+        assertThat(jdbcTemplate.queryForObject("select content from jdl where jdl_metadata_id = ?", String.class, id)).isEqualTo(
+            "entity Edited"
+        );
+    }
 }

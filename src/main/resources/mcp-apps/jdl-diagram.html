@@ -326,6 +326,12 @@
             }
           });
           nodes = order(nodes, relationships);
+          var selfLoops = {};
+          relationships.forEach(function (r) {
+            if (r.from === r.to) {
+              selfLoops[r.from] = (selfLoops[r.from] || 0) + 1;
+            }
+          });
           nodes.forEach(function (n) {
             var longest = n.name.length + 2;
             n.fields.forEach(function (f) {
@@ -333,6 +339,11 @@
             });
             n.w = Math.max(140, Math.ceil(longest * CHAR) + 2 * PAD);
             n.h = HEAD + Math.max(1, n.fields.length) * ROW + PAD / 2;
+            // Tall enough for both ends of every self loop (see drawEdge: loop i spans HEAD + 28 i to HEAD + 28 i + 20)
+            var loops = selfLoops[n.name] || 0;
+            if (loops > 0) {
+              n.h = Math.max(n.h, HEAD + (loops - 1) * 28 + 20 + PAD / 2);
+            }
           });
           var columns = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(nodes.length))));
           var colWidth = [];

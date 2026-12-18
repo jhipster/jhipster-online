@@ -365,7 +365,8 @@ public class McpReadTools implements McpToolProvider {
     private Map<String, Object> model(JdlMetadata jdlMetadata) {
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("id", jdlMetadata.getId());
-        model.put("name", jdlMetadata.getName());
+        // The website can save a model without a name; the output schema requires one. The same name as a new model's.
+        model.put("name", jdlMetadata.getName() == null || jdlMetadata.getName().isBlank() ? "New JDL Model" : jdlMetadata.getName());
         model.put("public", Boolean.TRUE.equals(jdlMetadata.isIsPublic()));
         model.put("updatedDate", jdlMetadata.getUpdatedDate() == null ? null : jdlMetadata.getUpdatedDate().toString());
         model.put("url", studioUrl(jdlMetadata.getId()));

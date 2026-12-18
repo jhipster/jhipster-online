@@ -175,7 +175,8 @@ class DocsIndexTest {
             .collect(java.util.stream.Collectors.joining(" "));
         DocsIndex index = new DocsIndex(List.of(new DocsIndex.Section(title, "", "https://docs.test/p/", "body")), 1);
         assertThat(index.search("word0", 1)).hasSize(1);
-        assertThat(index.search("word" + DocsIndex.MAX_HEADING_TERMS, 1)).isEmpty();
+        assertThat(index.search("word" + (DocsIndex.MAX_HEADING_TERMS / 2 - 1), 1)).hasSize(1);
+        assertThat(index.search("word" + DocsIndex.MAX_HEADING_TERMS / 2, 1)).isEmpty();
     }
 
     @Test
@@ -185,5 +186,19 @@ class DocsIndexTest {
         long start = System.nanoTime();
         DocsIndex.sections("https://docs.test/x", "<a x=\"" + page);
         assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(3000);
+    }
+
+    @Test
+    void aLongTitleIsTokenizedOncePerPage() {
+        String title = "word ".repeat(20_000);
+        List<DocsIndex.Section> sections = java.util.stream.IntStream.range(0, 5_000)
+            .mapToObj(n -> new DocsIndex.Section(title, "heading " + n, "https://docs.test/p/#h" + n, "body"))
+            .toList();
+        long start = System.nanoTime();
+        DocsIndex index = new DocsIndex(sections, 1);
+        assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(3000);
+        assertThat(index.search("heading 42", 1))
+            .extracting(hit -> hit.section().url())
+            .containsExactly("https://docs.test/p/#h42");
     }
 }

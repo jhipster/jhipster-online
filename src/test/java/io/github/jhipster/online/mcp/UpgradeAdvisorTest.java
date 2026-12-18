@@ -143,10 +143,25 @@ class UpgradeAdvisorTest {
 
     @Test
     void sevenNineFourWithoutBlueprintsMayAlsoUseUpgrade() {
-        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(JSON, yoRc("7.9.4", null), null, "9.5.0");
+        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(
+            JSON,
+            yoRc("7.9.4", null),
+            "{\"devDependencies\": {\"generator-jhipster\": \"7.9.4\"}}",
+            "9.5.0"
+        );
         assertThat(advice.status()).isEqualTo("migrate");
-        assertThat(advice.steps()).anyMatch(step -> step.contains("`npx generator-jhipster@9.5.0 upgrade` also accepts the project"));
+        assertThat(advice.steps()).anyMatch(
+            step -> step.contains("`npx generator-jhipster@9.5.0 upgrade` also accepts the project") && !step.contains("check it first")
+        );
         assertThat(advice.steps()).noneMatch(step -> step.contains("7.9.4 first"));
+    }
+
+    @Test
+    void sevenNineFourWithoutPackageJsonAsksToCheckTheDeclarationFirst() {
+        UpgradeAdvisor.Advice advice = UpgradeAdvisor.advise(JSON, yoRc("7.9.4", null), null, "9.5.0");
+        assertThat(advice.steps()).anyMatch(
+            step -> step.contains("also accepts the project") && step.contains("exactly \"7.9.4\": check it first")
+        );
     }
 
     @Test

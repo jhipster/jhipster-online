@@ -120,8 +120,12 @@ public class GeneratorDescribeService {
             return cachedDescription;
         }
         Description description = run(generator);
-        if (cache.size() < MAX_CACHED) {
-            cache.putIfAbsent(generator, description);
+        // The size check and the insertion under one lock, so concurrent callers cannot go past MAX_CACHED; the
+        // generator runs outside it
+        synchronized (cache) {
+            if (cache.size() < MAX_CACHED) {
+                cache.putIfAbsent(generator, description);
+            }
         }
         return description;
     }
