@@ -76,6 +76,49 @@ class GenerationTaskServiceTest {
     }
 
     @Test
+    void aSuccessOutlivesAnOutageLongerThanTheLogRetries() {
+        GenerationTask task = new GenerationTask();
+        task.setId("task-2");
+        task.setTool("apply_jdl_to_repo");
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        GenerationTaskRepository repository = mock(GenerationTaskRepository.class);
+        when(repository.findById("task-2")).thenReturn(Optional.of(task));
+        AtomicBoolean storageDown = new AtomicBoolean(true);
+        when(repository.saveAndFlush(any())).thenAnswer(invocation -> {
+            if (storageDown.get()) {
+                throw new DataAccessResourceFailureException("storage down");
+            }
+            return invocation.getArgument(0);
+        });
+        GenerationTaskService service = new GenerationTaskService(repository, transactionManager(), new ApplicationProperties());
+
+        service.appendLog("task-2", "Pull request opened");
+        assertThatThrownBy(() -> service.markSucceeded("task-2", Map.of("pullRequestUrl", "https://github.com/o/r/pull/7"))).isInstanceOf(
+            DataAccessResourceFailureException.class
+        );
+        // Longer than the log retries: the log lines are dropped, the success is not
+        for (int i = 0; i < GenerationTaskService.MAX_FLUSH_FAILURES * 3; i++) {
+            service.flushAll();
+        }
+        task.setStatus(GenerationTaskStatus.RUNNING);
+        task.setResult(null);
+        task.setLog(null);
+        task.setLogLength(0);
+
+        storageDown.set(false);
+        service.flushAll();
+
+        assertThat(task.getStatus()).isEqualTo(GenerationTaskStatus.SUCCEEDED);
+        assertThat(task.getResult()).contains("https://github.com/o/r/pull/7");
+        // Written once: nothing is left to retry
+        service.flushAll();
+        org.mockito.Mockito.verify(
+            repository,
+            org.mockito.Mockito.times(1 + GenerationTaskService.MAX_FLUSH_FAILURES * 3 + 1)
+        ).saveAndFlush(any());
+    }
+
+    @Test
     void aTaskCountsAsLeftBehindOnlyAfterItsQueueWaitAndTimeout() {
         ApplicationProperties.JhipsterCmd cmd = new ApplicationProperties().getJhipsterCmd();
         assertThat(GenerationTaskService.staleAfter(cmd)).isEqualTo(GenerationTaskService.STALE_AFTER);

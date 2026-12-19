@@ -28,6 +28,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.function.Consumer;
@@ -72,8 +74,17 @@ public class GenerationTaskService {
 
     private final Duration staleAfter;
 
-    /** Writes of one task's log that may fail in a row before its pending lines are dropped. */
+    /** The tasks this instance's workers run now, whose heartbeat {@link #heartbeat()} writes. */
+    private final Set<String> live = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Writes of one task's log that may fail in a row before its pending lines are dropped. A pending final status is
+     * kept and retried until it is written.
+     */
     static final int MAX_FLUSH_FAILURES = 5;
+
+    /** How often, in failed writes (one a second), a final status still not written is logged again. */
+    static final int FINISH_RETRY_LOG_EVERY = 600;
 
     private final Map<String, Integer> flushFailures = new ConcurrentHashMap<>();
 
@@ -122,11 +133,19 @@ public class GenerationTaskService {
      * the quotas and creates the task under one lock of the user row, without asking the pool for a second connection.
      */
     GenerationTask createInCurrentTransaction(String id, String userLogin, String tool) {
+        return createInCurrentTransaction(id, userLogin, tool, null);
+    }
+
+    /** As {@link #createInCurrentTransaction(String, String, String)}, recording the scopes reading the task needs. */
+    GenerationTask createInCurrentTransaction(String id, String userLogin, String tool, Set<String> requiredScopes) {
         GenerationTask task = new GenerationTask();
         task.setId(id);
         task.setUserLogin(userLogin);
         task.setTool(tool);
         task.setStatus(GenerationTaskStatus.QUEUED);
+        if (requiredScopes != null && !requiredScopes.isEmpty()) {
+            task.setRequiredScopes(String.join(" ", new TreeSet<>(requiredScopes)));
+        }
         return repository.saveAndFlush(task);
     }
 
@@ -138,12 +157,38 @@ public class GenerationTaskService {
         pendingLogs.compute(id, (key, buffer) -> (buffer == null ? new StringBuilder() : buffer).append(line).append('\n'));
     }
 
-    public void markRunning(String id) {
+    /**
+     * Marks the task running, unless it already ended.
+     *
+     * @return whether the task is running now: false when it is unknown or already ended, for instance marked failed
+     *     by {@link #failStaleTasks} while it waited in a queue, so the caller must not run its work
+     */
+    public boolean markRunning(String id) {
+        java.util.concurrent.atomic.AtomicBoolean running = new java.util.concurrent.atomic.AtomicBoolean();
         update(id, task -> {
-            if (!task.getStatus().isFinished()) {
+            running.set(!task.getStatus().isFinished());
+            if (running.get()) {
                 task.setStatus(GenerationTaskStatus.RUNNING);
+                task.setHeartbeatDate(Instant.now());
             }
         });
+        if (running.get()) {
+            // Its worker is alive: the heartbeat keeps the stale sweep away from it until it ends
+            live.add(id);
+        }
+        return running.get();
+    }
+
+    /** Deletes a task that never started, so it does not count against its user's quota. */
+    public void delete(String id) {
+        Lock lock = locks.get(id);
+        lock.lock();
+        try {
+            pendingLogs.remove(id);
+            transactionTemplate.executeWithoutResult(status -> repository.deleteById(id));
+        } finally {
+            lock.unlock();
+        }
     }
 
     public void markSucceeded(String id, Map<String, Object> result) {
@@ -159,6 +204,7 @@ public class GenerationTaskService {
     }
 
     private void finish(String id, GenerationTaskStatus status, Map<String, Object> result) {
+        live.remove(id);
         Instant finishedDate = Instant.now();
         String resultJson = result != null && !result.isEmpty() ? JSON.writeValueAsString(result) : null;
         // Kept until written: if this write fails, the next flush writes the final status with the log lines
@@ -184,10 +230,17 @@ public class GenerationTaskService {
      * A task that ended without writing "Generation finished" or "Generation failed" (marked failed by
      * {@link #failStaleTasks} because its worker disappeared) gets that line here, once the lines before it are read,
      * so the website stops polling.
+     * <p>
+     * Only website tasks are read here: an MCP task returns {@code null}.
      */
     public String readNewLogs(String id) {
         String[] text = new String[1];
         update(id, task -> {
+            if (!WEBSITE_TOOL.equals(task.getTool())) {
+                // An MCP task is read with get_task by its owner only; its id is in its download link, so the
+                // website's polling, open to any signed-in user, must not return its log
+                return;
+            }
             String since = task.logSince(task.getReadOffset());
             if (since.isEmpty() && task.getStatus().isFinished() && !endsWithTerminalLine(task.getLog())) {
                 // Ended without its last line, by the stale sweep for example: the website polls until it reads one
@@ -227,7 +280,8 @@ public class GenerationTaskService {
     }
 
     public long countActiveTasks(String userLogin) {
-        return repository.countByUserLoginAndStatusInAndCreatedDateAfter(userLogin, ACTIVE, Instant.now().minus(staleAfter));
+        // The same freshness as the stale sweep, so a task counts until the sweep may fail it
+        return repository.countLive(userLogin, ACTIVE, Instant.now().minus(staleAfter));
     }
 
     /** How long a task may stay queued or running before it counts as left behind: see {@link #STALE_AFTER}. */
@@ -257,13 +311,25 @@ public class GenerationTaskService {
                 flushFailures.remove(id);
             } catch (RuntimeException e) {
                 int failures = flushFailures.merge(id, 1, Integer::sum);
-                if (failures >= MAX_FLUSH_FAILURES) {
+                if (failures < MAX_FLUSH_FAILURES) {
+                    LOG.warn("Unable to write the log of task {}", id, e);
+                } else if (pendingFinishes.containsKey(id)) {
+                    // The final status (a success with its pull request or repository URL) is never dropped: the log
+                    // lines are, so that the retries stay small, and the status is written once the database answers
+                    if (pendingLogs.remove(id) != null) {
+                        LOG.error(
+                            "Dropping the pending log of task {} after {} failed writes; still retrying its final status",
+                            id,
+                            failures,
+                            e
+                        );
+                    } else if (failures % FINISH_RETRY_LOG_EVERY == 0) {
+                        LOG.error("The final status of task {} is still not written after {} attempts; retrying", id, failures, e);
+                    }
+                } else {
                     LOG.error("Dropping the pending log of task {} after {} failed writes", id, failures, e);
                     pendingLogs.remove(id);
-                    pendingFinishes.remove(id);
                     flushFailures.remove(id);
-                } else {
-                    LOG.warn("Unable to write the log of task {}", id, e);
                 }
             }
         }
@@ -280,6 +346,24 @@ public class GenerationTaskService {
         );
         if (failed != null && failed > 0) {
             LOG.warn("Marked {} generation tasks left queued or running for more than {} as failed", failed, staleAfter);
+        }
+    }
+
+    /**
+     * Writes the heartbeat of the tasks this instance's workers run, every minute: the stale sweep fails a task only
+     * once its heartbeat is older than {@link #staleAfter()}, so a long run that is still alive is never failed under
+     * its worker, and a run whose instance stopped is failed after {@link #staleAfter()}.
+     */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    public void heartbeat() {
+        if (live.isEmpty()) {
+            return;
+        }
+        List<String> ids = List.copyOf(live);
+        try {
+            transactionTemplate.executeWithoutResult(status -> repository.heartbeat(ids, ACTIVE, Instant.now()));
+        } catch (RuntimeException e) {
+            LOG.warn("Could not write the heartbeat of {} generation tasks", ids.size(), e);
         }
     }
 

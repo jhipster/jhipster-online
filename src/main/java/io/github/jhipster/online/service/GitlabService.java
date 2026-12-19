@@ -36,6 +36,7 @@ import java.util.stream.Collectors;
 import org.gitlab.api.GitlabAPI;
 import org.gitlab.api.TokenType;
 import org.gitlab.api.models.GitlabMergeRequest;
+import org.gitlab.api.models.GitlabNamespace;
 import org.gitlab.api.models.GitlabProject;
 import org.gitlab.api.models.GitlabUser;
 import org.slf4j.Logger;
@@ -165,7 +166,7 @@ public class GitlabService implements GitProviderService {
                 .filter(p -> p.getOwner() != null && p.getOwner().getId().equals(myself.getId()))
                 .collect(Collectors.toList());
 
-            List<String> projects = projectList.stream().map(GitlabProject::getName).collect(Collectors.toList());
+            List<String> projects = projectList.stream().map(GitlabProject::getPath).collect(Collectors.toList());
             gitCompany.setGitProjects(projects);
         } catch (IOException e) {
             log.error("Could not sync GitLab repositories for user `{}`: {}", user.getLogin(), e.getMessage());
@@ -175,17 +176,23 @@ public class GitlabService implements GitProviderService {
         // Sync the projects from the user's groups
         Set<GitCompany> updatedGitlabCompanies = new HashSet<>();
         gitlab.getGroups().forEach(group -> {
-            log.debug("Syncing organization `{}`", group.getName());
+            // The full path (parent/child), not the display name: it is what clone and API URLs use.
+            String groupPath = group.getFullPath() != null ? group.getFullPath() : group.getPath();
+            if (groupPath == null || groupPath.length() > 50) {
+                log.warn("Skipping GitLab group `{}`: its path is longer than 50 characters", group.getName());
+                return;
+            }
+            log.debug("Syncing organization `{}`", groupPath);
             GitCompany company;
             Optional<GitCompany> currentGitlabCompany = currentGitlabCompanies
                 .stream()
-                .filter(g -> g.getName().equals(group.getName()))
+                .filter(g -> g.getName().equals(groupPath))
                 .findFirst();
 
             if (!currentGitlabCompany.isPresent()) {
-                log.debug("Saving new company `{}`", group.getName());
+                log.debug("Saving new company `{}`", groupPath);
                 company = new GitCompany();
-                company.setName(group.getName());
+                company.setName(groupPath);
                 company.setUser(user);
                 company.setGitProvider(GitProvider.GITLAB.getValue());
                 gitCompanyRepository.save(company);
@@ -196,17 +203,35 @@ public class GitlabService implements GitProviderService {
             updatedGitlabCompanies.add(company);
             try {
                 List<GitlabProject> projectList = gitlab.getGroupProjects(group);
-                List<String> projects = projectList.stream().map(GitlabProject::getName).collect(Collectors.toList());
+                List<String> projects = projectList.stream().map(GitlabProject::getPath).collect(Collectors.toList());
                 company.setGitProjects(projects);
             } catch (Exception e) {
                 log.error("Could not sync GitLab repositories for user `{}`: {}", user.getLogin(), e.getMessage());
             }
         });
 
+        // The sync succeeded: drop the GitLab rows it did not keep, such as a group stored under its display name
+        // ("Engineering Team") before groups were stored by path ("engineering-team"). The personal namespace stays.
+        Set<GitCompany> keptGitlabCompanies = new HashSet<>(updatedGitlabCompanies);
+        keptGitlabCompanies.add(gitCompany);
+        Set<GitCompany> staleGitlabCompanies = gitCompanyRepository
+            .findAllByUserAndGitProvider(user, GitProvider.GITLAB.getValue())
+            .stream()
+            .filter(company -> keptGitlabCompanies.stream().noneMatch(kept -> isSameRow(kept, company)))
+            .collect(Collectors.toSet());
+        if (!staleGitlabCompanies.isEmpty()) {
+            log.debug("Removing {} GitLab groups that the sync no longer returns", staleGitlabCompanies.size());
+            gitCompanyRepository.deleteAll(staleGitlabCompanies);
+        }
+
         user.setGitCompanies(updatedGitlabCompanies);
         watch.stop();
         log.info("Finished syncing user `{}` with GitLab in {} ms", user.getLogin(), watch.getTotalTimeMillis());
         return user;
+    }
+
+    private static boolean isSameRow(GitCompany kept, GitCompany stored) {
+        return kept == stored || (kept.getId() != null && kept.getId().equals(stored.getId()));
     }
 
     /**
@@ -253,6 +278,46 @@ public class GitlabService implements GitProviderService {
         }
     }
 
+    /**
+     * Creates an empty project for the user or one of their groups, and returns its web URL.
+     */
+    public String createRepository(User user, String group, String repositoryName, boolean privateRepository) throws IOException {
+        GitlabAPI gitlab = getConnection(user);
+        String visibility = privateRepository ? "private" : "public";
+        // The path too, not only the name: GitLab derives a missing path from the name and may rewrite it, and the push
+        // then goes to <group>/<repositoryName>.git
+        GitlabProject request = new GitlabProject();
+        request.setName(repositoryName);
+        request.setPath(repositoryName);
+        request.setVisibility(visibility);
+        if (!group.equals(user.getGitlabUser())) {
+            GitlabNamespace namespace = new GitlabNamespace();
+            namespace.setId(gitlab.getGroup(group).getId());
+            request.setNamespace(namespace);
+        }
+        return gitlab.createProject(request).getWebUrl();
+    }
+
+    /**
+     * The web URL of {@code group/repositoryName} when it exists, has no branch yet (nothing was ever pushed) and has
+     * the requested visibility: a project an earlier push failed to fill, which a retry can reuse.
+     */
+    public java.util.Optional<String> findEmptyRepository(User user, String group, String repositoryName, boolean privateRepository)
+        throws IOException {
+        GitlabAPI gitlab = getConnection(user);
+        GitlabProject project;
+        try {
+            project = gitlab.getProject(group, repositoryName);
+        } catch (java.io.FileNotFoundException e) {
+            return java.util.Optional.empty();
+        }
+        String visibility = privateRepository ? "private" : "public";
+        if (!visibility.equals(project.getVisibility()) || !gitlab.getBranches(project).isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(project.getWebUrl());
+    }
+
     @Override
     public int createPullRequest(User user, String group, String repositoryName, String title, String branchName, String body)
         throws IOException {
@@ -261,6 +326,23 @@ public class GitlabService implements GitProviderService {
         GitlabProject gitlabProject = gitlab.getProject(group, repositoryName);
         int projectId = gitlabProject.getId();
         GitlabMergeRequest mergeRequest = gitlab.createMergeRequest(projectId, branchName, gitlabProject.getDefaultBranch(), null, title);
+        if (body != null && !body.isBlank()) {
+            try {
+                // The creation call of this client takes no description.
+                gitlab.updateMergeRequest(
+                    projectId,
+                    mergeRequest.getIid(),
+                    gitlabProject.getDefaultBranch(),
+                    null,
+                    title,
+                    body,
+                    null,
+                    null
+                );
+            } catch (IOException e) {
+                log.warn("Could not set the description of merge request {}: {}", mergeRequest.getIid(), e.getMessage());
+            }
+        }
         log.info("Merge Request created!");
         return mergeRequest.getIid();
     }

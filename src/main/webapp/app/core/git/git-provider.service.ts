@@ -39,7 +39,8 @@ export class GitProviderService {
   }
 
   getProjects(provider: string, companyName: string): Observable<string[]> {
-    return this.http.get<string[]>(`api/${provider}/companies/${companyName}/projects`);
+    // A query parameter: a GitLab subgroup is a path such as parent/child
+    return this.http.get<string[]>(`api/${provider}/projects`, { params: { company: companyName } });
   }
 
   getGitConfig(): Observable<any> {

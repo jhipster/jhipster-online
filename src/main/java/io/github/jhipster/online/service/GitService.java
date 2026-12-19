@@ -28,8 +28,16 @@ import java.net.URISyntaxException;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.RemoteAddCommand;
+import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.api.errors.JGitInternalException;
+import org.eclipse.jgit.api.errors.TransportException;
+import org.eclipse.jgit.lib.ConfigConstants;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.transport.CredentialsProvider;
+import org.eclipse.jgit.transport.PushResult;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.slf4j.Logger;
@@ -89,13 +97,16 @@ public class GitService {
 
     public void commit(Git git, File workingDir, String message) throws GitAPIException {
         log.debug("Commiting all files to repository {}", workingDir);
-        git.commit().setCommitter("JHipster Bot", "jhipster-bot@jhipster.tech").setMessage(message).call();
+        // Never signed: the server has no signing key, and a signing setting in its Git config would fail every commit.
+        git.commit().setCommitter("JHipster Bot", "jhipster-bot@jhipster.tech").setSign(false).setMessage(message).call();
     }
 
     public void push(Git git, File workingDir, User user, String organization, String applicationName, GitProvider gitProvider)
-        throws GitAPIException {
+        throws GitAPIException, IOException {
         log.info("Pushing {} to {} / {} for user {}", workingDir, organization, applicationName, user);
-        git.push().setCredentialsProvider(getCredentialProvider(user, gitProvider)).call();
+        // Without a ref spec, the current branch is pushed
+        String branch = git.getRepository().getFullBranch();
+        checkPushed(git.push().setCredentialsProvider(getCredentialProvider(user, gitProvider)).call(), branch);
     }
 
     public Git cloneRepository(User user, File workingDir, String organization, String applicationName, GitProvider gitProvider)
@@ -104,23 +115,102 @@ public class GitService {
 
         Git git = null;
         if (gitProvider.equals(GitProvider.GITLAB)) {
-            git = Git.cloneRepository()
-                .setURI(applicationProperties.getGitlab().getHost() + "/" + organization + "/" + applicationName + "" + ".git")
-                .setDirectory(workingDir)
-                .setCredentialsProvider(getCredentialProvider(user, gitProvider))
-                .setCloneAllBranches(false)
-                .call();
+            git = checkoutWithoutSymlinks(
+                Git.cloneRepository()
+                    .setURI(applicationProperties.getGitlab().getHost() + "/" + organization + "/" + applicationName + "" + ".git")
+                    .setDirectory(workingDir)
+                    .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+                    .setCloneAllBranches(false)
+                    .setNoCheckout(true)
+                    .call()
+            );
         } else if (gitProvider.equals(GitProvider.GITHUB)) {
-            git = Git.cloneRepository()
-                .setURI(applicationProperties.getGithub().getHost() + "/" + organization + "/" + applicationName + ".git")
-                .setDirectory(workingDir)
-                .setCredentialsProvider(getCredentialProvider(user, gitProvider))
-                .setCloneAllBranches(false)
-                .call();
+            git = checkoutWithoutSymlinks(
+                Git.cloneRepository()
+                    .setURI(applicationProperties.getGithub().getHost() + "/" + organization + "/" + applicationName + ".git")
+                    .setDirectory(workingDir)
+                    .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+                    .setCloneAllBranches(false)
+                    .setNoCheckout(true)
+                    .call()
+            );
         }
 
         log.debug("Repository successfully cloned");
         return git;
+    }
+
+    /**
+     * Clones only the last commit of the default branch, for changes that open a pull request.
+     */
+    public Git cloneShallow(User user, File workingDir, String organization, String applicationName, GitProvider gitProvider)
+        throws GitAPIException {
+        String host =
+            gitProvider == GitProvider.GITLAB ? applicationProperties.getGitlab().getHost() : applicationProperties.getGithub().getHost();
+        return checkoutWithoutSymlinks(
+            Git.cloneRepository()
+                .setURI(host + "/" + organization + "/" + applicationName + ".git")
+                .setDirectory(workingDir)
+                .setCredentialsProvider(getCredentialProvider(user, gitProvider))
+                .setCloneAllBranches(false)
+                .setDepth(1)
+                .setNoCheckout(true)
+                .call()
+        );
+    }
+
+    /**
+     * Checks out a clone made without a checkout, with {@code core.symlinks} off: a symbolic link of the repository is
+     * written as a plain file holding its target, so neither JHipster Online nor the generator can write through one to
+     * a file outside the clone.
+     */
+    static Git checkoutWithoutSymlinks(Git git) throws GitAPIException {
+        try {
+            StoredConfig config = git.getRepository().getConfig();
+            config.setBoolean(ConfigConstants.CONFIG_CORE_SECTION, null, ConfigConstants.CONFIG_KEY_SYMLINKS, false);
+            config.save();
+            if (git.getRepository().resolve(Constants.HEAD) != null) {
+                git.reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call();
+            }
+            return git;
+        } catch (IOException | GitAPIException | RuntimeException e) {
+            git.close();
+            if (e instanceof GitAPIException gitApiException) {
+                throw gitApiException;
+            }
+            throw new JGitInternalException("Could not check out the clone without symbolic links", e);
+        }
+    }
+
+    /** Pushes one branch to origin. */
+    public void pushBranch(Git git, User user, GitProvider gitProvider, String branchName) throws GitAPIException {
+        checkPushed(
+            git.push().setRemote("origin").add(branchName).setCredentialsProvider(getCredentialProvider(user, gitProvider)).call(),
+            Constants.R_HEADS + branchName
+        );
+    }
+
+    /**
+     * JGit reports a ref the remote refused (not a fast-forward, a protected branch, a hook) in the push result instead
+     * of throwing: fails unless {@code ref} was updated or already up to date.
+     */
+    static void checkPushed(Iterable<PushResult> results, String ref) throws TransportException {
+        RemoteRefUpdate update = null;
+        for (PushResult result : results) {
+            RemoteRefUpdate candidate = result.getRemoteUpdate(ref);
+            if (candidate != null) {
+                update = candidate;
+            }
+        }
+        if (update == null) {
+            throw new TransportException("The push did not update " + ref);
+        }
+        RemoteRefUpdate.Status status = update.getStatus();
+        if (status != RemoteRefUpdate.Status.OK && status != RemoteRefUpdate.Status.UP_TO_DATE) {
+            throw new TransportException(
+                "The push of " + ref + " was rejected: " + status + (update.getMessage() == null ? "" : " (" + update.getMessage() + ")")
+            );
+        }
     }
 
     public void createBranch(Git git, String branchName) throws GitAPIException {
@@ -137,13 +227,19 @@ public class GitService {
         File workingDir = new File(applicationProperties.getTmpFolder() + "/jhipster/applications/");
         if (workingDir.exists()) {
             File[] files = workingDir.listFiles();
-            long tenMinutesAgo = System.currentTimeMillis() - 10 * 60_000;
+            long now = System.currentTimeMillis();
+            long tenMinutesAgo = now - 10 * 60_000;
+            // A zip is the download of an MCP task: it lives as long as its link.
+            long zipsBefore = now - Math.max(10 * 60_000, applicationProperties.getMcp().getDownloadTimeToLive().toMillis()) - 60_000;
             for (File file : files == null ? new File[0] : files) {
-                if (!file.getName().endsWith(".zip") && isActive(file.getName())) {
+                String name = file.getName();
+                boolean zip = name.endsWith(".zip");
+                String taskId = zip ? name.substring(0, name.length() - ".zip".length()) : name;
+                if (!zip && isActive(taskId)) {
                     // A task waiting for the generator, or running a long clone, does not touch its folder.
                     continue;
                 }
-                if (file.lastModified() < tenMinutesAgo) {
+                if (file.lastModified() < (zip ? zipsBefore : tenMinutesAgo)) {
                     log.info("Removing directory '{}'", file.getAbsolutePath());
                     FileUtils.deleteQuietly(file);
                 }

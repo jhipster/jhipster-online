@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+        required_scopes: the OAuth scopes reading an MCP task needs, as the tool that started it required them for its
+        arguments (create_app needs git:write only for a repository target). Null for website tasks.
+        heartbeat_date: the last time a live worker said the task still runs; the stale sweep counts from it, or from
+        created_date when there is none.
+    -->
+    <changeSet id="20261214000000-1" author="jhipster">
+        <addColumn tableName="generation_task">
+            <column name="required_scopes" type="varchar(255)"/>
+            <column name="heartbeat_date" type="timestamp"/>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

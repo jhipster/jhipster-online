@@ -158,6 +158,15 @@ public class JHipsterService {
         this.runJHipster(generationId, workingDir, queueWaitSeconds, DEFAULT_OPTIONS);
     }
 
+    /**
+     * Generates applications from {@code jdlFile} in an empty folder. Deployment blocks are ignored, so a JDL
+     * cannot make the generator write deployment folders.
+     */
+    public void generateFromJdl(String generationId, File workingDir, String jdlFile) throws IOException {
+        this.logsService.addLog(generationId, "Running `jhipster jdl " + jdlFile + "`");
+        this.runJHipster(generationId, workingDir, Long.MAX_VALUE, DEFAULT_OPTIONS, "jdl", jdlFile, "--ignore-deployments");
+    }
+
     public void runImportJdl(String generationId, File workingDir, String jdlFileName) throws IOException {
         this.logsService.addLog(generationId, "Running `jhipster import-jdl`");
         this.runJHipster(generationId, workingDir, Long.MAX_VALUE, DEFAULT_OPTIONS, "import-jdl", jdlFileName + ".jh");
@@ -175,6 +184,87 @@ public class JHipsterService {
             .filter(option -> !SKIP_GIT.equals(option))
             .collect(Collectors.toList());
         this.runJHipster(generationId, workingDir, Long.MAX_VALUE, options, "ci-cd", ciCdTool.command(), "--defaults");
+    }
+
+    /** The outcome of {@link #runCaptured}: the exit code (-1 on timeout) and the output, stdout and stderr merged. */
+    public record CapturedRun(int exitCode, boolean timedOut, String output) {}
+
+    /**
+     * Runs a short generator-jhipster command under {@code node --permission} and returns its output,
+     * for answers given synchronously (JDL validation, option descriptions). Unlike generations, the
+     * output goes to the caller, not to the generation logs, and stderr is kept because that is where
+     * the generator prints its errors.
+     *
+     * @param queueWaitSeconds how long to wait for a free generator before failing with "busy"
+     * @param timeoutSeconds how long the process may run
+     * @param maxOutputChars output beyond this size is dropped from the start, keeping the end
+     */
+    public CapturedRun runCaptured(File workingDir, long queueWaitSeconds, long timeoutSeconds, int maxOutputChars, String... args)
+        throws IOException {
+        Path temporaryDir = temporaryDirectory(workingDir);
+        try {
+            List<String> command = jhipsterCommand(workingDir);
+            command.addAll(Arrays.asList(args));
+            try (GeneratorQueue.Permit permit = generatorQueue.acquire(ahead -> {}, queueWaitSeconds)) {
+                ProcessBuilder processBuilder = new ProcessBuilder().directory(workingDir).command(command).redirectErrorStream(true);
+                TEMPORARY_DIR_VARIABLES.forEach(variable -> processBuilder.environment().put(variable, temporaryDir.toString()));
+                processBuilder.environment().putIfAbsent("NODE_OPTIONS", NODE_MAX_HEAP + maxHeapMb);
+                processBuilder.environment().put("CI", "true");
+                try (GeneratorProcesses processes = GeneratorProcesses.start(processBuilder, "captured")) {
+                    Process process = processes.process();
+                    StringBuilder output = new StringBuilder();
+                    Thread reader = Thread.ofVirtual().start(() -> {
+                        try (
+                            BufferedReader input = new BufferedReader(
+                                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8)
+                            )
+                        ) {
+                            char[] buffer = new char[8192];
+                            int read;
+                            while ((read = input.read(buffer)) != -1) {
+                                synchronized (output) {
+                                    output.append(buffer, 0, read);
+                                    if (output.length() > maxOutputChars * 2) {
+                                        output.delete(0, output.length() - maxOutputChars);
+                                    }
+                                }
+                            }
+                        } catch (IOException e) {
+                            log.debug("Generator output closed", e);
+                        }
+                    });
+                    boolean finished;
+                    try {
+                        finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+                        // As for a generation: the output is read for a short while after node exits, then the
+                        // generator, or what it left running (git, keytool, a detached child), is stopped before the
+                        // queue permit is released
+                        if (finished) {
+                            reader.join(OUTPUT_DRAIN);
+                        }
+                    } catch (InterruptedException e) {
+                        processes.stop();
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Interrupted while running the generator", e);
+                    }
+                    processes.stop();
+                    try {
+                        // Its last output, once the processes that held it open are gone
+                        reader.join(OUTPUT_DRAIN);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Interrupted while running the generator", e);
+                    }
+                    String text;
+                    synchronized (output) {
+                        text = output.length() > maxOutputChars ? output.substring(output.length() - maxOutputChars) : output.toString();
+                    }
+                    return new CapturedRun(finished ? process.exitValue() : -1, !finished, text);
+                }
+            }
+        } finally {
+            FileUtils.deleteDirectory(temporaryDir.toFile());
+        }
     }
 
     /**
