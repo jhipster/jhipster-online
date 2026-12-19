@@ -102,6 +102,17 @@ class JdlValidationServiceModelTest {
         assertThat(
             JdlValidationService.hasApplicationBlock("entity A { code String pattern(/a/b/) }\napplication { config { baseName demo } }")
         ).isTrue();
+        // Line comments and directive lines go before the literals, as the generator's reader removes them: a slash or a
+        // quote in them opens nothing
+        assertThat(
+            JdlValidationService.hasApplicationBlock(
+                "entity A { code String pattern(/a/) } application { config { baseName demo } entities * } // trailing /"
+            )
+        ).isTrue();
+        assertThat(JdlValidationService.hasApplicationBlock("entity A { code String pattern(/x/) } // see a/b application {")).isFalse();
+        assertThat(JdlValidationService.hasApplicationBlock("# \"\napplication { config { baseName demo } }\n# \"")).isTrue();
+        assertThat(JdlValidationService.hasApplicationBlock("#application { config { } }\nentity A")).isFalse();
+        assertThat(JdlValidationService.hasApplicationBlock("entity A { name String }\r# \"\rapplication { config { } }\r# \"")).isTrue();
         for (String unit : List.of("\"/", "/\n", "/\r", "a/")) {
             String text = unit.repeat(128 * 1024);
             long begin = System.nanoTime();
