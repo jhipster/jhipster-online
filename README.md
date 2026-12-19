@@ -38,6 +38,11 @@ docker-compose -f src/main/docker/mysql.yml up -d
 ./mvnw
 ```
 
+## AI assistants (MCP)
+
+JHipster Online serves a Model Context Protocol endpoint at `/mcp`, so AI assistants such as Claude Code can design,
+validate and save JDL models for a signed-in user. See [docs/mcp.md](docs/mcp.md).
+
 ## Specific configuration
 
 This section covers what is specific to JHipster Online over a normal JHipster application.

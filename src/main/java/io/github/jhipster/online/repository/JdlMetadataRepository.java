@@ -20,9 +20,14 @@
 package io.github.jhipster.online.repository;
 
 import io.github.jhipster.online.domain.JdlMetadata;
+import jakarta.persistence.QueryHint;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -36,4 +41,12 @@ public interface JdlMetadataRepository extends JpaRepository<JdlMetadata, String
     List<JdlMetadata> findAllByUserLogin(String userLogin);
 
     void deleteAllByUserLogin(String userLogin);
+
+    /**
+     * A model and its owner read from the database, never from the second-level cache: an access decision made on it
+     * sees the same snapshot as the reads that follow it in the transaction, even while a cached copy is stale.
+     */
+    @Query("select m from JdlMetadata m left join fetch m.user where m.id = :id")
+    @QueryHints(@QueryHint(name = "jakarta.persistence.cache.retrieveMode", value = "BYPASS"))
+    Optional<JdlMetadata> findOneFromDatabaseById(@Param("id") String id);
 }
