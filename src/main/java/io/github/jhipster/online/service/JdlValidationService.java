@@ -72,6 +72,12 @@ public class JdlValidationService {
     private static final Pattern APPLICATION_BLOCK = Pattern.compile("(?<![\\w{,.])application\\s*\\{");
 
     /** An entity declaration, once comments are removed. */
+    /** A line comment, as generator-jhipster 9.5.0's reader removes it before lexing ({@code removeInternalJDLComments}). */
+    private static final Pattern LINE_COMMENT = Pattern.compile("//[^\n\r]*");
+
+    /** A directive line, as the same reader removes it after the line comments ({@code filterJDLDirectives}). */
+    private static final Pattern DIRECTIVE_LINE = Pattern.compile("(?:^|(?<=[\n\r\u2028\u2029]))#[^\n\r\u2028\u2029]*");
+
     private static final Pattern ENTITY_DECLARATION = Pattern.compile("(?<![\\w.])entity\\s+[A-Za-z]");
 
     /** Warnings that mean the generator would not use a value as written: reported as errors. */
@@ -349,11 +355,14 @@ public class JdlValidationService {
 
     /**
      * The JDL with each comment, string and regular expression ({@code pattern(/.../)}) replaced by a space, in one
-     * pass from left to right with the generator's token boundaries (generator-jhipster 9.5.0's lexer): a regular
+     * pass from left to right with the generator's token boundaries (generator-jhipster 9.5.0's reader and lexer):
+     * line comments and directive lines ({@code #...}) go first, as the reader removes them; then a regular
      * expression runs from a slash to the last slash on its line, a string from a double quote to the next one, across
      * lines. {@code application {} inside one is not a block. A quote or a slash that nothing closes stays as it is.
      */
-    static String withoutCommentsAndLiterals(String jdl) {
+    static String withoutCommentsAndLiterals(String source) {
+        // The reader drops these before the lexer sees the text, so a slash or a quote in them opens no literal
+        String jdl = DIRECTIVE_LINE.matcher(LINE_COMMENT.matcher(source).replaceAll("")).replaceAll("");
         StringBuilder out = new StringBuilder(jdl.length());
         int i = 0;
         int n = jdl.length();
@@ -367,10 +376,6 @@ public class JdlValidationService {
             if (c == '/' && i + 1 < n && jdl.charAt(i + 1) == '*') {
                 int end = jdl.indexOf("*/", i + 2);
                 i = end < 0 ? n : end + 2;
-                out.append(' ');
-            } else if (c == '/' && i + 1 < n && jdl.charAt(i + 1) == '/') {
-                int end = jdl.indexOf('\n', i + 2);
-                i = end < 0 ? n : end;
                 out.append(' ');
             } else if (c == '/') {
                 if (nextLf != n && nextLf <= i) {
