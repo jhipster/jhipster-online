@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -169,10 +170,15 @@ class GenerationTaskServiceIT {
                     service.flushAll();
                 }
             });
+            CountDownLatch markedOnce = new CountDownLatch(1);
             Future<?> statusChanges = threads.submit(() -> {
-                while (appending.get()) {
-                    service.markRunning(id);
-                }
+                do {
+                    try {
+                        service.markRunning(id);
+                    } finally {
+                        markedOnce.countDown();
+                    }
+                } while (appending.get());
             });
             Future<String> reads = threads.submit(() -> {
                 StringBuilder read = new StringBuilder();
@@ -189,6 +195,8 @@ class GenerationTaskServiceIT {
                 service.appendLog(id, "line " + i);
                 expected.append("line ").append(i).append('\n');
             }
+            // The appends can end before the status thread got its first turn
+            assertThat(markedOnce.await(30, TimeUnit.SECONDS)).isTrue();
             appending.set(false);
             flushes.get(30, TimeUnit.SECONDS);
             statusChanges.get(30, TimeUnit.SECONDS);
@@ -198,6 +206,8 @@ class GenerationTaskServiceIT {
             assertThat(read + (rest == null ? "" : rest)).isEqualTo(expected.toString());
             assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.RUNNING);
         } finally {
+            // The workers loop on this flag and ignore the interruption of shutdownNow
+            appending.set(false);
             threads.shutdownNow();
         }
     }
