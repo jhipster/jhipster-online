@@ -71,13 +71,13 @@ public class JdlValidationService {
     /** An application block, once comments are removed: not inside braces of a relationship ({@code A{application}}). */
     private static final Pattern APPLICATION_BLOCK = Pattern.compile("(?<![\\w{,.])application\\s*\\{");
 
-    /** An entity declaration, once comments are removed. */
     /** A line comment, as generator-jhipster 9.5.0's reader removes it before lexing ({@code removeInternalJDLComments}). */
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\n\r]*");
 
     /** A directive line, as the same reader removes it after the line comments ({@code filterJDLDirectives}). */
     private static final Pattern DIRECTIVE_LINE = Pattern.compile("(?:^|(?<=[\n\r\u2028\u2029]))#[^\n\r\u2028\u2029]*");
 
+    /** An entity declaration, once comments are removed. */
     private static final Pattern ENTITY_DECLARATION = Pattern.compile("(?<![\\w.])entity\\s+[A-Za-z]");
 
     /** Warnings that mean the generator would not use a value as written: reported as errors. */
