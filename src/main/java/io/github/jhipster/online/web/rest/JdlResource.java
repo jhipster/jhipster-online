@@ -149,12 +149,13 @@ public class JdlResource {
         return new ResponseEntity<>(HttpStatus.OK);
     }
 
-    @PostMapping("/apply-jdl/{gitProvider}/{organizationName}/{projectName}/{jdlId}")
+    /** The organization and project are query parameters: a GitLab subgroup is a path such as {@code parent/child}. */
+    @PostMapping("/apply-jdl/{gitProvider}/{jdlId}")
     @Secured(AuthoritiesConstants.USER)
     public ResponseEntity<String> applyJdl(
         @PathVariable String gitProvider,
-        @PathVariable String organizationName,
-        @PathVariable String projectName,
+        @RequestParam("organization") String organizationName,
+        @RequestParam("project") String projectName,
         @PathVariable String jdlId
     ) {
         projectName = SanitizeInputs.sanitizeInput(projectName);

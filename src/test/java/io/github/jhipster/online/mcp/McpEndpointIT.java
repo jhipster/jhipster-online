@@ -26,6 +26,7 @@ import io.github.jhipster.online.JhonlineApp;
 import io.github.jhipster.online.domain.GenerationTask;
 import io.github.jhipster.online.service.GenerationTaskService;
 import io.github.jhipster.online.service.McpAuthorizationService;
+import io.github.jhipster.online.service.RateLimitService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -37,6 +38,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -129,6 +131,9 @@ class McpEndpointIT {
     private GenerationTaskService generationTaskService;
 
     @Autowired
+    private RateLimitService rateLimitService;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -161,8 +166,10 @@ class McpEndpointIT {
         HttpResponse<String> response = post(null, null, legacyRequest("tools/list", Map.of()), Map.of());
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains("resource_metadata=");
-        // The scopes of the offered tools
-        assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains("scope=\"jdl:read jdl:write git:read\"");
+        // The scopes of the offered tools (generation is on in tests, so all of them)
+        assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains(
+            "scope=\"jdl:read jdl:write git:read git:write app:generate\""
+        );
     }
 
     @Test
@@ -276,6 +283,10 @@ class McpEndpointIT {
             "save_jdl_model",
             "list_git_repositories",
             "get_task",
+            // Generation is enabled in the test configuration.
+            "create_app",
+            "apply_jdl_to_repo",
+            "add_ci_cd",
             "upgrade_advisor",
             "show_jdl_diagram",
             // Enabled in this test against a local stand-in site.
@@ -366,13 +377,16 @@ class McpEndpointIT {
     }
 
     @Test
-    void theReadOnlyToolsDoNotClaimToReachOutsideOnline() throws Exception {
-        // openWorldHint is set per tool in both generations; none of these tools reaches GitHub or GitLab
+    void onlyTheGenerationToolsSayTheyReachOutsideOnline() throws Exception {
+        // openWorldHint is set per tool in both generations: the generation tools create repositories, push branches
+        // and open pull requests on GitHub or GitLab; the other tools work on Online's own data
+        Set<String> outside = Set.of("create_app", "apply_jdl_to_repo", "add_ci_cd");
         for (JsonNode tools : List.of(legacy("tools/list", Map.of()).path("tools"), modern("tools/list", Map.of(), null).path("tools"))) {
-            assertThat(tools.size()).isPositive();
+            assertThat(names(tools)).containsAll(outside);
             for (JsonNode tool : tools) {
-                assertThat(tool.path("annotations").path("openWorldHint").isBoolean()).as(tool.path("name").asString()).isTrue();
-                assertThat(tool.path("annotations").path("openWorldHint").asBoolean()).as(tool.path("name").asString()).isFalse();
+                String name = tool.path("name").asString();
+                assertThat(tool.path("annotations").path("openWorldHint").isBoolean()).as(name).isTrue();
+                assertThat(tool.path("annotations").path("openWorldHint").asBoolean()).as(name).isEqualTo(outside.contains(name));
             }
         }
     }
@@ -564,19 +578,35 @@ class McpEndpointIT {
         generationTaskService.create(createApp, "user", "create_app");
         String addCiCd = "mcp-it-" + UUID.randomUUID();
         generationTaskService.create(addCiCd, "user", "add_ci_cd");
+        // A create_app to a repository records that reading it needs git:write too
+        String createAppToRepository = "mcp-it-" + UUID.randomUUID();
+        rateLimitService.reserveTask("user", createAppToRepository, "create_app", Set.of("app:generate", "git:write"));
         McpTestTokens tokens = new McpTestTokens(mockMvc);
 
         String readOnly = tokens.accessToken("user", "jdl:read");
-        JsonNode refused = call(readOnly, "get_task", Map.of("taskId", createApp));
-        assertThat(refused.path("isError").asBoolean()).isTrue();
-        assertThat(refused.path("content").get(0).path("text").asString()).contains("app:generate");
+        assertInsufficientScope(readOnly, createApp, "app:generate");
 
         String generate = tokens.accessToken("user", "app:generate");
         assertThat(call(generate, "get_task", Map.of("taskId", createApp)).path("isError").asBoolean(false)).isFalse();
-        JsonNode repositoryTask = call(generate, "get_task", Map.of("taskId", addCiCd));
-        assertThat(repositoryTask.path("isError").asBoolean()).isTrue();
-        assertThat(repositoryTask.path("content").get(0).path("text").asString()).contains("git:write");
+        assertInsufficientScope(generate, addCiCd, "git:write");
+        assertInsufficientScope(generate, createAppToRepository, "git:write");
         assertThat(call(token, "get_task", Map.of("taskId", addCiCd)).path("isError").asBoolean(false)).isFalse();
+        assertThat(call(token, "get_task", Map.of("taskId", createAppToRepository)).path("isError").asBoolean(false)).isFalse();
+
+        // Another user's task, or an unknown one, gets no challenge: the call says that the task is unknown
+        String admin = tokens.accessToken("admin", "jdl:read");
+        assertThat(call(admin, "get_task", Map.of("taskId", addCiCd)).path("isError").asBoolean()).isTrue();
+    }
+
+    private void assertInsufficientScope(String bearer, String taskId, String scope) throws Exception {
+        HttpResponse<String> response = post(
+            bearer,
+            LEGACY,
+            legacyRequest("tools/call", Map.of("name", "get_task", "arguments", Map.of("taskId", taskId))),
+            Map.of()
+        );
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(403);
+        assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains("error=\"insufficient_scope\"").contains(scope);
     }
 
     @Test

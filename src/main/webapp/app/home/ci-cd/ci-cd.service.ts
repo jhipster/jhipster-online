@@ -25,7 +25,15 @@ export class CiCdService {
   constructor(private http: HttpClient) {}
 
   addCiCd(gitProvider: string, organizationName: string, projectName: string, ciCdTool: string): Observable<string> {
-    return this.http.post(`api/ci-cd/${gitProvider}/${organizationName}/${projectName}/${ciCdTool}`, {}, { responseType: 'text' });
+    // Query parameters: a GitLab subgroup is a path such as parent/child
+    return this.http.post(
+      `api/ci-cd/${gitProvider}/${ciCdTool}`,
+      {},
+      {
+        params: { organization: organizationName, project: projectName },
+        responseType: 'text',
+      },
+    );
   }
 
   getCiCdData(ciCdId: string): Observable<string> {
