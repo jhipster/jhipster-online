@@ -173,8 +173,11 @@ class GenerationTaskServiceIT {
             CountDownLatch markedOnce = new CountDownLatch(1);
             Future<?> statusChanges = threads.submit(() -> {
                 do {
-                    service.markRunning(id);
-                    markedOnce.countDown();
+                    try {
+                        service.markRunning(id);
+                    } finally {
+                        markedOnce.countDown();
+                    }
                 } while (appending.get());
             });
             Future<String> reads = threads.submit(() -> {
@@ -203,6 +206,8 @@ class GenerationTaskServiceIT {
             assertThat(read + (rest == null ? "" : rest)).isEqualTo(expected.toString());
             assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(GenerationTaskStatus.RUNNING);
         } finally {
+            // The workers loop on this flag and ignore the interruption of shutdownNow
+            appending.set(false);
             threads.shutdownNow();
         }
     }

@@ -89,6 +89,7 @@ class SignInSessionCredentialsFilterTest {
     void aPasswordChangedAfterTheCheckRefusesTheSignIn() throws Exception {
         // The submitted password matched the old hash, then a reset stored a new one before the sign-in ended
         Authentication authentication = signIn("old-password");
+        SecurityContextHolder.getContext().setAuthentication(authentication);
         storedHashIs(newHash);
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
         request.getSession(true);
