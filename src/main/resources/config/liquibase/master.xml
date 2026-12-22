@@ -30,4 +30,5 @@
     <include file="config/liquibase/changelog/20261207000000_added_mcp_retired_refresh_token.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261207000001_added_mcp_retired_access_token.xml" relativeToChangelogFile="false"/>
     <include file="config/liquibase/changelog/20261214000000_update_entity_GenerationTask.xml" relativeToChangelogFile="false"/>
+    <include file="config/liquibase/changelog/20261218000000_added_index_user_reset_key.xml" relativeToChangelogFile="false"/>
 </databaseChangeLog>
