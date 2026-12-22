@@ -74,7 +74,7 @@ class SignInSessionCredentialsFilterTest {
     void aSignInKeepsTheFingerprintOfTheCheckedHash() throws Exception {
         Authentication authentication = signIn("old-password");
         storedHashIs(oldHash);
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp/login");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.successHandler().onAuthenticationSuccess(request, response, authentication);
@@ -90,14 +90,14 @@ class SignInSessionCredentialsFilterTest {
         // The submitted password matched the old hash, then a reset stored a new one before the sign-in ended
         Authentication authentication = signIn("old-password");
         storedHashIs(newHash);
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp/login");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
         request.getSession(true);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.successHandler().onAuthenticationSuccess(request, response, authentication);
 
         assertThat(request.getSession(false)).isNull();
-        assertThat(response.getRedirectedUrl()).isEqualTo("/mcp/login?changed");
+        assertThat(response.getRedirectedUrl()).isEqualTo("/login?changed");
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 
@@ -109,7 +109,7 @@ class SignInSessionCredentialsFilterTest {
         authorize.setQueryString("response_type=code&client_id=assistant");
         MockHttpServletResponse ignored = new MockHttpServletResponse();
         new HttpSessionRequestCache().saveRequest(authorize, ignored);
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp/login");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
         HttpSession oldSession = authorize.getSession(false);
         request.setSession(oldSession);
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -122,6 +122,6 @@ class SignInSessionCredentialsFilterTest {
         SavedRequest kept = new HttpSessionRequestCache().getRequest(request, response);
         assertThat(kept).isNotNull();
         assertThat(kept.getRedirectUrl()).contains("/oauth2/authorize").contains("client_id=assistant");
-        assertThat(response.getRedirectedUrl()).isEqualTo("/mcp/login?changed");
+        assertThat(response.getRedirectedUrl()).isEqualTo("/login?changed");
     }
 }
