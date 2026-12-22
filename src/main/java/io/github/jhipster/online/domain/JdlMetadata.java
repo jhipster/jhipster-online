@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.util.Objects;
 import org.hibernate.annotations.Cache;
 import org.hibernate.annotations.CacheConcurrencyStrategy;
+import org.hibernate.annotations.DynamicUpdate;
 
 /**
  * A JdlMetadata.
@@ -33,6 +34,9 @@ import org.hibernate.annotations.CacheConcurrencyStrategy;
 @Entity
 @Table(name = "jdl_metadata")
 @Cache(usage = CacheConcurrencyStrategy.NONSTRICT_READ_WRITE)
+// Only the changed columns are written: a save that changes the content and the date must not write back a visibility
+// that another request changed in the meantime
+@DynamicUpdate
 public class JdlMetadata implements Serializable {
 
     private static final long serialVersionUID = 1L;
