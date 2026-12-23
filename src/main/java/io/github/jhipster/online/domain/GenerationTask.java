@@ -91,9 +91,33 @@ public class GenerationTask implements Serializable {
     @Column(name = "result", length = 4000)
     private String result;
 
+    /** The scopes reading this task needs, separated by spaces; null for a website task. */
+    @Column(name = "required_scopes", length = 255)
+    private String requiredScopes;
+
+    /** The last time a live worker said this task still runs; null before its first heartbeat. */
+    @Column(name = "heartbeat_date")
+    private Instant heartbeatDate;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;
+
+    public String getRequiredScopes() {
+        return requiredScopes;
+    }
+
+    public void setRequiredScopes(String requiredScopes) {
+        this.requiredScopes = requiredScopes;
+    }
+
+    public Instant getHeartbeatDate() {
+        return heartbeatDate;
+    }
+
+    public void setHeartbeatDate(Instant heartbeatDate) {
+        this.heartbeatDate = heartbeatDate;
+    }
 
     public String getId() {
         return id;

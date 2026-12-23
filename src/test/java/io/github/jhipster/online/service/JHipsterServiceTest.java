@@ -220,6 +220,73 @@ class JHipsterServiceTest {
     }
 
     @Test
+    void aCapturedRunStopsAChildLeftBehindAtTheTimeout(@TempDir Path tempDir) throws Exception {
+        // The generator detaches a child (sh exits at once, so the child is reparented and no longer a descendant of
+        // node), then hangs: the timeout must stop the child too, found by the run's marker
+        assumeTrue(Files.isDirectory(Path.of("/proc")), "needs /proc");
+        Files.writeString(
+            jhipsterScript,
+            "const { execSync } = require('child_process');\n" +
+                "console.log('child ' + execSync(\"sh -c '(sleep 60 >/dev/null 2>&1 & echo $!)'\").toString().trim());\n" +
+                "setInterval(() => {}, 1000);\n"
+        );
+        JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+
+        JHipsterService.CapturedRun run = service.runCaptured(tempDir.toFile(), 5, 2, 10_000, "validate");
+
+        assertThat(run.timedOut()).isTrue();
+        long child = Long.parseLong(
+            run
+                .output()
+                .lines()
+                .filter(line -> line.startsWith("child "))
+                .findFirst()
+                .orElseThrow()
+                .substring(6)
+        );
+        try {
+            assertThat(ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false)).isFalse();
+        } finally {
+            ProcessHandle.of(child).ifPresent(ProcessHandle::destroyForcibly);
+        }
+    }
+
+    @Test
+    void aCapturedRunEndsSoonAfterNodeExitsAndStopsWhatItLeftRunning(@TempDir Path tempDir) throws Exception {
+        // node exits 0 but leaves a detached child that holds its output open: the run must not wait for the child
+        Files.writeString(
+            jhipsterScript,
+            "const { spawn } = require('child_process');\n" +
+                "const child = spawn('sleep', ['60'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });\n" +
+                "child.unref();\n" +
+                "console.log('child ' + child.pid);\n" +
+                "setTimeout(() => process.exit(0), 500);\n"
+        );
+        JHipsterService service = new JHipsterService(logsService, applicationProperties, taskExecutor);
+        long start = System.nanoTime();
+
+        JHipsterService.CapturedRun run = service.runCaptured(tempDir.toFile(), 5, 30, 10_000, "validate");
+
+        assertThat(run.timedOut()).isFalse();
+        assertThat(run.exitCode()).isZero();
+        assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(15));
+        long child = Long.parseLong(
+            run
+                .output()
+                .lines()
+                .filter(line -> line.startsWith("child "))
+                .findFirst()
+                .orElseThrow()
+                .substring(6)
+        );
+        try {
+            assertThat(ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false)).isFalse();
+        } finally {
+            ProcessHandle.of(child).ifPresent(ProcessHandle::destroyForcibly);
+        }
+    }
+
+    @Test
     void aFailedRunWithAChildHoldingTheOutputReportsTheExitCode(@TempDir Path tempDir) throws Exception {
         String generationId = "generation-id";
         List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();

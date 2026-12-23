@@ -280,6 +280,8 @@ public class ApplicationProperties {
 
         private final RateLimits rateLimits = new RateLimits();
 
+        private final Docs docs = new Docs();
+
         /**
          * Browser origins (such as {@code https://app.example}) allowed to call {@code /mcp}, on top of the issuer's own
          * origin. A request with any other Origin header is refused (DNS rebinding protection); requests without an
@@ -312,6 +314,43 @@ public class ApplicationProperties {
                 .filter(origin -> !origin.isEmpty() && !origins.contains(origin))
                 .forEach(origins::add);
             return origins;
+        }
+
+        /**
+         * Whether the MCP tools that run a long generation and write to Git (create_app, apply_jdl_to_repo, add_ci_cd)
+         * are offered. Off by default: they should open in production only once generation runs in a separate worker
+         * with no network egress.
+         */
+        private boolean generationEnabled = false;
+
+        /** HMAC key of the download links of generated applications. When empty, a random key is used per process. */
+        private String downloadKey;
+
+        /** How long a download link of a generated application stays valid. */
+        private Duration downloadTimeToLive = Duration.ofMinutes(10);
+
+        public boolean isGenerationEnabled() {
+            return generationEnabled;
+        }
+
+        public void setGenerationEnabled(boolean generationEnabled) {
+            this.generationEnabled = generationEnabled;
+        }
+
+        public String getDownloadKey() {
+            return downloadKey;
+        }
+
+        public void setDownloadKey(String downloadKey) {
+            this.downloadKey = downloadKey;
+        }
+
+        public Duration getDownloadTimeToLive() {
+            return downloadTimeToLive;
+        }
+
+        public void setDownloadTimeToLive(Duration downloadTimeToLive) {
+            this.downloadTimeToLive = downloadTimeToLive;
         }
 
         public String getIssuer() {
@@ -375,6 +414,86 @@ public class ApplicationProperties {
 
         public RateLimits getRateLimits() {
             return rateLimits;
+        }
+
+        public Docs getDocs() {
+            return docs;
+        }
+
+        /** Search over the JHipster documentation (search_docs), indexed from the documentation site's sitemap. */
+        public static class Docs {
+
+            private boolean enabled = true;
+
+            /** The documentation site: its sitemap.xml lists the pages, and only pages on its host are indexed. */
+            private String baseUrl = "https://www.jhipster.tech";
+
+            private int maxPages = 600;
+
+            private int maxPageBytes = 1024 * 1024;
+
+            private Duration timeout = Duration.ofSeconds(10);
+
+            /** Pause between two page downloads, to stay gentle with the documentation site. */
+            private Duration delay = Duration.ofMillis(200);
+
+            private Duration refreshInterval = Duration.ofHours(24);
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public void setEnabled(boolean enabled) {
+                this.enabled = enabled;
+            }
+
+            public String getBaseUrl() {
+                return baseUrl;
+            }
+
+            public void setBaseUrl(String baseUrl) {
+                this.baseUrl = baseUrl;
+            }
+
+            public int getMaxPages() {
+                return maxPages;
+            }
+
+            public void setMaxPages(int maxPages) {
+                this.maxPages = maxPages;
+            }
+
+            public int getMaxPageBytes() {
+                return maxPageBytes;
+            }
+
+            public void setMaxPageBytes(int maxPageBytes) {
+                this.maxPageBytes = maxPageBytes;
+            }
+
+            public Duration getTimeout() {
+                return timeout;
+            }
+
+            public void setTimeout(Duration timeout) {
+                this.timeout = timeout;
+            }
+
+            public Duration getDelay() {
+                return delay;
+            }
+
+            public void setDelay(Duration delay) {
+                this.delay = delay;
+            }
+
+            public Duration getRefreshInterval() {
+                return refreshInterval;
+            }
+
+            public void setRefreshInterval(Duration refreshInterval) {
+                this.refreshInterval = refreshInterval;
+            }
         }
 
         /** Client ID Metadata Documents: clients whose client_id is the HTTPS URL of their metadata. */

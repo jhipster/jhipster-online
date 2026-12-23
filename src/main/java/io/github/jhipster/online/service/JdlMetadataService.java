@@ -38,6 +38,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -90,6 +91,120 @@ public class JdlMetadataService {
         jdl.setJdlMetadata(jdlMetadata);
         jdlRepository.save(jdl);
         return jdlMetadata;
+    }
+
+    /**
+     * Creates a JDL model for the current user, shared by the website and the MCP endpoint.
+     *
+     * @param name the model name; a blank name becomes "New JDL Model"
+     */
+    public JdlMetadata createJdl(String name, String content) {
+        return createJdl(name, content, false);
+    }
+
+    /**
+     * Creates a JDL model for the current user with its visibility, in one transaction: a public model is never
+     * left private, and no model is left behind, when a later step fails.
+     */
+    public JdlMetadata createJdl(String name, String content, boolean isPublic) {
+        JdlMetadata jdlMetadata = new JdlMetadata();
+        jdlMetadata.setName(name == null || name.isBlank() ? "New JDL Model" : name);
+        JdlMetadata created = create(jdlMetadata, content);
+        if (isPublic) {
+            created.setIsPublic(true);
+            jdlMetadataRepository.save(created);
+        }
+        return created;
+    }
+
+    /** A model the user owns, whether or not it is public; empty otherwise. */
+    @Transactional(readOnly = true)
+    public Optional<JdlMetadata> findOwned(String id, String userLogin) {
+        if (id == null || userLogin == null) {
+            return Optional.empty();
+        }
+        return jdlMetadataRepository
+            .findById(id)
+            .filter(jdlMetadata -> jdlMetadata.getUser() != null && userLogin.equals(jdlMetadata.getUser().getLogin()));
+    }
+
+    /** A model the user owns or that is public; empty otherwise. */
+    @Transactional(readOnly = true)
+    public Optional<JdlMetadata> findReadable(String id, String userLogin) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return jdlMetadataRepository.findById(id).filter(jdlMetadata -> isReadable(jdlMetadata, userLogin));
+    }
+
+    private static boolean isReadable(JdlMetadata jdlMetadata, String userLogin) {
+        return (
+            Boolean.TRUE.equals(jdlMetadata.isIsPublic()) ||
+            (jdlMetadata.getUser() != null && userLogin != null && userLogin.equals(jdlMetadata.getUser().getLogin()))
+        );
+    }
+
+    /**
+     * A model the user owns or that is public, with its JDL text, both read in one transaction: the text is the one
+     * saved with the visibility that allowed the read, even when the owner changes both meanwhile. Empty when the user
+     * cannot read it; the content is null when the model has none. The model is read from the database, not from the
+     * second-level cache, whose copy can be stale after a change of visibility (for up to its time to live on another
+     * instance).
+     */
+    // Repeatable read, whatever the connection's default: both reads use one InnoDB snapshot
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<ReadableModel> findReadableWithContent(String id, String userLogin) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return jdlMetadataRepository
+            .findOneFromDatabaseById(id)
+            .filter(jdlMetadata -> isReadable(jdlMetadata, userLogin))
+            .map(jdlMetadata -> new ReadableModel(jdlMetadata, findContent(id).orElse(null)));
+    }
+
+    /** A model and its JDL text, read together. */
+    public record ReadableModel(JdlMetadata metadata, String content) {}
+
+    /** The JDL text of a model, without any access check. */
+    @Transactional(readOnly = true)
+    public Optional<String> findContent(String id) {
+        return jdlRepository.findOneByJdlMetadataId(id).map(Jdl::getContent);
+    }
+
+    /**
+     * Updates a model the user owns: its content, and its name and visibility when given.
+     *
+     * @return the updated model, or empty when the user does not own it
+     */
+    public Optional<JdlMetadata> updateOwned(String id, String userLogin, String name, String content, Boolean isPublic) {
+        // From the database, not the second-level cache: a stale cached visibility must not be the one written back
+        Optional<JdlMetadata> owned =
+            id == null || userLogin == null
+                ? Optional.empty()
+                : jdlMetadataRepository
+                      .findOneFromDatabaseById(id)
+                      .filter(jdlMetadata -> jdlMetadata.getUser() != null && userLogin.equals(jdlMetadata.getUser().getLogin()));
+        if (owned.isEmpty()) {
+            return Optional.empty();
+        }
+        JdlMetadata jdlMetadata = owned.get();
+        Jdl jdl = jdlRepository.findOneByJdlMetadataId(id).orElseGet(() -> {
+            Jdl created = new Jdl();
+            created.setJdlMetadata(jdlMetadata);
+            return created;
+        });
+        if (name != null && !name.isBlank()) {
+            jdlMetadata.setName(name);
+        }
+        if (isPublic != null) {
+            jdlMetadata.setIsPublic(isPublic);
+        }
+        jdlMetadata.setUpdatedDate(Instant.now());
+        jdlMetadataRepository.save(jdlMetadata);
+        jdl.setContent(content);
+        jdlRepository.save(jdl);
+        return Optional.of(jdlMetadata);
     }
 
     /**
