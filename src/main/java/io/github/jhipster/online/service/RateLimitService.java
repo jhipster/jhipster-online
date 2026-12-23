@@ -95,12 +95,17 @@ public class RateLimitService {
      * @throws RateLimitExceededException when a quota is reached.
      */
     public GenerationTask reserveTask(String userLogin, String id, String tool) {
+        return reserveTask(userLogin, id, tool, null);
+    }
+
+    /** As {@link #reserveTask(String, String, String)}, recording the scopes that reading the task needs. */
+    public GenerationTask reserveTask(String userLogin, String id, String tool, java.util.Set<String> requiredScopes) {
         return transactionTemplate.execute(status -> {
             if (userRepository.findOneForUpdateByLogin(userLogin).isEmpty()) {
                 throw new IllegalArgumentException("Unknown user " + userLogin);
             }
             checkNewTask(userLogin);
-            return generationTaskService.createInCurrentTransaction(id, userLogin, tool);
+            return generationTaskService.createInCurrentTransaction(id, userLogin, tool, requiredScopes);
         });
     }
 

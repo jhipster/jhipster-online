@@ -322,13 +322,14 @@ public class GitResource {
     }
 
     /**
-     * Get the projects belonging to an organization.
+     * Get the projects belonging to an organization. The organization is a query parameter: a GitLab subgroup is a path
+     * such as {@code parent/child}, which a path segment cannot hold.
      */
-    @GetMapping("/{gitProvider}/companies/{companyName}/projects")
+    @GetMapping("/{gitProvider}/projects")
     @Secured(AuthoritiesConstants.USER)
     public @ResponseBody ResponseEntity<List<String>> getOrganizationProjects(
         @PathVariable String gitProvider,
-        @PathVariable String companyName
+        @RequestParam("company") String companyName
     ) {
         Optional<GitProvider> maybeGitProvider = GitProvider.getGitProviderByValue(gitProvider);
         return maybeGitProvider

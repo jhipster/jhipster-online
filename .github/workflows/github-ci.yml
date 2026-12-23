@@ -73,6 +73,14 @@ jobs:
           print(f"Verified matching project version: {pom_version}")
           PY
 
+      # The MCP tests that run the generator are skipped without JHIPSTER_CMD: install the version the Docker image
+      # ships, so they run against it.
+      - name: Install generator-jhipster for the MCP tests
+        run: |
+          version=$(sed -n 's/^FROM jhipster\/jhipster:v//p' Dockerfile)
+          npm install --global --prefix "$RUNNER_TEMP/generator-jhipster" --no-audit --no-fund "generator-jhipster@$version"
+          echo "JHIPSTER_CMD=$RUNNER_TEMP/generator-jhipster/bin/jhipster" >> "$GITHUB_ENV"
+
       - name: Run backend test
         run: |
           chmod +x mvnw
