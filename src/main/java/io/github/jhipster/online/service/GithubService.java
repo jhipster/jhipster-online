@@ -205,6 +205,35 @@ public class GithubService implements GitProviderService {
         }
     }
 
+    /**
+     * Creates an empty repository for the user or one of their organizations, and returns its web URL.
+     */
+    public String createRepository(User user, String organization, String repositoryName, boolean privateRepository) throws IOException {
+        GitHub gitHub = this.getConnection(user);
+        GHCreateRepositoryBuilder builder = organization.equals(user.getGithubUser())
+            ? gitHub.createRepository(repositoryName)
+            : gitHub.getOrganization(organization).createRepository(repositoryName);
+        return builder.private_(privateRepository).create().getHtmlUrl().toString();
+    }
+
+    /**
+     * The web URL of {@code organization/repositoryName} when it exists, has no branch yet (nothing was ever pushed) and
+     * has the requested visibility: a repository an earlier push failed to fill, which a retry can reuse.
+     */
+    public java.util.Optional<String> findEmptyRepository(User user, String organization, String repositoryName, boolean privateRepository)
+        throws IOException {
+        GHRepository repository;
+        try {
+            repository = this.getConnection(user).getRepository(organization + "/" + repositoryName);
+        } catch (java.io.FileNotFoundException e) {
+            return java.util.Optional.empty();
+        }
+        if (repository.isPrivate() != privateRepository || !repository.getBranches().isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(repository.getHtmlUrl().toString());
+    }
+
     public int createPullRequest(User user, String organization, String repositoryName, String title, String branchName, String body)
         throws IOException {
         log.info("Creating Pull Request on repository {} / {}", organization, repositoryName);

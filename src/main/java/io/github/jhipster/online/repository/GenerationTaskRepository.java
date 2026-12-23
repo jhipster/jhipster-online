@@ -33,12 +33,24 @@ import org.springframework.stereotype.Repository;
 public interface GenerationTaskRepository extends JpaRepository<GenerationTask, String> {
     Optional<GenerationTask> findOneByIdAndUserLogin(String id, String userLogin);
 
-    long countByUserLoginAndStatusInAndCreatedDateAfter(String userLogin, Collection<GenerationTaskStatus> statuses, Instant after);
+    /**
+     * The user's queued or running tasks whose heartbeat, or creation when there is none yet, is after {@code after}:
+     * a task its worker still runs keeps counting however long ago it started; one left behind stops counting.
+     */
+    @Query(
+        "select count(t) from GenerationTask t where t.userLogin = :login and t.status in :statuses " +
+            "and coalesce(t.heartbeatDate, t.createdDate) > :after"
+    )
+    long countLive(
+        @Param("login") String userLogin,
+        @Param("statuses") Collection<GenerationTaskStatus> statuses,
+        @Param("after") Instant after
+    );
 
     @Modifying
     @Query(
         "update GenerationTask t set t.status = :failed, t.finishedDate = :now, t.version = t.version + 1 " +
-            "where t.status in :statuses and t.createdDate < :before"
+            "where t.status in :statuses and coalesce(t.heartbeatDate, t.createdDate) < :before"
     )
     int failStale(
         @Param("statuses") Collection<GenerationTaskStatus> statuses,
@@ -48,6 +60,18 @@ public interface GenerationTaskRepository extends JpaRepository<GenerationTask, 
     );
 
     long countByUserLoginAndCreatedDateAfter(String userLogin, Instant after);
+
+    /**
+     * Records that live workers still run these tasks. The version is left alone: a heartbeat must not make a
+     * worker's own save of the task fail, and a save that writes an older heartbeat back is corrected a minute later.
+     */
+    @Modifying
+    @Query("update GenerationTask t set t.heartbeatDate = :now where t.id in :ids and t.status in :statuses")
+    int heartbeat(
+        @Param("ids") Collection<String> ids,
+        @Param("statuses") Collection<GenerationTaskStatus> statuses,
+        @Param("now") Instant now
+    );
 
     @Modifying
     @Query("update GenerationTask t set t.userLogin = :newLogin, t.version = t.version + 1 where t.userLogin = :oldLogin")

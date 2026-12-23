@@ -54,12 +54,13 @@ public class CiCdResource {
         this.logsService = logsService;
     }
 
-    @PostMapping("/ci-cd/{gitProvider}/{organizationName}/{projectName}/{ciCdTool}")
+    /** The organization and project are query parameters: a GitLab subgroup is a path such as {@code parent/child}. */
+    @PostMapping("/ci-cd/{gitProvider}/{ciCdTool}")
     @Secured(AuthoritiesConstants.USER)
     public ResponseEntity<String> configureCiCd(
         @PathVariable String gitProvider,
-        @PathVariable String organizationName,
-        @PathVariable String projectName,
+        @RequestParam("organization") String organizationName,
+        @RequestParam("project") String projectName,
         @PathVariable String ciCdTool
     ) {
         projectName = SanitizeInputs.sanitizeInput(projectName);
