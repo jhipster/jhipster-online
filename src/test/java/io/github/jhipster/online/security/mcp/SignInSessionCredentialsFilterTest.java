@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import jakarta.servlet.http.HttpSession;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.SavedRequest;
 
 /** The sign-in session keeps the fingerprint of the password hash the submitted password was checked against. */
 class SignInSessionCredentialsFilterTest {
@@ -71,7 +74,7 @@ class SignInSessionCredentialsFilterTest {
     void aSignInKeepsTheFingerprintOfTheCheckedHash() throws Exception {
         Authentication authentication = signIn("old-password");
         storedHashIs(oldHash);
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp/login");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.successHandler().onAuthenticationSuccess(request, response, authentication);
@@ -86,15 +89,40 @@ class SignInSessionCredentialsFilterTest {
     void aPasswordChangedAfterTheCheckRefusesTheSignIn() throws Exception {
         // The submitted password matched the old hash, then a reset stored a new one before the sign-in ended
         Authentication authentication = signIn("old-password");
+        SecurityContextHolder.getContext().setAuthentication(authentication);
         storedHashIs(newHash);
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp/login");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
         request.getSession(true);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.successHandler().onAuthenticationSuccess(request, response, authentication);
 
         assertThat(request.getSession(false)).isNull();
-        assertThat(response.getRedirectedUrl()).isEqualTo("/mcp/login?error");
+        assertThat(response.getRedirectedUrl()).isEqualTo("/login?changed");
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    void aRefusedSignInKeepsTheAssistantsAuthorizationRequest() throws Exception {
+        Authentication authentication = signIn("old-password");
+        storedHashIs(newHash);
+        MockHttpServletRequest authorize = new MockHttpServletRequest("GET", "/oauth2/authorize");
+        authorize.setQueryString("response_type=code&client_id=assistant");
+        MockHttpServletResponse ignored = new MockHttpServletResponse();
+        new HttpSessionRequestCache().saveRequest(authorize, ignored);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
+        HttpSession oldSession = authorize.getSession(false);
+        request.setSession(oldSession);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.successHandler().onAuthenticationSuccess(request, response, authentication);
+
+        HttpSession newSession = request.getSession(false);
+        assertThat(newSession).isNotNull().isNotSameAs(oldSession);
+        assertThat(newSession.getAttribute(SignInSessionCredentialsFilter.FINGERPRINT_ATTRIBUTE)).isNull();
+        SavedRequest kept = new HttpSessionRequestCache().getRequest(request, response);
+        assertThat(kept).isNotNull();
+        assertThat(kept.getRedirectUrl()).contains("/oauth2/authorize").contains("client_id=assistant");
+        assertThat(response.getRedirectedUrl()).isEqualTo("/login?changed");
     }
 }

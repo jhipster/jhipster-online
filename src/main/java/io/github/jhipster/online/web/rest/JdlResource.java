@@ -104,13 +104,7 @@ public class JdlResource {
         ) throw new IllegalArgumentException(
             "Provided user input is not valid: vm.name: " + vm.getName() + "vm.content: " + vm.getContent()
         );
-        JdlMetadata jdlMetadata = new JdlMetadata();
-        if (vm.getName() == null || vm.getName().equals("")) {
-            jdlMetadata.setName("New JDL Model");
-        } else {
-            jdlMetadata.setName(vm.getName());
-        }
-        jdlMetadataService.create(jdlMetadata, vm.getContent());
+        JdlMetadata jdlMetadata = jdlMetadataService.createJdl(vm.getName(), vm.getContent());
         return ResponseEntity
             .created(new URI("/api/jdl/" + jdlMetadata.getId())) //NOSONAR
             .body(jdlMetadata);
@@ -155,12 +149,13 @@ public class JdlResource {
         return new ResponseEntity<>(HttpStatus.OK);
     }
 
-    @PostMapping("/apply-jdl/{gitProvider}/{organizationName}/{projectName}/{jdlId}")
+    /** The organization and project are query parameters: a GitLab subgroup is a path such as {@code parent/child}. */
+    @PostMapping("/apply-jdl/{gitProvider}/{jdlId}")
     @Secured(AuthoritiesConstants.USER)
     public ResponseEntity<String> applyJdl(
         @PathVariable String gitProvider,
-        @PathVariable String organizationName,
-        @PathVariable String projectName,
+        @RequestParam("organization") String organizationName,
+        @RequestParam("project") String projectName,
         @PathVariable String jdlId
     ) {
         projectName = SanitizeInputs.sanitizeInput(projectName);

@@ -40,6 +40,8 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.SavedRequest;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -57,6 +59,12 @@ public class SignInSessionCredentialsFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(SignInSessionCredentialsFilter.class);
 
     static final String FINGERPRINT_ATTRIBUTE = SignInSessionCredentialsFilter.class.getName() + ".FINGERPRINT";
+
+    /** The session attribute where {@link HttpSessionRequestCache} keeps the request that sent the user to sign in. */
+    static final String SAVED_REQUEST_ATTRIBUTE = "SPRING_SECURITY_SAVED_REQUEST";
+
+    /** The query parameter of the sign-in page that says a sign-in was refused because the credentials changed. */
+    static final String CREDENTIALS_CHANGED_PARAMETER = "changed";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -92,22 +100,28 @@ public class SignInSessionCredentialsFilter extends OncePerRequestFilter {
 
     /**
      * Signs in as usual, after keeping the fingerprint of the verified credentials in the session; refuses the sign-in
-     * when the account's credentials changed since they were checked.
+     * when the account's credentials changed since they were checked. A refused sign-in keeps the assistant's
+     * authorization request in the new session, so signing in again goes back to the assistant.
      */
     public AuthenticationSuccessHandler successHandler() {
         SavedRequestAwareAuthenticationSuccessHandler signedIn = new SavedRequestAwareAuthenticationSuccessHandler();
+        HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
         return (request, response, authentication) -> {
             String verified = VERIFIED_FINGERPRINT.get();
             VERIFIED_FINGERPRINT.remove();
             String current = fingerprint(authentication.getName());
             if (verified == null || current == null || !current.equals(verified)) {
                 log.info("A sign-in of {} was refused: the password or the account changed while it was checked", authentication.getName());
+                SavedRequest authorizationRequest = requestCache.getRequest(request, response);
                 HttpSession session = request.getSession(false);
                 if (session != null) {
                     session.invalidate();
                 }
                 SecurityContextHolder.clearContext();
-                response.sendRedirect(request.getRequestURI() + "?error");
+                if (authorizationRequest != null) {
+                    request.getSession(true).setAttribute(SAVED_REQUEST_ATTRIBUTE, authorizationRequest);
+                }
+                response.sendRedirect(request.getRequestURI() + "?" + CREDENTIALS_CHANGED_PARAMETER);
                 return;
             }
             request.getSession().setAttribute(FINGERPRINT_ATTRIBUTE, current);

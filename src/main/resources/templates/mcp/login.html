@@ -13,6 +13,9 @@
       <h1>Sign in to JHipster Online</h1>
       <p class="muted">An AI assistant wants to use JHipster Online on your behalf. Sign in to review what it asks for.</p>
       <p class="error" th:if="${param.error}">Wrong login or password, or the account is not activated yet.</p>
+      <p class="error" th:if="${param.changed}">
+        The password or the account changed while you were signing in. Sign in again with the current password.
+      </p>
       <form method="post" th:action="@{/login}">
         <label for="username">Login</label>
         <input type="text" id="username" name="username" autocomplete="username" required autofocus />

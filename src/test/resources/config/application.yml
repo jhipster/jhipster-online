@@ -127,7 +127,10 @@ application:
     host: https://gitlab.test
   mcp:
     issuer: http://localhost
+    generation-enabled: true
     rate-limits:
       enabled: false
     client-metadata:
       allow-insecure: true
+    docs:
+      enabled: false
