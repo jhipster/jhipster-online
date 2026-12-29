@@ -10137,9 +10137,9 @@ node-fetch@^2.6.1:
     whatwg-url "^5.0.0"
 
 node-forge@^1:
-  version "1.4.5"
-  resolved "https://registry.yarnpkg.com/node-forge/-/node-forge-1.4.5.tgz#eb38b8b5966aed9d9f37a27096b53418029060be"
-  integrity sha512-z5BfO63F15VDXH2JaidFCClCyILPNIKoy1IewBTLXecAmQGNsSGbepQR+jOpam3QXvs94vj1VP6j6i4QtOojmA==
+  version "1.6.0"
+  resolved "https://registry.yarnpkg.com/node-forge/-/node-forge-1.6.0.tgz#ab62720b52dc853e5540ddb7af88d29c5229bf4a"
+  integrity sha512-MB+160A8MGJsG0/G+C7SGrCWEsgVwEjEREP5IVhzAQjXZjOkxAffAI3PkS7ZzWgwR3goxvSmh+AC7udl/1T0dA==
 
 node-gyp-build@^4.2.2:
   version "4.5.0"
