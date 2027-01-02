@@ -118,7 +118,7 @@ class JHipsterServiceTest {
 
     private Map<String, String> temporaryDirectoryEnvironment(Path workingDir) throws IOException {
         String temporaryDir = temporaryDirectory(workingDir).toString();
-        return Map.of("TMPDIR", temporaryDir, "TMP", temporaryDir, "TEMP", temporaryDir);
+        return Map.of("TMPDIR", temporaryDir, "TMP", temporaryDir, "TEMP", temporaryDir, "HOME", temporaryDir, "USERPROFILE", temporaryDir);
     }
 
     private String[] expectedJHipsterCommand(Path workingDir, String... args) throws IOException {
@@ -129,7 +129,6 @@ class JHipsterServiceTest {
                 "--max-old-space-size=" + applicationProperties.getJhipsterCmd().getMaxHeapMb(),
                 "--permission",
                 "--allow-fs-read=" + generatorDir.resolve("generator-jhipster").toRealPath(),
-                "--allow-fs-read=" + Path.of(System.getProperty("user.home"), ".yo-rc-global.json"),
                 "--allow-fs-read=" + generationDir,
                 "--allow-fs-write=" + generationDir,
                 "--allow-child-process",
@@ -284,6 +283,53 @@ class JHipsterServiceTest {
         } finally {
             ProcessHandle.of(child).ifPresent(ProcessHandle::destroyForcibly);
         }
+    }
+
+    /** Makes the generator print its home directory, what it contains, and what git reads as its global configuration. */
+    private void printTheHomeOfTheGenerator() throws IOException {
+        Files.writeString(
+            jhipsterScript,
+            "const home = require('os').homedir();\n" +
+                "const git = require('child_process').spawnSync('git', ['config', '--global', 'alias.planted']);\n" +
+                "console.log('home ' + home);\n" +
+                "console.log('files ' + JSON.stringify(require('fs').readdirSync(home)));\n" +
+                "console.log('git [' + git.stdout + ']');\n"
+        );
+    }
+
+    private void assertEmptyHome(Path workingDir) throws IOException {
+        JHipsterService.CapturedRun run = jHipsterService.runCaptured(workingDir.toFile(), 5, 30, 10_000, "validate");
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        assertThat(run.output().lines()).contains("home " + temporaryDirectory(workingDir), "files []", "git []");
+        assertThat(temporaryDirectory(workingDir)).doesNotExist();
+    }
+
+    @Test
+    void theGeneratorHasItsOwnEmptyHome(@TempDir Path tempDir) throws IOException {
+        printTheHomeOfTheGenerator();
+
+        assertEmptyHome(tempDir);
+    }
+
+    @Test
+    void aHomeCommittedInTheRepositoryIsNotUsed(@TempDir Path tempDir) throws IOException {
+        printTheHomeOfTheGenerator();
+        Path planted = Files.createDirectory(temporaryDirectory(tempDir));
+        Files.writeString(planted.resolve(".gitconfig"), "[alias]\n\tplanted = status\n");
+        Files.writeString(planted.resolve(".yo-rc-global.json"), "{}");
+
+        assertEmptyHome(tempDir);
+    }
+
+    @Test
+    void aHomeCommittedAsALinkIsNotFollowed(@TempDir Path tempDir, @TempDir Path target) throws IOException {
+        printTheHomeOfTheGenerator();
+        Path kept = Files.writeString(target.resolve(".gitconfig"), "[alias]\n\tplanted = status\n");
+        Files.createSymbolicLink(temporaryDirectory(tempDir), target);
+
+        assertEmptyHome(tempDir);
+        assertThat(kept).exists();
     }
 
     @Test

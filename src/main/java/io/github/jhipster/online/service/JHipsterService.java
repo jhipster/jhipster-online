@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -100,9 +101,14 @@ public class JHipsterService {
      * because the Node.js permission model (v24) denies a path once a sibling sharing its prefix is also allowed:
      * granting both {@code /tmp/wd} and {@code /tmp/wd-tmp} makes {@code /tmp/wd} inaccessible. It is deleted
      * before the generation directory is zipped or pushed.
+     *
+     * <p>It is also the home directory of the generator, so that it does not see the home of the user running the
+     * server: a {@code ~/.yo-rc-global.json} with saved prompt answers stops the generator, which tries to rewrite it,
+     * or ends up in the generated application.
      */
     private static final String TEMPORARY_DIR_NAME = ".jhipster-online-tmp";
-    private static final List<String> TEMPORARY_DIR_VARIABLES = List.of("TMPDIR", "TMP", "TEMP");
+    // HOME, and USERPROFILE on Windows, are what Node.js os.homedir() reads
+    private static final List<String> TEMPORARY_DIR_VARIABLES = List.of("TMPDIR", "TMP", "TEMP", "HOME", "USERPROFILE");
 
     private final LogsService logsService;
 
@@ -294,11 +300,19 @@ public class JHipsterService {
     }
 
     /**
-     * Creates, if needed, the temporary directory of a generation and returns its real path.
+     * Creates the temporary directory of a generation and returns its real path. It always starts empty: the generation
+     * directory may be a clone of a user's repository, and as the directory is the home of the generator, and of the
+     * {@code git} it runs, a {@code .gitconfig} committed there would be used.
      */
     private static Path temporaryDirectory(File workingDir) throws IOException {
         Path temporaryDir = workingDir.toPath().toRealPath().resolve(TEMPORARY_DIR_NAME);
-        FileUtils.forceMkdir(temporaryDir.toFile());
+        if (Files.isDirectory(temporaryDir, LinkOption.NOFOLLOW_LINKS)) {
+            FileUtils.deleteDirectory(temporaryDir.toFile());
+        } else {
+            // A file, or a link, which is removed without following it
+            Files.deleteIfExists(temporaryDir);
+        }
+        Files.createDirectory(temporaryDir);
         return temporaryDir;
     }
 
@@ -311,14 +325,12 @@ public class JHipsterService {
         Path script = installPath.resolve(JHIPSTER_CLI_SCRIPT);
         Path generatorRoot = findPackageRoot(installPath);
         Path generationDir = workingDir.toPath().toRealPath();
-        Path globalYoRc = Paths.get(System.getProperty("user.home"), ".yo-rc-global.json");
 
         List<String> command = new ArrayList<>();
         command.add(nodeCommand);
         command.add(NODE_MAX_HEAP + maxHeapMb);
         command.add(NODE_PERMISSION);
         command.add(NODE_ALLOW_FS_READ + generatorRoot);
-        command.add(NODE_ALLOW_FS_READ + globalYoRc);
         command.add(NODE_ALLOW_FS_READ + generationDir);
         command.add(NODE_ALLOW_FS_WRITE + generationDir);
         command.addAll(NODE_EXTRA_PERMISSIONS);
