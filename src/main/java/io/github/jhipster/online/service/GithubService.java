@@ -170,19 +170,30 @@ public class GithubService implements GitProviderService {
             // Generate first: a busy or failed generator must not leave an empty repository behind
             workingDir = this.generatorService.generateGitApplication(applicationId, applicationConfiguration);
             log.info("Beginning to create repository {} / {}", organization, repositoryName);
-            this.logsService.addLog(applicationId, "Creating GitHub repository");
             GitHub gitHub = this.getConnection(user);
-            GHCreateRepositoryBuilder builder;
-            if (user.getGithubUser().equals(organization)) {
-                log.debug("Repository {} belongs to user {}", repositoryName, organization);
-                builder = gitHub.createRepository(repositoryName);
+            // After a failed push, a retry with the same name uses the empty repository it left. The website does not ask
+            // for a visibility, so the repository keeps the one it has.
+            Optional<GHRepository> empty = this.findEmptyRepository(gitHub, organization, repositoryName);
+            if (empty.isPresent()) {
+                String visibility = empty.get().isPrivate() ? "private" : "public";
+                this.logsService.addLog(
+                    applicationId,
+                    "Using the empty " + visibility + " GitHub repository " + organization + "/" + repositoryName
+                );
             } else {
-                log.debug("Repository {} belongs to organization {}", repositoryName, organization);
-                builder = gitHub.getOrganization(organization).createRepository(repositoryName);
+                this.logsService.addLog(applicationId, "Creating GitHub repository");
+                GHCreateRepositoryBuilder builder;
+                if (user.getGithubUser().equals(organization)) {
+                    log.debug("Repository {} belongs to user {}", repositoryName, organization);
+                    builder = gitHub.createRepository(repositoryName);
+                } else {
+                    log.debug("Repository {} belongs to organization {}", repositoryName, organization);
+                    builder = gitHub.getOrganization(organization).createRepository(repositoryName);
+                }
+                log.info("Creating repository {} / {}", organization, repositoryName);
+                builder.create();
+                this.logsService.addLog(applicationId, "GitHub repository created!");
             }
-            log.info("Creating repository {} / {}", organization, repositoryName);
-            builder.create();
-            this.logsService.addLog(applicationId, "GitHub repository created!");
 
             this.generatorService.pushGeneratedApplication(
                 user,
@@ -222,16 +233,25 @@ public class GithubService implements GitProviderService {
      */
     public java.util.Optional<String> findEmptyRepository(User user, String organization, String repositoryName, boolean privateRepository)
         throws IOException {
+        return this.findEmptyRepository(this.getConnection(user), organization, repositoryName)
+            .filter(repository -> repository.isPrivate() == privateRepository)
+            .map(repository -> repository.getHtmlUrl().toString());
+    }
+
+    /** {@code organization/repositoryName}, whatever its visibility, when it exists and has no branch yet. */
+    private Optional<GHRepository> findEmptyRepository(GitHub gitHub, String organization, String repositoryName) throws IOException {
+        String fullName = organization + "/" + repositoryName;
         GHRepository repository;
         try {
-            repository = this.getConnection(user).getRepository(organization + "/" + repositoryName);
+            repository = gitHub.getRepository(fullName);
         } catch (java.io.FileNotFoundException e) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
-        if (repository.isPrivate() != privateRepository || !repository.getBranches().isEmpty()) {
-            return java.util.Optional.empty();
+        // GitHub redirects the old name of a renamed repository to the new one: that is not the repository asked for
+        if (!fullName.equalsIgnoreCase(repository.getFullName()) || !repository.getBranches().isEmpty()) {
+            return Optional.empty();
         }
-        return java.util.Optional.of(repository.getHtmlUrl().toString());
+        return Optional.of(repository);
     }
 
     public int createPullRequest(User user, String organization, String repositoryName, String title, String branchName, String body)

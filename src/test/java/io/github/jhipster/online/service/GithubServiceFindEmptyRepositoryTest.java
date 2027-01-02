@@ -59,6 +59,7 @@ class GithubServiceFindEmptyRepositoryTest {
             mock(UserRepository.class)
         );
         when(repository.getHtmlUrl()).thenReturn(new URL("https://github.test/jane/shop"));
+        when(repository.getFullName()).thenReturn("jane/shop");
         when(repository.isPrivate()).thenReturn(true);
         when(repository.getBranches()).thenReturn(Map.of());
     }
@@ -96,6 +97,14 @@ class GithubServiceFindEmptyRepositoryTest {
     void aPublicRepositoryIsNotReusedForAPrivateApplication() throws Exception {
         when(connection.getRepository("jane/shop")).thenReturn(repository);
         when(repository.isPrivate()).thenReturn(false);
+
+        assertThat(find(true)).isEmpty();
+    }
+
+    @Test
+    void aRenamedRepositoryIsNotReusedUnderItsOldName() throws Exception {
+        when(connection.getRepository("jane/shop")).thenReturn(repository);
+        when(repository.getFullName()).thenReturn("jane/store");
 
         assertThat(find(true)).isEmpty();
     }

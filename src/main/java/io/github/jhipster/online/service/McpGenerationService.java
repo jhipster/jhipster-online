@@ -153,12 +153,7 @@ public class McpGenerationService {
             try {
                 gitService.pushNewApplicationToGit(user, dir, repository.organization(), repository.name(), repository.provider());
             } catch (IOException | GitAPIException | java.net.URISyntaxException | RuntimeException e) {
-                logsService.addLog(
-                    taskId,
-                    "The push failed. Check " +
-                        repository.label() +
-                        " before retrying: the push may have reached it. If it is still empty, retry with the same name to use it, or delete it."
-                );
+                logsService.addLog(taskId, GeneratorService.pushFailedMessage(repository.label()));
                 throw e;
             }
             logsService.addLog(taskId, "Application pushed to " + url);
