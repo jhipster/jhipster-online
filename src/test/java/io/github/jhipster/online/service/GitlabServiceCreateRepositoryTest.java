@@ -19,11 +19,15 @@
 package io.github.jhipster.online.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import com.sun.net.httpserver.HttpServer;
 import io.github.jhipster.online.config.ApplicationProperties;
 import io.github.jhipster.online.domain.User;
+import io.github.jhipster.online.domain.enums.GitProvider;
 import io.github.jhipster.online.repository.GitCompanyRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import java.io.OutputStream;
@@ -43,6 +47,15 @@ class GitlabServiceCreateRepositoryTest {
 
     private final List<String> projectRequests = new CopyOnWriteArrayList<>();
 
+    private final GeneratorService generatorService = mock(GeneratorService.class);
+
+    private final LogsService logsService = mock(LogsService.class);
+
+    /** The project at jane/shop.api, when there is one, and its branches. */
+    private volatile String existingProject;
+
+    private volatile String branches = "[]";
+
     private GitlabService service;
 
     private User user;
@@ -57,6 +70,16 @@ class GitlabServiceCreateRepositoryTest {
                 body = "{\"id\":7,\"username\":\"jane\"}";
             } else if (path.startsWith("/api/v4/groups/")) {
                 body = "{\"id\":42,\"path\":\"shop-team\",\"name\":\"shop-team\"}";
+            } else if (existingProject != null && path.equals("/api/v4/projects/jane/shop.api")) {
+                body = existingProject;
+            } else if (path.equals("/api/v4/projects/1/repository/branches")) {
+                // The client asks for the next page until one is empty
+                String query = exchange.getRequestURI().getQuery();
+                body = query != null && query.matches("(.*&)?page=([2-9]|\\d{2,}).*") ? "[]" : branches;
+            } else if (path.startsWith("/api/v4/projects/")) {
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+                return;
             } else if (path.equals("/api/v4/projects") && "POST".equals(exchange.getRequestMethod())) {
                 String query = exchange.getRequestURI().getRawQuery();
                 String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -76,9 +99,9 @@ class GitlabServiceCreateRepositoryTest {
         ApplicationProperties properties = new ApplicationProperties();
         properties.getGitlab().setHost("http://127.0.0.1:" + server.getAddress().getPort());
         service = new GitlabService(
-            mock(GeneratorService.class),
+            generatorService,
             properties,
-            mock(LogsService.class),
+            logsService,
             mock(UserRepository.class),
             mock(GitCompanyRepository.class)
         );
@@ -105,5 +128,78 @@ class GitlabServiceCreateRepositoryTest {
         service.createRepository(user, "shop-team", "shop.api", false);
         assertThat(projectRequests).hasSize(1);
         assertThat(projectRequests.get(0)).contains("path=shop.api").contains("namespace_id=42").contains("visibility=public");
+    }
+
+    @Test
+    void theWebsiteCreatesTheProjectAtThePathOfThePush() throws Exception {
+        service.createGitProviderRepository(user, "app-id", "{}", "jane", "shop.api");
+
+        assertThat(projectRequests).hasSize(1);
+        assertThat(projectRequests.get(0)).contains("name=shop.api").contains("path=shop.api").doesNotContain("visibility");
+        verifyPushed("jane");
+    }
+
+    @Test
+    void theWebsiteCreatesAGroupProjectInTheGroupsNamespace() throws Exception {
+        service.createGitProviderRepository(user, "app-id", "{}", "shop-team", "shop.api");
+
+        assertThat(projectRequests).hasSize(1);
+        assertThat(projectRequests.get(0)).contains("path=shop.api").contains("namespace_id=42").doesNotContain("visibility");
+        verifyPushed("shop-team");
+    }
+
+    @Test
+    void aWebsiteRetryUsesTheEmptyProjectAFailedPushLeft() throws Exception {
+        existingProject = project("jane/shop.api");
+
+        service.createGitProviderRepository(user, "app-id", "{}", "jane", "shop.api");
+
+        assertThat(projectRequests).isEmpty();
+        verify(logsService).addLog("app-id", "Using the empty internal GitLab repository jane/shop.api");
+        verifyPushed("jane");
+    }
+
+    @Test
+    void aProjectWithABranchOrAnotherPathIsNotReused() throws Exception {
+        existingProject = project("jane/shop.api");
+        branches = "[{\"name\":\"main\"}]";
+        service.createGitProviderRepository(user, "app-id", "{}", "jane", "shop.api");
+        assertThat(projectRequests).hasSize(1);
+
+        // GitLab answers a request for the old path of a renamed project with the renamed project
+        existingProject = project("jane/store");
+        branches = "[]";
+        service.createGitProviderRepository(user, "app-id", "{}", "jane", "shop.api");
+        assertThat(projectRequests).hasSize(2);
+    }
+
+    @Test
+    void anEmptyProjectIsFoundOnlyWithTheRequestedVisibility() throws Exception {
+        existingProject = project("jane/shop.api", "private");
+        assertThat(service.findEmptyRepository(user, "jane", "shop.api", true)).contains("https://gitlab.example/x");
+        assertThat(service.findEmptyRepository(user, "jane", "shop.api", false)).isEmpty();
+
+        existingProject = project("jane/shop.api", "public");
+        assertThat(service.findEmptyRepository(user, "jane", "shop.api", true)).isEmpty();
+        assertThat(service.findEmptyRepository(user, "jane", "shop.api", false)).contains("https://gitlab.example/x");
+    }
+
+    private static String project(String path) {
+        return project(path, "internal");
+    }
+
+    private static String project(String path, String visibility) {
+        return (
+            "{\"id\":1,\"web_url\":\"https://gitlab.example/x\",\"visibility\":\"" +
+            visibility +
+            "\",\"path_with_namespace\":\"" +
+            path +
+            "\"}"
+        );
+    }
+
+    private void verifyPushed(String group) throws Exception {
+        verify(generatorService).pushGeneratedApplication(eq(user), eq("app-id"), any(), eq(group), eq("shop.api"), eq(GitProvider.GITLAB));
+        verify(logsService).addLog("app-id", "Generation finished");
     }
 }

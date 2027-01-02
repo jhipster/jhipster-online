@@ -23,6 +23,8 @@ import static java.util.Arrays.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -175,6 +177,22 @@ class GeneratorServiceTest {
         verify(logsService).addLog(applicationId, "Application successfully pushed!");
         verify(gitService).cleanUpDirectory(workingDir);
         FileUtils.deleteQuietly(workingDir);
+    }
+
+    @Test
+    void aFailedPushTellsTheUserWhatToDoWithTheRepository() throws Exception {
+        User user = mock(User.class);
+        File workingDir = new File(buildCwdPath());
+        doThrow(new IOException("rejected"))
+            .when(gitService)
+            .pushNewApplicationToGit(user, workingDir, "gh-org", "repo", GitProvider.GITHUB);
+
+        assertThatThrownBy(() ->
+            generatorService.pushGeneratedApplication(user, applicationId, workingDir, "gh-org", "repo", GitProvider.GITHUB)
+        ).hasMessage("rejected");
+
+        verify(logsService).addLog(eq(applicationId), contains("retry with the same name"));
+        verify(logsService, never()).addLog(applicationId, "Application successfully pushed!");
     }
 
     @Test

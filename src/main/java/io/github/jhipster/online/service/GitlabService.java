@@ -251,18 +251,22 @@ public class GitlabService implements GitProviderService {
             // Generate first: a busy or failed generator must not leave an empty repository behind
             workingDir = this.generatorService.generateGitApplication(applicationId, applicationConfiguration);
             log.info("Beginning to create repository {} / {}", group, repositoryName);
-            this.logsService.addLog(applicationId, "Creating GitLab repository");
             GitlabAPI gitlab = getConnection(user);
-            if (user.getGitlabUser().equals(group)) {
-                log.debug("Repository {} belongs to user {}", repositoryName, group);
-                log.info("Creating repository {} / {}", group, repositoryName);
-                gitlab.createProject(repositoryName);
+            // After a failed push, a retry with the same name uses the empty project it left. The website does not ask for
+            // a visibility, so the project keeps the one it has.
+            Optional<GitlabProject> empty = this.findEmptyRepository(gitlab, group, repositoryName);
+            if (empty.isPresent()) {
+                this.logsService.addLog(
+                    applicationId,
+                    "Using the empty " + empty.get().getVisibility() + " GitLab repository " + group + "/" + repositoryName
+                );
             } else {
-                log.debug("Repository {} belongs to organization {}", repositoryName, group);
+                this.logsService.addLog(applicationId, "Creating GitLab repository");
                 log.info("Creating repository {} / {}", group, repositoryName);
-                gitlab.createProjectForGroup(repositoryName, gitlab.getGroup(group));
+                // No visibility: the default of the GitLab instance applies
+                this.createProject(gitlab, user, group, repositoryName, null);
+                this.logsService.addLog(applicationId, "GitLab repository created!");
             }
-            this.logsService.addLog(applicationId, "GitLab repository created!");
 
             this.generatorService.pushGeneratedApplication(user, applicationId, workingDir, group, repositoryName, GitProvider.GITLAB);
 
@@ -282,8 +286,12 @@ public class GitlabService implements GitProviderService {
      * Creates an empty project for the user or one of their groups, and returns its web URL.
      */
     public String createRepository(User user, String group, String repositoryName, boolean privateRepository) throws IOException {
-        GitlabAPI gitlab = getConnection(user);
         String visibility = privateRepository ? "private" : "public";
+        return this.createProject(getConnection(user), user, group, repositoryName, visibility).getWebUrl();
+    }
+
+    private GitlabProject createProject(GitlabAPI gitlab, User user, String group, String repositoryName, String visibility)
+        throws IOException {
         // The path too, not only the name: GitLab derives a missing path from the name and may rewrite it, and the push
         // then goes to <group>/<repositoryName>.git
         GitlabProject request = new GitlabProject();
@@ -295,7 +303,7 @@ public class GitlabService implements GitProviderService {
             namespace.setId(gitlab.getGroup(group).getId());
             request.setNamespace(namespace);
         }
-        return gitlab.createProject(request).getWebUrl();
+        return gitlab.createProject(request);
     }
 
     /**
@@ -304,18 +312,25 @@ public class GitlabService implements GitProviderService {
      */
     public java.util.Optional<String> findEmptyRepository(User user, String group, String repositoryName, boolean privateRepository)
         throws IOException {
-        GitlabAPI gitlab = getConnection(user);
+        String visibility = privateRepository ? "private" : "public";
+        return this.findEmptyRepository(getConnection(user), group, repositoryName)
+            .filter(project -> visibility.equals(project.getVisibility()))
+            .map(GitlabProject::getWebUrl);
+    }
+
+    /** {@code group/repositoryName}, whatever its visibility, when it exists and has no branch yet. */
+    private Optional<GitlabProject> findEmptyRepository(GitlabAPI gitlab, String group, String repositoryName) throws IOException {
         GitlabProject project;
         try {
             project = gitlab.getProject(group, repositoryName);
         } catch (java.io.FileNotFoundException e) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
-        String visibility = privateRepository ? "private" : "public";
-        if (!visibility.equals(project.getVisibility()) || !gitlab.getBranches(project).isEmpty()) {
-            return java.util.Optional.empty();
+        // GitLab redirects the old path of a renamed project to the new one: that is not the project asked for
+        if (!(group + "/" + repositoryName).equalsIgnoreCase(project.getPathWithNamespace()) || !gitlab.getBranches(project).isEmpty()) {
+            return Optional.empty();
         }
-        return java.util.Optional.of(project.getWebUrl());
+        return Optional.of(project);
     }
 
     @Override

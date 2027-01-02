@@ -33,11 +33,16 @@ import io.github.jhipster.online.domain.enums.GitProvider;
 import io.github.jhipster.online.repository.GitCompanyRepository;
 import io.github.jhipster.online.repository.UserRepository;
 import java.io.File;
+import java.io.IOException;
+import java.util.Map;
 import org.gitlab.api.GitlabAPI;
 import org.gitlab.api.TokenType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.kohsuke.github.GHBranch;
 import org.kohsuke.github.GHCreateRepositoryBuilder;
+import org.kohsuke.github.GHFileNotFoundException;
+import org.kohsuke.github.GHRepository;
 import org.kohsuke.github.GitHub;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
@@ -117,6 +122,7 @@ class GitProviderRepositoryCreationTest {
         when(generatorService.generateGitApplication(APPLICATION_ID, CONFIGURATION)).thenReturn(workingDir);
         GitHub connection = mock(GitHub.class);
         GHCreateRepositoryBuilder builder = mock(GHCreateRepositoryBuilder.class);
+        when(connection.getRepository("jane/shop")).thenThrow(new GHFileNotFoundException("Not Found"));
         when(connection.createRepository("shop")).thenReturn(builder);
         GithubService githubService = new GithubService(
             generatorService,
@@ -137,5 +143,69 @@ class GitProviderRepositoryCreationTest {
         order.verify(builder).create();
         order.verify(generatorService).pushGeneratedApplication(user, APPLICATION_ID, workingDir, "jane", "shop", GitProvider.GITHUB);
         verify(logsService).addLog(APPLICATION_ID, "Generation finished");
+    }
+
+    @Test
+    void aRetryUsesTheEmptyGitHubRepositoryAFailedPushLeft() throws Exception {
+        File workingDir = new File("generated");
+        when(generatorService.generateGitApplication(APPLICATION_ID, CONFIGURATION)).thenReturn(workingDir);
+        GitHub connection = mock(GitHub.class);
+        GHRepository repository = mock(GHRepository.class);
+        when(repository.getFullName()).thenReturn("jane/shop");
+        when(repository.getBranches()).thenReturn(Map.of());
+        when(connection.getRepository("jane/shop")).thenReturn(repository);
+
+        createOnGitHub(connection);
+
+        verify(connection, never()).createRepository(anyString());
+        verify(logsService).addLog(APPLICATION_ID, "Using the empty public GitHub repository jane/shop");
+        verify(generatorService).pushGeneratedApplication(user, APPLICATION_ID, workingDir, "jane", "shop", GitProvider.GITHUB);
+        verify(logsService).addLog(APPLICATION_ID, "Generation finished");
+    }
+
+    @Test
+    void nothingIsPushedToAGitHubRepositoryWithContent() throws Exception {
+        when(generatorService.generateGitApplication(APPLICATION_ID, CONFIGURATION)).thenReturn(new File("generated"));
+        GitHub connection = mock(GitHub.class);
+        GHRepository repository = mock(GHRepository.class);
+        when(repository.getFullName()).thenReturn("jane/shop");
+        when(repository.getBranches()).thenReturn(Map.of("main", mock(GHBranch.class)));
+        when(connection.getRepository("jane/shop")).thenReturn(repository);
+        GHCreateRepositoryBuilder builder = mock(GHCreateRepositoryBuilder.class);
+        when(connection.createRepository("shop")).thenReturn(builder);
+        when(builder.create()).thenThrow(new IOException("name already exists on this account"));
+
+        createOnGitHub(connection);
+
+        verify(generatorService, never()).pushGeneratedApplication(any(), any(), any(), any(), any(), any());
+        verify(logsService).addLog(APPLICATION_ID, "Generation failed");
+    }
+
+    @Test
+    void aFailedLookupCreatesAndPushesNothing() throws Exception {
+        when(generatorService.generateGitApplication(APPLICATION_ID, CONFIGURATION)).thenReturn(new File("generated"));
+        GitHub connection = mock(GitHub.class);
+        when(connection.getRepository("jane/shop")).thenThrow(new IOException("Server error"));
+
+        createOnGitHub(connection);
+
+        verify(connection, never()).createRepository(anyString());
+        verify(generatorService, never()).pushGeneratedApplication(any(), any(), any(), any(), any(), any());
+        verify(logsService).addLog(APPLICATION_ID, "Generation failed");
+    }
+
+    private void createOnGitHub(GitHub connection) {
+        GithubService githubService = new GithubService(
+            generatorService,
+            logsService,
+            new ApplicationProperties(),
+            mock(GitCompanyRepository.class),
+            mock(UserRepository.class)
+        );
+        try (MockedStatic<GitHub> gitHub = mockStatic(GitHub.class)) {
+            gitHub.when(() -> GitHub.connectUsingOAuth("github-token")).thenReturn(connection);
+
+            githubService.createGitProviderRepository(user, APPLICATION_ID, CONFIGURATION, "jane", "shop");
+        }
     }
 }
