@@ -76,6 +76,12 @@ application:
     tmp-folder: /tmp
 ```
 
+Each run of the generator has its own empty home folder, so it does not read the `~/.yo-rc-global.json` of the user running
+the server. If `node` or `keytool` is a version manager shim that needs the real home folder:
+
+- set `node-cmd` to the real `node` binary, otherwise the runs fail
+- set `JAVA_HOME`, otherwise the applications are generated without their KeyStore
+
 ### Database configuration
 
 JHipster Online works with a MySQL database, that is configured in the usual `application-*.yml` Spring Boot configuration
