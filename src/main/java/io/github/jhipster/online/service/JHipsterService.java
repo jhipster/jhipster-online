@@ -301,8 +301,9 @@ public class JHipsterService {
 
     /**
      * Creates the temporary directory of a generation and returns its real path. It always starts empty: the generation
-     * directory may be a clone of a user's repository, and as the directory is the home of the generator, and of the
-     * {@code git} it runs, a {@code .gitconfig} committed there would be used.
+     * directory may be a clone of a user's repository, and the directory is the home of the generator and of what it runs.
+     * Without this, files committed there would be used: {@code docker compose version}, for instance, runs
+     * {@code ~/.docker/cli-plugins/docker-compose}.
      */
     private static Path temporaryDirectory(File workingDir) throws IOException {
         Path temporaryDir = workingDir.toPath().toRealPath().resolve(TEMPORARY_DIR_NAME);

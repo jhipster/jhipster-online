@@ -318,6 +318,8 @@ class JHipsterServiceTest {
         Path planted = Files.createDirectory(temporaryDirectory(tempDir));
         Files.writeString(planted.resolve(".gitconfig"), "[alias]\n\tplanted = status\n");
         Files.writeString(planted.resolve(".yo-rc-global.json"), "{}");
+        Path plugins = Files.createDirectories(planted.resolve(".docker/cli-plugins"));
+        Files.writeString(plugins.resolve("docker-compose"), "#!/bin/sh\n");
 
         assertEmptyHome(tempDir);
     }
